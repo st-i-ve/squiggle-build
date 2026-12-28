@@ -159,14 +159,37 @@ foreach ($look in $(if ($part) { @($part) -match 'light|dark' } else { 'light', 
   }
 }
 
+# An import without a window: into a folder of its own, then into the notes, where it replaces a page.
+if (-not $part -or $part -eq 'tasks') {
+  Remove-Item $home_ -Recurse -Force -EA SilentlyContinue; Copy-Item "$PWD\..\.github\showcase" $home_ -Recurse
+  $zip = "$PWD\notes-model\tests\data\notion-html.zip"; $trips = ((Get-Content "$home_\library.json" -Raw -Encoding utf8 | ConvertFrom-Json).pages | Where-Object title -eq 'Trips').uid
+  $log += (& $exe --import $zip --into "$env:TEMP\aside" | Out-String).Trim() -replace '\s*\n', '; '
+  $log += "in the notes meanwhile: $(@(Get-ChildItem "$home_\pages").Count) pages, aside: $(@(Get-ChildItem "$env:TEMP\aside\pages").Count)"
+  $log += (& $exe --import $zip --replaces $trips | Out-String).Trim() -replace '\s*\n', '; '
+  $l = Get-Content "$home_\library.json" -Raw -Encoding utf8 | ConvertFrom-Json
+  $log += "pages now $($l.pages.Count), files $(@(Get-ChildItem "$home_\pages").Count), Trips in the Trash: $(($l.pages | Where-Object uid -eq $trips).trashed), others in the Trash: $(@($l.pages | Where-Object { $_.trashed -and $_.uid -ne $trips }).Count)"
+}
 # A page tree that is closed and opened, and the tasks of a new project.
 if (-not $part -or $part -eq 'tasks') {
   Remove-Item $home_ -Recurse -Force -EA SilentlyContinue; Copy-Item "$PWD\..\.github\showcase" $home_ -Recurse
   '{"theme": "dark", "recents": false}' | Set-Content "$home_\settings.json" -Encoding utf8
   $p = Start-Process $exe -ArgumentList '--renderer', 'skia-software' -PassThru; Start-Sleep 2; $p.Refresh(); [void][Win]::ShowWindow($p.MainWindowHandle, 3); Start-Sleep 3
-  [void][Win]::SetForegroundWindow($p.MainWindowHandle); Go 200 250; Start-Sleep -Milliseconds 800; Shot 'tasks-tree'
+  [void][Win]::SetForegroundWindow($p.MainWindowHandle); Go 200 227; Start-Sleep -Milliseconds 800; Shot 'tasks-tree'
+  Click 246 227; Start-Sleep 1; Shot 'tasks-tree-closed'; Click 290 288; Start-Sleep 1; Shot 'tasks-tree-open'
   Send '^n'; Start-Sleep 1; Send 'Farm app{ENTER}'; Send '/tasks'; Start-Sleep -Milliseconds 700; Shot 'tasks-slash'
   Send '{ENTER}'; Start-Sleep 2; Shot 'tasks-new'
+  # What the page says about its tasks: the stages in their order, and the stage of each task.
+  function Tasks($what) {
+    Start-Sleep 2; $page = Get-ChildItem "$home_\pages\*.json" | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Raw -Encoding utf8 | ConvertFrom-Json -Depth 60
+    $data = ($page.blocks | Where-Object type -eq 'database').data; $stage = $data.properties | Where-Object type -eq 'status' | Select-Object -First 1
+    $in = $data.rows | ForEach-Object { $v = $_.cells."$($stage.id)"; ($stage.options | Where-Object id -eq $v).name }
+    $script:log += "${what}: stages $(($stage.options.name) -join ', '); tasks in $($in -join ', ')"
+  }
+  Tasks 'new'
+  Go 800 347; Start-Sleep -Milliseconds 300; Down; Go 780 350; Go 700 355; Go 560 350; Go 470 345; Start-Sleep -Milliseconds 500; Shot 'tasks-card-moving'; Up; Start-Sleep 1; Shot 'tasks-card-moved'; Tasks 'card dragged to Backlog'
+  Go 676 305; Start-Sleep -Milliseconds 300; Down; Go 660 306; Go 600 307; Go 450 306; Go 390 305; Start-Sleep -Milliseconds 500; Shot 'tasks-stage-moving'; Up; Start-Sleep 1; Shot 'tasks-stage-moved'; Tasks 'To do dragged to the front'
+  Click 746 263; Start-Sleep 1; Shot 'tasks-stages'; Send '{ESC}'; Start-Sleep -Milliseconds 500
+  Click 416 263; Start-Sleep 1; Shot 'tasks-open'; Click 596 263; Start-Sleep 1; Shot 'tasks-views'; Send '{ESC}'; Start-Sleep -Milliseconds 500
   if ($p.HasExited) { $log += "tasks CRASHED exit $($p.ExitCode)" } else { [void]$p.CloseMainWindow(); if (-not $p.WaitForExit(6000)) { $p.Kill(); $log += 'tasks did not close' } }
 }
 
