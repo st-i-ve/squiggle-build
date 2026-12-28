@@ -1,0 +1,282 @@
+// The fields of a page that belongs to a database entry, between its title and its text.
+// src/entry.rs fills them in and knows their height: 34 px for each.
+
+import { Motion, Theme } from "theme.slint";
+import { Icon, Icons } from "icons.slint";
+import { TableIcons } from "table-icons.slint";
+import { LiveInput, MenuCard, MenuLine } from "menu.slint";
+import { CellFace, DateMenu, DbCell, DbProp, Kinds, OptionPicker, PagePicker, PictureList, SmallButton, Ticking } from "database-parts.slint";
+import { PageTools } from "pagetools.slint";
+
+export global EntryUi {
+    in property <bool> shown;
+    in property <int> row;
+    // The height of them all, with the space below.
+    in property <length> room;
+    in property <int> today;
+    // Without the title: that is the title of the page.
+    in property <[DbProp]> props;
+    in property <[DbCell]> cells;
+    // Fields that are folded away, and whether there is a line to do that.
+    in property <int> more;
+    in property <bool> foldable;
+    callback act(name: string, property: int, text: string);
+    callback ask(name: string, at: int, text: string) -> int;
+}
+
+export component EntryFields inherits Rectangle {
+    callback leave;
+    // The field whose menu is open.
+    property <int> at;
+    height: (EntryUi.props.length + (EntryUi.foldable ? 1 : 0)) * 34px + 10px;
+
+    for prop[c] in EntryUi.props: line := Rectangle {
+        property <DbCell> cell: EntryUi.cells[c];
+        property <bool> can-pick: !Kinds.typed(prop.kind) && !Kinds.is-fixed(prop.kind);
+        x: -8px;
+        y: c * 34px;
+        width: parent.width + 16px;
+        height: 34px;
+        Icon {
+            x: 8px;
+            y: 10px;
+            size: 14px;
+            source: Kinds.icons[prop.kind];
+            tint: Theme.faint;
+        }
+        Text {
+            x: 30px;
+            width: 126px;
+            height: parent.height;
+            vertical-alignment: center;
+            overflow: elide;
+            text: prop.name;
+            font-size: 14px;
+            color: Theme.muted;
+        }
+        value := Rectangle {
+            x: 160px;
+            y: 2px;
+            width: parent.width - self.x;
+            height: 30px;
+            border-radius: 6px;
+            background: field.has-focus ? Theme.hover : area.has-hover && !PageTools.locked && !Kinds.is-fixed(prop.kind) ? Theme.hover : transparent;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+
+            area := TouchArea {
+                mouse-cursor: line.can-pick ? MouseCursor.pointer : MouseCursor.text;
+                accessible-role: button;
+                accessible-label: prop.name;
+                accessible-action-default => { self.clicked(); }
+                clicked => {
+                    Motion.pointer = true;
+                    if PageTools.locked || Kinds.is-fixed(prop.kind) {
+                        return;
+                    }
+                    if Kinds.typed(prop.kind) {
+                        field.enter();
+                    } else if prop.kind == 6 {
+                        Ticking.now = true;
+                        ticked.start();
+                        EntryUi.act("check", prop.id, "");
+                    } else if prop.kind == 23 {
+                        EntryUi.act("press", prop.id, "");
+                    } else {
+                        root.at = c;
+                        menu.show();
+                    }
+                }
+            }
+            field := LiveInput {
+                visible: Kinds.typed(prop.kind) && !PageTools.locked;
+                x: 8px;
+                width: parent.width - 16px - (Kinds.is-link(prop.kind) ? 26px : 0px);
+                height: parent.height;
+                value: Kinds.typed(prop.kind) ? line.cell.raw : "";
+                is-number: Kinds.is-number(prop.kind);
+                placeholder: "Empty";
+                label: prop.name;
+                edited(text) => { EntryUi.act("text", prop.id, text); }
+                accepted => { root.leave(); }
+                key(event) => {
+                    if event.text == Key.Escape {
+                        root.leave();
+                        return EventResult.accept;
+                    }
+                    return EventResult.reject;
+                }
+            }
+            if !Kinds.typed(prop.kind) || PageTools.locked: CellFace {
+                x: 8px;
+                width: parent.width - 16px;
+                height: parent.height;
+                cell: line.cell;
+                kind: prop.kind;
+            }
+            if !Kinds.typed(prop.kind) && line.cell.text == "" && prop.kind != 6: Text {
+                x: 8px;
+                height: parent.height;
+                vertical-alignment: center;
+                text: "Empty";
+                font-size: 14px;
+                color: Theme.faint;
+            }
+            if Kinds.is-link(prop.kind) && line.cell.text != "": SmallButton {
+                x: parent.width - 28px;
+                y: 3px;
+                icon: TableIcons.external-link;
+                label: "Open the link";
+                clicked => { EntryUi.act("link-open", prop.id, line.cell.raw); }
+            }
+        }
+    }
+    if EntryUi.foldable: Rectangle {
+        x: -8px;
+        y: EntryUi.props.length * 34px + 2px;
+        width: 180px;
+        height: 30px;
+        border-radius: 6px;
+        background: fold.has-hover ? Theme.hover : transparent;
+        animate background { duration: Theme.hover-in; easing: ease-out; }
+        Icon {
+            x: 8px;
+            y: 8px;
+            size: 14px;
+            source: Icons.chevron-down;
+            tint: Theme.faint;
+            transform-rotation: EntryUi.more == 0 ? 180deg : 0deg;
+            animate transform-rotation { duration: Theme.move; easing: Theme.ease; }
+        }
+        Text {
+            x: 30px;
+            height: parent.height;
+            vertical-alignment: center;
+            text: EntryUi.more == 0 ? "Show fewer" : EntryUi.more + " more";
+            font-size: 14px;
+            color: fold.has-hover ? Theme.text : Theme.muted;
+        }
+        fold := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => {
+                Motion.pointer = true;
+                EntryUi.act("fold", 0, "");
+            }
+        }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.border;
+    }
+
+    // The sparks of a tick.
+    ticked := Timer {
+        interval: 150ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            Ticking.now = false;
+        }
+    }
+
+    // Options, dates, pages and files. `close` always comes last: what follows it does not run.
+    menu := PopupWindow {
+        property <DbProp> prop: EntryUi.props[root.at];
+        property <DbCell> cell: EntryUi.cells[root.at];
+        x: 152px;
+        y: root.at * 34px + 34px;
+        width: 260px;
+        height: 460px;
+        close-policy: close-on-click-outside;
+        if Kinds.has-options(menu.prop.kind): MenuCard {
+            x: 0px;
+            y: 0px;
+            width: 260px;
+            height: options.height;
+            options := OptionPicker {
+                width: parent.width;
+                prop: menu.prop;
+                marks: menu.cell.marks;
+                named(name) => { return EntryUi.ask("option-named", root.at + 1, name); }
+                pick(option) => {
+                    EntryUi.act("pick", menu.prop.id, option);
+                    if Kinds.one-option(menu.prop.kind) { menu.close(); }
+                }
+                create(name) => {
+                    EntryUi.act("option-new", menu.prop.id, name);
+                    if Kinds.one-option(menu.prop.kind) { menu.close(); }
+                }
+                rename(option, name) => { EntryUi.act("option-name " + option, menu.prop.id, name); }
+                paint(option, tint) => { EntryUi.act("option-tint " + option, menu.prop.id, tint); }
+                remove(option) => { EntryUi.act("option-delete " + option, menu.prop.id, ""); }
+            }
+        }
+        if Kinds.is-date(menu.prop.kind): MenuCard {
+            x: 0px;
+            y: 0px;
+            width: 240px;
+            height: dates.height;
+            dates := DateMenu {
+                cell: menu.cell;
+                today: EntryUi.today;
+                act(name, text) => { EntryUi.act(name, menu.prop.id, text); }
+                done => { menu.close(); }
+            }
+        }
+        if menu.prop.kind == 13: MenuCard {
+            x: 0px;
+            y: 0px;
+            width: 260px;
+            height: pages.height;
+            pages := PagePicker {
+                width: parent.width;
+                chosen: menu.cell.tags;
+                find(text) => { EntryUi.ask("pages", 0, text); }
+                pick(page) => { EntryUi.act("page-pick", menu.prop.id, page); }
+                open(place) => {
+                    EntryUi.act("page-open", menu.prop.id, place);
+                    menu.close();
+                }
+                left => { menu.close(); }
+            }
+        }
+        if menu.prop.kind == 20: MenuCard {
+            x: 0px;
+            y: 0px;
+            width: 260px;
+            height: rows.height;
+            rows := PagePicker {
+                width: parent.width;
+                chosen: menu.cell.tags;
+                hint: "Find a row";
+                nothing: menu.prop.fixed ? "Rows are chosen on the other side" : "No row with this name";
+                icon: TableIcons.workflow;
+                marks: true;
+                find(text) => { EntryUi.ask("relatable", 0, EntryUi.row + " " + menu.prop.id + " " + text); }
+                pick(row) => { EntryUi.act("relate", menu.prop.id, row); }
+                open(place) => {
+                    EntryUi.act("relation-open", menu.prop.id, place);
+                    menu.close();
+                }
+                left => { menu.close(); }
+            }
+        }
+        if menu.prop.kind == 11 || menu.prop.kind == 17: MenuCard {
+            x: 0px;
+            y: 0px;
+            width: 260px;
+            height: files.height;
+            files := PictureList {
+                width: parent.width;
+                any-file: menu.prop.kind == 17;
+                cell: menu.cell;
+                open(file) => { EntryUi.act("picture-open", 0, file); }
+                remove(place) => { EntryUi.act("picture-remove", menu.prop.id, place); }
+                add => {
+                    EntryUi.act("picture-choose", menu.prop.id, "");
+                    menu.close();
+                }
+            }
+        }
+    }
+}

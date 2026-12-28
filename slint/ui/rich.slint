@@ -1,0 +1,310 @@
+// Pictures of equations and diagrams, the options of code, link cards with the look of their
+// site, audio and video files, and the PDF viewer. Rust side: src/editor/rich.rs.
+
+import { Motion, Theme } from "theme.slint";
+import { Icon, Icons } from "icons.slint";
+import { IconButton } from "parts.slint";
+
+// A picture in a block, already placed.
+export struct Pic {
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    image: image,
+}
+
+export struct PdfPage {
+    // From the top left of the area below the bar.
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    image: image,
+    // Why there is no picture.
+    note: string,
+}
+
+export struct PdfView {
+    on: bool,
+    pages: [PdfPage],
+    // "3 / 12"
+    place: string,
+    zoom: string,
+    // Shown while there are no pages.
+    problem: string,
+    scroll: length,
+    content-h: length,
+    content-w: length,
+}
+
+// Marks of the sites that link cards know, from Simple Icons (CC0, see NOTICE). The order is that
+// of `service_number` in rich.rs.
+global Services {
+    out property <[image]> marks: [
+        @image-url("icons/bookmark.svg"),
+        @image-url("icons/brands/youtube.svg"),
+        @image-url("icons/brands/github.svg"),
+        @image-url("icons/brands/figma.svg"),
+        @image-url("icons/brands/loom.svg"),
+        @image-url("icons/brands/googledrive.svg"),
+        @image-url("icons/brands/vimeo.svg"),
+        @image-url("icons/brands/spotify.svg"),
+        @image-url("icons/brands/notion.svg"),
+        @image-url("icons/brands/miro.svg"),
+        @image-url("icons/brands/reddit.svg"),
+        @image-url("icons/brands/wikipedia.svg"),
+        @image-url("icons/brands/x.svg"),
+        @image-url("icons/brands/stackoverflow.svg"),
+        @image-url("icons/brands/gitlab.svg"),
+    ];
+    // Transparent: the colour of text, for marks that are black or white.
+    out property <[color]> tints: [
+        transparent, #ff3b47, transparent, #f24e1e, #8079ff, #34a853, #1ab7ea, #1ed760, transparent,
+        #f5b800, #ff5a1f, transparent, transparent, #f58025, #fc6d26,
+    ];
+    out property <image> zoom-in: @image-url("icons/zoom-in.svg");
+    out property <image> zoom-out: @image-url("icons/zoom-out.svg");
+    out property <image> fit: @image-url("icons/maximize-2.svg");
+    out property <image> up: @image-url("icons/chevron-up.svg");
+    out property <image> open: @image-url("icons/external-link.svg");
+    out property <image> card: @image-url("icons/paperclip.svg");
+    out property <image> eye: @image-url("icons/eye.svg");
+    out property <image> wrap: @image-url("icons/wrap-text.svg");
+    out property <image> hash: @image-url("icons/hash.svg");
+    out property <image> music: @image-url("icons/music.svg");
+    out property <image> film: @image-url("icons/film.svg");
+    out property <image> pdf: @image-url("icons/file-type.svg");
+    out property <image> play: @image-url("icons/play.svg");
+}
+
+export component PicImage inherits Image {
+    in property <Pic> pic;
+    x: root.pic.x;
+    y: root.pic.y;
+    width: root.pic.w;
+    height: root.pic.h;
+    source: root.pic.image;
+    image-fit: fill;
+    // The block around it carries the source for screen readers.
+    accessible-role: none;
+}
+
+// The mark of a site on a small plate.
+export component ServiceMark inherits Rectangle {
+    in property <int> service;
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    background: Theme.popover;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        size: 18px;
+        source: Services.marks[root.service];
+        tint: Services.tints[root.service].alpha == 0 ? Theme.text : Services.tints[root.service];
+    }
+}
+
+// 1: audio, 2: video, 3: PDF.
+export component MediaMark inherits Icon {
+    in property <int> media;
+    source: root.media == 1 ? Services.music : root.media == 2 ? Services.film : Services.pdf;
+}
+
+// Three switches in the bar on top of code.
+export component CodeOptions inherits Rectangle {
+    // 0: this language has no picture, 1: only the code is shown, 2: the picture is shown.
+    in property <int> preview;
+    in property <bool> wrap;
+    in property <bool> lines;
+    callback act(name: string);
+    width: 84px;
+    height: 26px;
+    if root.preview > 0: IconButton {
+        x: 0px;
+        y: 0px;
+        icon: Services.eye;
+        on: root.preview == 2;
+        tip: true;
+        label: root.preview == 2 ? "Show only the code" : "Show the picture";
+        clicked => { root.act("preview"); }
+    }
+    IconButton {
+        x: 28px;
+        y: 0px;
+        icon: Services.hash;
+        on: root.lines;
+        tip: true;
+        label: "Line numbers";
+        clicked => { root.act("lines"); }
+    }
+    IconButton {
+        x: 56px;
+        y: 0px;
+        icon: Services.wrap;
+        on: root.wrap;
+        tip: true;
+        label: "Wrap long lines";
+        clicked => { root.act("wrap"); }
+    }
+}
+
+export component PdfBlock inherits Rectangle {
+    in property <PdfView> view;
+    in property <string> name;
+    callback act(name: string);
+    callback ask(name: string, a: float, b: float, text: string) -> int;
+
+    border-radius: 8px;
+    clip: true;
+
+    paper := Rectangle {
+        x: 1px;
+        y: 40px;
+        width: parent.width - 2px;
+        height: parent.height - 41px;
+        clip: true;
+        background: Theme.page;
+        if root.view.problem != "": Text {
+            x: 16px;
+            y: (parent.height - self.height) / 2;
+            width: parent.width - 32px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            text: root.view.problem;
+            color: Theme.muted;
+        }
+        for page in root.view.pages: Rectangle {
+            x: page.x;
+            y: page.y;
+            width: page.w;
+            height: page.h;
+            background: page.note == "" ? #ffffff : Theme.surface1;
+            Image {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                source: page.image;
+                image-fit: fill;
+                accessible-role: none;
+            }
+            if page.note != "": Text {
+                x: 16px;
+                y: 24px;
+                width: parent.width - 32px;
+                wrap: word-wrap;
+                text: page.note;
+                color: Theme.muted;
+            }
+        }
+        area := TouchArea {
+            property <length> last-x;
+            property <length> last-y;
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.default;
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down {
+                    Motion.pointer = true;
+                    self.last-x = self.mouse-x;
+                    self.last-y = self.mouse-y;
+                    if event.button == PointerEventButton.left { root.act("pdf-pick"); }
+                }
+            }
+            moved => {
+                if self.pressed {
+                    root.ask("pdf-drag", (self.mouse-x - self.last-x) / 1px, (self.mouse-y - self.last-y) / 1px, "");
+                    self.last-x = self.mouse-x;
+                    self.last-y = self.mouse-y;
+                }
+            }
+            scroll-event(event) => {
+                if root.ask("pdf-wheel", event.delta-x / 1px, event.delta-y / 1px, event.modifiers.control ? "zoom" : "") == 1 {
+                    return EventResult.accept;
+                }
+                return EventResult.reject;
+            }
+        }
+        thumb := Rectangle {
+            property <length> track: parent.height - 4px;
+            visible: root.view.content-h > parent.height;
+            x: parent.width - 9px;
+            width: 7px;
+            height: max(28px, self.track * (parent.height / max(1px, root.view.content-h)));
+            y: 2px + (self.track - self.height) * min(1, root.view.scroll / max(1px, root.view.content-h - paper.height));
+            border-radius: 4px;
+            background: Theme.faint;
+            opacity: grip.has-hover || grip.pressed ? 1 : 0.6;
+            grip := TouchArea {
+                moved => {
+                    root.ask("pdf-scroll", (thumb.y - 2px + self.mouse-y - self.pressed-y) / max(1px, thumb.track - thumb.height), 0, "");
+                }
+            }
+        }
+    }
+
+    bar := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: 40px;
+        property <bool> ready: root.view.problem == "";
+        MediaMark { visible: bar.width > 370px; x: 14px; y: 12px; media: 3; }
+        Text {
+            x: 40px;
+            y: (parent.height - self.height) / 2;
+            width: max(0px, buttons.x - self.x - 12px);
+            text: root.name;
+            overflow: elide;
+            color: Theme.text;
+        }
+        buttons := Rectangle {
+            x: parent.width - self.width - 7px;
+            y: 7px;
+            width: 318px;
+            height: 26px;
+            Text {
+                visible: bar.ready;
+                x: 0px;
+                width: 66px;
+                height: parent.height;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                text: root.view.place;
+                font-size: 12px;
+                color: Theme.muted;
+            }
+            IconButton { visible: bar.ready; x: 72px; y: 0px; icon: Services.up; tip: true; label: "Page before  Page up"; clicked => { root.ask("pdf-page", -1, 0, ""); } }
+            IconButton { visible: bar.ready; x: 98px; y: 0px; icon: Icons.chevron-down; tip: true; label: "Next page  Page down"; clicked => { root.ask("pdf-page", 1, 0, ""); } }
+            IconButton { visible: bar.ready; x: 132px; y: 0px; icon: Services.zoom-out; tip: true; label: "Smaller  -"; clicked => { root.ask("pdf-zoom", -1, 0, ""); } }
+            Text {
+                visible: bar.ready;
+                x: 158px;
+                width: 46px;
+                height: parent.height;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                text: root.view.zoom;
+                font-size: 12px;
+                color: Theme.muted;
+            }
+            IconButton { visible: bar.ready; x: 204px; y: 0px; icon: Services.zoom-in; tip: true; label: "Larger  +"; clicked => { root.ask("pdf-zoom", 1, 0, ""); } }
+            IconButton { visible: bar.ready; x: 230px; y: 0px; icon: Services.fit; tip: true; label: "Full width  0"; clicked => { root.ask("pdf-fit", 0, 0, ""); } }
+            IconButton { x: 264px; y: 0px; icon: Services.card; tip: true; label: "Show as a card"; clicked => { root.act("pdf-switch"); } }
+            IconButton { x: 290px; y: 0px; icon: Services.open; tip: true; label: "Open in its own program"; clicked => { root.act("file-open"); } }
+        }
+        Rectangle {
+            x: 0px;
+            y: parent.height - 1px;
+            width: parent.width;
+            height: 1px;
+            background: Theme.border;
+        }
+    }
+}

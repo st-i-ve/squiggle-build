@@ -1,0 +1,1132 @@
+// Pieces of the database block: how a cell looks, and the pickers for options and dates.
+
+import { Motion, Theme } from "theme.slint";
+import { TickBox } from "tick.slint";
+import { Icon } from "icons.slint";
+import { TableIcons } from "table-icons.slint";
+import { Grab, LiveInput, MenuCard, MenuLine } from "menu.slint";
+
+export struct DbTag {
+    name: string,
+    // 1 to 8, or 0 for none.
+    tint: int,
+    // Of a picture: its file in the notes' folder.
+    file: string,
+}
+
+// A piece of formatted text.
+export struct DbRun {
+    text: string,
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    strike: bool,
+    code: bool,
+}
+
+export struct DbOption {
+    id: int,
+    name: string,
+    tint: int,
+}
+
+// The rest of a date.
+export struct DbWhen {
+    // As text, or empty.
+    time: string,
+    end: int,
+    end-time: string,
+    // Minutes before, or -1.
+    remind: int,
+}
+
+// One line in the settings of a property.
+export struct DbSetting {
+    key: string,
+    label: string,
+    value: string,
+    // Written, not chosen from a list.
+    typed: bool,
+}
+
+export struct DbChoice {
+    value: string,
+    name: string,
+    on: bool,
+}
+
+export struct DbCell {
+    // The value the way it is shown.
+    text: string,
+    // The value the way it is typed.
+    raw: string,
+    when: DbWhen,
+    on: bool,
+    // YYYYMMDD, or 0.
+    date: int,
+    // Progress, 0 to 1.
+    part: float,
+    has-picture: bool,
+    picture: image,
+    // Options, pages or pictures.
+    tags: [DbTag],
+    runs: [DbRun],
+    // One for each option of the property: whether this cell has it.
+    marks: [bool],
+}
+
+export struct DbProp {
+    id: int,
+    name: string,
+    // The place in `Kinds.names`.
+    kind: int,
+    x: length,
+    w: length,
+    // 1 up, -1 down, 0 not sorted.
+    sort: int,
+    can-group: bool,
+    hidden: bool,
+    options: [DbOption],
+    // What the line under the table can work out, and what it does.
+    totals: [string],
+    total: string,
+    total-value: string,
+    settings: [DbSetting],
+    // Worked out from other cells.
+    fixed: bool,
+}
+
+// One task or event in the calendar.
+export struct DbEntry {
+    id: int,
+    title: string,
+    tint: int,
+    done: bool,
+}
+
+// Lists that Rust fills when a picker asks. Only one picker can be open.
+export global DbLists {
+    in property <[DbOption]> found;
+    in property <[DbEntry]> day;
+    in property <[DbChoice]> choices;
+}
+
+// The property types, in the order of `Kind` in notes-model/src/database.rs:
+// 0 title, 1 text, 2 number, 3 select, 4 multi-select, 5 date, 6 checkbox, 7 progress, 8 link,
+// 9 created, 10 edited, 11 picture, 12 formatted text, 13 page, 14 status, 15 email, 16 phone,
+// 17 files, 18 number of the row, 19 formula, 20 relation, 21 rollup, 22 person, 23 button.
+export global Kinds {
+    out property <[string]> names: ["Title", "Text", "Number", "Select", "Multi-select", "Date", "Checkbox", "Progress", "Link", "Created time", "Edited time", "Picture", "Formatted text", "Page", "Status", "Email", "Phone", "Files", "ID", "Formula", "Relation", "Rollup", "Person", "Button"];
+    out property <[image]> icons: [TableIcons.type, TableIcons.type, TableIcons.hash, TableIcons.circle-chevron-down, TableIcons.tags, TableIcons.calendar, TableIcons.square-check, TableIcons.percent, TableIcons.link, TableIcons.clock, TableIcons.clock, TableIcons.image, TableIcons.italic, TableIcons.file-text, TableIcons.circle-check, TableIcons.mail, TableIcons.phone, TableIcons.paperclip, TableIcons.at-sign, TableIcons.sigma, TableIcons.workflow, TableIcons.search, TableIcons.user, TableIcons.pointer];
+    // In the order of the menus.
+    out property <[int]> menu: [1, 12, 2, 3, 4, 14, 5, 6, 7, 22, 8, 15, 16, 11, 17, 13, 20, 21, 19, 23, 9, 10, 18];
+    // Changed by typing.
+    public pure function typed(kind: int) -> bool {
+        return kind < 3 || kind == 7 || kind == 8 || kind == 12 || kind == 15 || kind == 16;
+    }
+    public pure function is-number(kind: int) -> bool {
+        return kind == 2 || kind == 7;
+    }
+    public pure function has-options(kind: int) -> bool {
+        return kind == 3 || kind == 4 || kind == 14 || kind == 22;
+    }
+    public pure function one-option(kind: int) -> bool {
+        return kind == 3 || kind == 14;
+    }
+    // Something to open outside the notes.
+    public pure function is-link(kind: int) -> bool {
+        return kind == 8 || kind == 15 || kind == 16;
+    }
+    public pure function is-date(kind: int) -> bool {
+        return kind == 5 || kind == 9 || kind == 10;
+    }
+    // Nobody can change it.
+    public pure function is-fixed(kind: int) -> bool {
+        return kind == 9 || kind == 10 || kind == 18 || kind == 19 || kind == 21;
+    }
+    out property <[string]> months: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+}
+
+export component SmallButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <color> under: transparent;
+    out property <bool> has-hover: area.has-hover;
+    callback clicked;
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+    background: area.has-hover ? Theme.raised : root.under;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Icon {
+        x: 5px;
+        y: 5px;
+        size: 14px;
+        source: root.icon;
+        transform-scale: area.pressed && !Motion.still ? 0.86 : 1;
+        animate transform-scale { duration: Theme.press; easing: Theme.ease; }
+    }
+    area := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            Motion.pointer = true;
+            root.clicked();
+        }
+    }
+}
+
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <int> tint;
+    property <color> ink: root.tint > 0 ? Theme.tints[root.tint - 1] : Theme.muted;
+    min-width: 0px;
+    preferred-width: label.preferred-width + 27px;
+    height: 22px;
+    border-radius: 11px;
+    border-width: 1px;
+    border-color: root.ink.with-alpha(0.28);
+    background: root.ink.with-alpha(0.12);
+    Rectangle {
+        x: 8px;
+        y: 8px;
+        width: 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: root.ink;
+    }
+    label := Text {
+        x: 18px;
+        width: max(0px, parent.width - 27px);
+        height: parent.height;
+        vertical-alignment: center;
+        overflow: elide;
+        text: root.text;
+        font-size: 12px;
+        font-weight: 500;
+        color: Theme.text;
+    }
+}
+
+// On for a moment after the user ticked something in a database. Rows are used again while
+// scrolling, and then a box must not play as if it had been ticked.
+export global Ticking {
+    in-out property <bool> now;
+}
+
+export component CheckMark inherits Rectangle {
+    in property <bool> on;
+    width: 16px;
+    height: 16px;
+    TickBox {
+        on: root.on;
+        moving: Ticking.now;
+        edge: Theme.faint;
+        mark: 12px;
+    }
+}
+
+export component CellFace inherits Rectangle {
+    in property <DbCell> cell;
+    in property <int> kind;
+    in property <bool> wrap;
+    // The sparks of a tick fly out of the cell.
+    clip: root.kind != 6;
+    if root.kind < 3 || root.kind == 5 || Kinds.is-link(root.kind) || Kinds.is-fixed(root.kind): Text {
+        width: parent.width;
+        height: parent.height;
+        vertical-alignment: center;
+        overflow: elide;
+        wrap: root.wrap ? word-wrap : no-wrap;
+        text: root.cell.text;
+        font-size: 14px;
+        color: Kinds.is-link(root.kind) ? Theme.tint-7 : root.kind == 9 || root.kind == 10 || root.kind == 18 ? Theme.muted : Theme.text;
+    }
+    if root.kind == 7 && root.cell.text != "": Rectangle {
+        x: 0px;
+        y: parent.height / 2 - 3px;
+        width: max(10px, parent.width - 46px);
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.raised;
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width * clamp(root.cell.part, 0, 1);
+            height: parent.height;
+            border-radius: 3px;
+            background: Theme.accent;
+        }
+    }
+    if root.kind == 7: Text {
+        x: parent.width - self.width;
+        width: 42px;
+        height: parent.height;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        text: root.cell.text;
+        font-size: 13px;
+        color: Theme.muted;
+    }
+    if root.kind == 11: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        if root.cell.has-picture: Image {
+            x: 0px;
+            y: 2px;
+            height: parent.height - 4px;
+            width: min(parent.width - 30px, self.height * (self.source.width / max(1, self.source.height)));
+            source: root.cell.picture;
+            image-fit: contain;
+        }
+        Text {
+            visible: root.cell.text != "" && !(root.cell.has-picture && root.cell.tags.length == 1);
+            x: root.cell.has-picture ? parent.width - 26px : 0px;
+            width: root.cell.has-picture ? 26px : parent.width;
+            height: parent.height;
+            vertical-alignment: center;
+            overflow: elide;
+            text: root.cell.has-picture ? "+" + (root.cell.tags.length - 1) : root.cell.text;
+            font-size: 13px;
+            color: Theme.muted;
+        }
+    }
+    if root.kind == 12: HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        alignment: start;
+        for run in root.cell.runs: Text {
+            vertical-alignment: center;
+            text: run.text;
+            font-size: run.code ? 13px : 14px;
+            font-family: run.code ? Theme.mono : Theme.font;
+            font-weight: run.bold ? 700 : 400;
+            font-italic: run.italic;
+            color: run.code ? Theme.tint-3 : Theme.text;
+            if run.underline || run.strike: Rectangle {
+                x: 0px;
+                y: run.strike ? parent.height / 2 : parent.height / 2 + 8px;
+                width: parent.width;
+                height: 1px;
+                background: parent.color;
+            }
+        }
+    }
+    if root.kind == 23: Rectangle {
+        x: 0px;
+        y: (parent.height - 24px) / 2;
+        width: min(root.width, press.preferred-width + 20px);
+        height: 24px;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        background: Theme.raised;
+        press := Text {
+            x: 10px;
+            width: max(0px, parent.width - 20px);
+            height: parent.height;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+            text: root.cell.text;
+            font-size: 12px;
+            font-weight: 500;
+            color: Theme.text;
+        }
+    }
+    if root.kind == 13 || root.kind == 17 || root.kind == 20: HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        alignment: start;
+        spacing: 10px;
+        for tag in root.cell.tags: Rectangle {
+            preferred-width: 19px + title.preferred-width;
+            min-width: 0px;
+            Icon {
+                x: 0px;
+                y: (parent.height - 14px) / 2;
+                size: 14px;
+                source: root.kind == 17 ? TableIcons.paperclip : root.kind == 20 ? TableIcons.workflow : TableIcons.file-text;
+                tint: Theme.muted;
+            }
+            title := Text {
+                x: 19px;
+                width: max(0px, parent.width - 19px);
+                height: parent.height;
+                vertical-alignment: center;
+                overflow: elide;
+                text: tag.name;
+                font-size: 14px;
+                color: Theme.text;
+            }
+        }
+    }
+    if Kinds.has-options(root.kind): HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        alignment: start;
+        spacing: 4px;
+        padding-top: (root.height - 22px) / 2;
+        for tag in root.cell.tags: Chip {
+            text: tag.name;
+            tint: tag.tint;
+        }
+    }
+    if root.kind == 6: CheckMark {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        on: root.cell.on;
+        accessible-role: checkbox;
+        accessible-checked: root.cell.on;
+    }
+}
+
+// Choose, make, rename, colour and delete the options of a select.
+export component OptionPicker inherits Rectangle {
+    in property <DbProp> prop;
+    in property <[bool]> marks;
+    // Off in the filter menu: there it only picks.
+    in property <bool> can-edit: true;
+    callback pick(option: int);
+    callback create(name: string);
+    callback rename(option: int, name: string);
+    callback paint(option: int, tint: int);
+    callback remove(option: int);
+    callback named(name: string) -> int;
+
+    property <int> current: -1;
+    // The option whose name and colour are being changed, or -1.
+    property <int> open: -1;
+    property <length> input-h: root.can-edit ? 40px : 4px;
+
+    width: 240px;
+    height: root.open >= 0 ? 128px : root.input-h + min(root.prop.options.length, 8) * 30px + (root.prop.options.length == 0 ? 34px : 4px);
+
+    if root.open < 0 && root.can-edit: LiveInput {
+        x: 13px;
+        y: 4px;
+        width: parent.width - 26px;
+        height: 32px;
+        placeholder: "Find or create an option";
+        grab: true;
+        edited(text) => { root.current = text == "" ? -1 : root.named(text); }
+        accepted(text) => {
+            if root.current >= 0 {
+                root.pick(root.prop.options[root.current].id);
+            } else if text != "" {
+                root.create(text);
+            }
+            self.clear();
+            root.current = -1;
+        }
+        key(event) => {
+            if event.text == Key.DownArrow {
+                root.current = min(root.current + 1, root.prop.options.length - 1);
+                return EventResult.accept;
+            }
+            if event.text == Key.UpArrow {
+                root.current = max(root.current - 1, -1);
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+    }
+    if root.open < 0 && root.can-edit: Rectangle {
+        x: 0px;
+        y: 38px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.border-strong;
+    }
+    if root.open < 0 && root.prop.options.length == 0: Text {
+        x: 13px;
+        y: root.input-h;
+        height: 30px;
+        vertical-alignment: center;
+        text: root.can-edit ? "Type a name and press Enter" : "This property has no options";
+        font-size: 12px;
+        color: Theme.faint;
+    }
+    if root.open < 0: Flickable {
+        x: 0px;
+        y: root.input-h;
+        width: parent.width;
+        height: min(root.prop.options.length, 8) * 30px;
+        content-width: self.width;
+        content-height: root.prop.options.length * 30px;
+        mouse-drag-pan-enabled: false;
+        for option[i] in root.prop.options: Rectangle {
+            x: 4px;
+            y: i * 30px;
+            width: root.width - 8px;
+            height: 30px;
+            border-radius: 6px;
+            background: root.current == i || line.has-hover ? Theme.raised : transparent;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+            accessible-role: list-item;
+            accessible-label: option.name;
+            Chip {
+                x: 9px;
+                y: 5px;
+                width: min(self.preferred-width, parent.width - 70px);
+                text: option.name;
+                tint: option.tint;
+            }
+            line := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => {
+                    Motion.pointer = true;
+                    root.pick(option.id);
+                }
+            }
+            if root.marks[i]: Icon {
+                x: parent.width - 50px;
+                y: 7px;
+                source: TableIcons.check;
+                tint: Theme.text;
+            }
+            if root.can-edit: Rectangle {
+                x: parent.width - 27px;
+                y: 3px;
+                width: 24px;
+                height: 24px;
+                border-radius: 5px;
+                background: more.has-hover ? Theme.selected : transparent;
+                animate background { duration: Theme.hover-in; easing: ease-out; }
+                accessible-role: button;
+                accessible-label: "Change this option";
+                Icon {
+                    visible: line.has-hover || more.has-hover;
+                    x: 4px;
+                    y: 4px;
+                    source: TableIcons.ellipsis;
+                }
+                more := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => { root.open = i; }
+                }
+            }
+        }
+    }
+
+    if root.open >= 0: Rectangle {
+        property <DbOption> option: root.prop.options[root.open];
+        Rectangle {
+            x: 6px;
+            y: 6px;
+            width: 26px;
+            height: 26px;
+            border-radius: 6px;
+            background: back.has-hover ? Theme.raised : transparent;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+            accessible-role: button;
+            accessible-label: "Back";
+            Icon {
+                x: 5px;
+                y: 5px;
+                source: TableIcons.chevron-left;
+            }
+            back := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => { root.open = -1; }
+            }
+        }
+        LiveInput {
+            x: 38px;
+            y: 4px;
+            width: parent.width - 50px;
+            height: 30px;
+            label: "Option name";
+            value: option.name;
+            grab: true;
+            edited(text) => { root.rename(option.id, text); }
+            accepted => { root.open = -1; }
+        }
+        for tint[i] in Theme.tints: Rectangle {
+            x: 12px + i * 27px;
+            y: 50px;
+            width: 22px;
+            height: 22px;
+            border-radius: 11px;
+            background: tint;
+            border-width: option.tint == i + 1 ? 2px : 0px;
+            border-color: Theme.text;
+            accessible-role: button;
+            accessible-label: "Colour " + (i + 1);
+            TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => { root.paint(option.id, i + 1); }
+            }
+        }
+        MenuLine {
+            x: 4px;
+            y: 94px;
+            width: parent.width - 8px;
+            icon: TableIcons.trash-2;
+            label: "Delete option";
+            danger: true;
+            clicked => {
+                root.open = -1;
+                root.remove(option.id);
+            }
+        }
+    }
+}
+
+export component DatePicker inherits Rectangle {
+    // YYYYMMDD, or 0.
+    in property <int> value;
+    in property <int> today;
+    // 0 clears the date.
+    callback picked(date: int);
+
+    property <int> year;
+    property <int> month: 1;
+    // Where the arrow keys are.
+    property <int> day: 1;
+
+    pure function days-in(y: int, m: int) -> int {
+        if m == 2 {
+            return mod(y, 4) == 0 && (mod(y, 100) != 0 || mod(y, 400) == 0) ? 29 : 28;
+        }
+        return m == 4 || m == 6 || m == 9 || m == 11 ? 30 : 31;
+    }
+    // The weekday of the first of the month; Monday is 0.
+    pure function first-day(y: int, m: int) -> int {
+        let early = m < 3 ? 1 : 0;
+        let years = y - early;
+        let sunday-based = mod(1 + years + floor(years / 4) - floor(years / 100) + floor(years / 400) + floor(31 * (m + 12 * early - 2) / 12), 7);
+        return mod(sunday-based + 6, 7);
+    }
+    function show(date: int) {
+        root.year = floor(date / 10000);
+        root.month = mod(floor(date / 100), 100);
+        root.day = mod(date, 100);
+    }
+    function turn(by: int) {
+        if root.month + by < 1 {
+            root.year -= 1;
+            root.month = 12;
+        } else if root.month + by > 12 {
+            root.year += 1;
+            root.month = 1;
+        } else {
+            root.month += by;
+        }
+        root.day = min(root.day, root.days-in(root.year, root.month));
+    }
+    function step(by: int) {
+        if root.day + by < 1 {
+            let short = root.day + by;
+            root.day = 1;
+            root.turn(-1);
+            root.day = root.days-in(root.year, root.month) + short;
+        } else if root.day + by > root.days-in(root.year, root.month) {
+            let over = root.day + by - root.days-in(root.year, root.month);
+            root.day = 1;
+            root.turn(1);
+            root.day = over;
+        } else {
+            root.day += by;
+        }
+    }
+
+    init => { root.show(root.value > 0 ? root.value : root.today); }
+    width: 240px;
+    height: 268px;
+
+    Grab { now => { keys.focus(); } }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow {
+                root.step(-1);
+            } else if event.text == Key.RightArrow {
+                root.step(1);
+            } else if event.text == Key.UpArrow {
+                root.step(-7);
+            } else if event.text == Key.DownArrow {
+                root.step(7);
+            } else if event.text == Key.PageUp {
+                root.turn(-1);
+            } else if event.text == Key.PageDown {
+                root.turn(1);
+            } else if event.text == Key.Return {
+                root.picked(root.year * 10000 + root.month * 100 + root.day);
+            } else if event.text == Key.Delete || event.text == Key.Backspace {
+                root.picked(0);
+            } else {
+                return EventResult.reject;
+            }
+            return EventResult.accept;
+        }
+    }
+    Text {
+        x: 14px;
+        y: 8px;
+        height: 28px;
+        vertical-alignment: center;
+        text: Kinds.months[root.month - 1] + " " + root.year;
+        font-size: 14px;
+        font-weight: 600;
+        color: Theme.text;
+    }
+    for way[i] in [-1, 1]: Rectangle {
+        x: parent.width - 64px + i * 28px;
+        y: 8px;
+        width: 28px;
+        height: 28px;
+        border-radius: 6px;
+        background: turn-area.has-hover ? Theme.raised : transparent;
+        animate background { duration: Theme.hover-in; easing: ease-out; }
+        accessible-role: button;
+        accessible-label: way < 0 ? "Previous month" : "Next month";
+        Icon {
+            x: 6px;
+            y: 6px;
+            source: way < 0 ? TableIcons.chevron-left : TableIcons.chevron-right;
+        }
+        turn-area := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => { root.turn(way); }
+        }
+    }
+    for name[i] in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]: Text {
+        x: 8px + i * 32px;
+        y: 40px;
+        width: 32px;
+        height: 20px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        text: name;
+        font-size: 12px;
+        color: Theme.faint;
+    }
+    for i in 42: Rectangle {
+        property <int> number: i - root.first-day(root.year, root.month) + 1;
+        property <int> date: root.year * 10000 + root.month * 100 + self.number;
+        visible: self.number >= 1 && self.number <= root.days-in(root.year, root.month);
+        x: 8px + mod(i, 7) * 32px + 2px;
+        y: 62px + floor(i / 7) * 28px;
+        width: 28px;
+        height: 26px;
+        border-radius: 6px;
+        background: self.date == root.value ? Theme.accent : day-area.has-hover ? Theme.raised : transparent;
+        animate background { duration: Theme.hover-in; easing: ease-out; }
+        border-width: self.number == root.day ? 1px : 0px;
+        border-color: Theme.faint;
+        accessible-role: button;
+        accessible-label: number;
+        Text {
+            width: parent.width;
+            height: parent.height;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            text: number;
+            font-size: 13px;
+            font-weight: date == root.today ? 700 : 400;
+            color: date == root.value ? Theme.on-accent : Theme.text;
+        }
+        day-area := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => {
+                Motion.pointer = true;
+                root.picked(date);
+            }
+        }
+    }
+    for name[i] in ["Today", "Clear"]: Rectangle {
+        x: i == 0 ? 8px : parent.width - self.width - 8px;
+        y: 234px;
+        width: 56px;
+        height: 28px;
+        border-radius: 6px;
+        background: foot.has-hover ? Theme.raised : transparent;
+        animate background { duration: Theme.hover-in; easing: ease-out; }
+        accessible-role: button;
+        accessible-label: name;
+        Text {
+            width: parent.width;
+            height: parent.height;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            text: name;
+            font-size: 13px;
+            color: Theme.muted;
+        }
+        foot := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => {
+                Motion.pointer = true;
+                root.picked(i == 0 ? root.today : 0);
+            }
+        }
+    }
+}
+
+// Find a page and link to it. The pages a cell has already are listed on top and can be opened.
+export component PagePicker inherits Rectangle {
+    in property <[DbTag]> chosen;
+    in property <string> hint: "Find a page";
+    in property <string> nothing: "No page with this title";
+    in property <image> icon: TableIcons.file-text;
+    // Rust fills DbLists.found.
+    callback find(text: string);
+    // Those found say themselves whether the cell has them.
+    in property <bool> marks;
+    // The place among all pages. Picking a chosen one takes it away.
+    callback pick(page: int);
+    callback open(place: int);
+    // Escape.
+    callback left;
+    property <int> current: -1;
+    width: 240px;
+    height: 44px + root.chosen.length * 28px + max(1, DbLists.found.length) * 28px;
+    init => { root.find(""); }
+
+    LiveInput {
+        x: 13px;
+        y: 4px;
+        width: parent.width - 26px;
+        height: 32px;
+        placeholder: root.hint;
+        grab: true;
+        edited(text) => {
+            root.find(text);
+            root.current = text == "" ? -1 : 0;
+        }
+        accepted => {
+            if root.current >= 0 && root.current < DbLists.found.length {
+                root.pick(DbLists.found[root.current].id);
+            }
+        }
+        key(event) => {
+            if event.text == Key.DownArrow {
+                root.current = min(root.current + 1, DbLists.found.length - 1);
+                return EventResult.accept;
+            }
+            if event.text == Key.UpArrow {
+                root.current = max(root.current - 1, -1);
+                return EventResult.accept;
+            }
+            if event.text == Key.Escape {
+                root.left();
+            }
+            return EventResult.reject;
+        }
+    }
+    for tag[i] in root.chosen: MenuLine {
+        x: 4px;
+        y: 38px + i * 28px;
+        width: parent.width - 8px;
+        icon: TableIcons.external-link;
+        label: "Open " + tag.name;
+        clicked => { root.open(i); }
+    }
+    Rectangle {
+        y: 38px + root.chosen.length * 28px;
+        x: 0px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.border-strong;
+    }
+    if DbLists.found.length == 0: Text {
+        x: 13px;
+        y: 40px + root.chosen.length * 28px;
+        height: 28px;
+        vertical-alignment: center;
+        text: root.nothing;
+        font-size: 12px;
+        color: Theme.faint;
+    }
+    for page[i] in DbLists.found: MenuLine {
+        x: 4px;
+        y: 40px + (root.chosen.length + i) * 28px;
+        width: parent.width - 8px;
+        icon: root.icon;
+        label: page.name;
+        on: root.marks && page.tint == 1;
+        lit: self.has-hover || i == root.current;
+        clicked => { root.pick(page.id); }
+    }
+}
+
+// The pictures of a cell: open, take away, add.
+export component PictureList inherits Rectangle {
+    in property <DbCell> cell;
+    in property <bool> any-file;
+    callback open(file: string);
+    callback remove(place: int);
+    callback add;
+    width: 240px;
+    height: 36px + root.cell.tags.length * 30px + (root.cell.has-picture ? 124px : 0px);
+    if root.cell.has-picture: Image {
+        x: 8px;
+        y: 8px;
+        width: parent.width - 16px;
+        height: 112px;
+        source: root.cell.picture;
+        image-fit: contain;
+    }
+    for file[i] in root.cell.tags: Rectangle {
+        x: 4px;
+        y: (root.cell.has-picture ? 124px : 0px) + 4px + i * 30px;
+        width: parent.width - 8px;
+        height: 28px;
+        MenuLine {
+            x: 0px;
+            y: 0px;
+            width: parent.width - 30px;
+            icon: root.any-file ? TableIcons.paperclip : TableIcons.image;
+            label: file.name;
+            clicked => { root.open(file.file); }
+        }
+        SmallButton {
+            x: parent.width - 27px;
+            y: 2px;
+            icon: TableIcons.close;
+            label: root.any-file ? "Remove this file" : "Remove this picture";
+            clicked => { root.remove(i); }
+        }
+    }
+    MenuLine {
+        x: 4px;
+        y: parent.height - 32px;
+        width: parent.width - 8px;
+        icon: TableIcons.plus;
+        label: root.any-file ? "Add a file" : "Add a picture";
+        clicked => { root.add(); }
+    }
+}
+
+// A date with what can go with it: a time, a last day, a reminder.
+export component DateMenu inherits Rectangle {
+    in property <DbCell> cell;
+    in property <int> today;
+    // `name` is the action. After "date" and "date-end" the menu can close.
+    callback act(name: string, text: string);
+    callback done;
+    // The next day that is picked is the last one.
+    property <bool> to-end;
+    pure function name-of(minutes: int) -> string {
+        return minutes < 0 ? "No reminder" : minutes == 0 ? "Remind me then" : minutes < 60 ? "Remind me " + minutes + " minutes before" : minutes == 60 ? "Remind me 1 hour before" : minutes == 1440 ? "Remind me 1 day before" : "Remind me before";
+    }
+    width: 240px;
+    height: root.cell.date > 0 ? 268px + 105px : 268px;
+
+    calendar := DatePicker {
+        x: 0px;
+        y: 0px;
+        value: root.to-end ? root.cell.when.end : root.cell.date;
+        today: root.today;
+        picked(date) => {
+            root.act(root.to-end ? "date-end" : "date", date > 0 ? date : "");
+            root.to-end = false;
+            root.done();
+        }
+    }
+    if root.cell.date > 0: Rectangle {
+        x: 0px;
+        y: 268px;
+        width: parent.width;
+        height: 105px;
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: 1px;
+            background: Theme.border-strong;
+        }
+        Icon {
+            x: 13px;
+            y: 12px;
+            source: TableIcons.clock;
+            tint: Theme.muted;
+        }
+        for part[i] in root.cell.when.end > 0 || root.cell.when.time != "" ? 2 : 1: Rectangle {
+            x: 36px + i * 98px;
+            y: 6px;
+            width: 92px;
+            height: 28px;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            LiveInput {
+                x: 8px;
+                y: 0px;
+                width: parent.width - 16px;
+                height: parent.height;
+                font-size: 13px;
+                is-number: true;
+                value: i == 0 ? root.cell.when.time : root.cell.when.end-time;
+                placeholder: i == 0 ? "Time" : "Until";
+                edited(text) => { root.act(i == 0 ? "date-time" : "date-end-time", text); }
+                accepted => { root.done(); }
+            }
+        }
+        MenuLine {
+            x: 4px;
+            y: 42px;
+            width: parent.width - 8px;
+            icon: TableIcons.calendar-days;
+            label: root.to-end ? "Now pick the last day" : root.cell.when.end > 0 ? "Remove the last day" : "Add a last day";
+            on: root.to-end;
+            clicked => {
+                if root.cell.when.end > 0 {
+                    root.act("date-end", "");
+                } else {
+                    root.to-end = !root.to-end;
+                }
+            }
+        }
+        // Each click goes on to the next one.
+        MenuLine {
+            x: 4px;
+            y: 71px;
+            width: parent.width - 8px;
+            icon: TableIcons.bell;
+            label: root.name-of(root.cell.when.remind);
+            on: root.cell.when.remind >= 0;
+            clicked => {
+                let now = root.cell.when.remind;
+                root.act("date-remind", now < 0 ? "0" : now == 0 ? "10" : now < 60 ? "60" : now < 1440 ? "1440" : "");
+            }
+        }
+    }
+}
+
+// What a property can be told: a format, a formula, where a relation leads.
+export component SettingsList inherits Rectangle {
+    in property <DbProp> prop;
+    // Rust fills DbLists.choices for this line.
+    callback ask-choices(line: int);
+    callback set(key: string, value: string);
+    callback done;
+    property <int> open: -1;
+    property <bool> formula: root.prop.kind == 19;
+    property <length> more-h: root.formula ? 116px : 0px;
+    width: 320px;
+    height: root.open >= 0 ? 38px + min(10, DbLists.choices.length) * 28px + 4px : 42px + root.prop.settings.length * 34px + root.more-h;
+
+    if root.open < 0: Text {
+        x: 13px;
+        y: 4px;
+        width: parent.width - 26px;
+        height: 32px;
+        vertical-alignment: center;
+        overflow: elide;
+        text: root.prop.name;
+        font-size: 14px;
+        font-weight: 600;
+        color: Theme.text;
+    }
+    for line[i] in root.open < 0 ? root.prop.settings : []: Rectangle {
+        x: 13px;
+        y: 38px + i * 34px + (i > 0 ? root.more-h : 0px);
+        width: parent.width - 26px;
+        height: 28px;
+        Text {
+            x: 0px;
+            width: 96px;
+            height: parent.height;
+            vertical-alignment: center;
+            overflow: elide;
+            text: line.label;
+            font-size: 13px;
+            color: Theme.muted;
+        }
+        Rectangle {
+            x: 100px;
+            y: 0px;
+            width: parent.width - 100px;
+            height: parent.height;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            background: !line.typed && area.has-hover ? Theme.raised : transparent;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+            clip: true;
+            if line.typed: LiveInput {
+                x: 8px;
+                y: 0px;
+                width: parent.width - 16px;
+                height: parent.height;
+                font-size: 13px;
+                value: line.value;
+                label: line.label;
+                grab: i == 0;
+                edited(text) => { root.set(line.key, text); }
+                accepted => { root.done(); }
+            }
+            if !line.typed: Text {
+                x: 8px;
+                width: parent.width - 32px;
+                height: parent.height;
+                vertical-alignment: center;
+                overflow: elide;
+                text: line.value == "" ? "Choose" : line.value;
+                font-size: 13px;
+                color: line.value == "" ? Theme.faint : Theme.text;
+            }
+            if !line.typed: Icon {
+                x: parent.width - 22px;
+                y: 7px;
+                size: 14px;
+                source: TableIcons.chevron-down;
+                tint: Theme.muted;
+            }
+            area := TouchArea {
+                visible: !line.typed;
+                mouse-cursor: MouseCursor.pointer;
+                accessible-role: button;
+                accessible-label: line.label + ": " + line.value;
+                clicked => {
+                    Motion.pointer = true;
+                    root.ask-choices(i);
+                    root.open = i;
+                }
+            }
+        }
+    }
+    if root.formula && root.open < 0: Text {
+        x: 13px;
+        y: 74px;
+        width: parent.width - 26px;
+        height: root.more-h - 6px;
+        wrap: word-wrap;
+        overflow: clip;
+        text: "prop(\"Price\") * prop(\"Count\")\nif(prop(\"Done\"), \"Yes\", \"No\")\nAlso + - * / > < == and or not, round, sum, min, max, concat, contains, now, dateAdd, dateBetween, formatDate, map, filter";
+        font-size: 12px;
+        color: Theme.faint;
+    }
+
+    if root.open >= 0: MenuLine {
+        x: 4px;
+        y: 4px;
+        width: parent.width - 8px;
+        icon: TableIcons.chevron-left;
+        label: root.prop.settings[root.open].label;
+        clicked => { root.open = -1; }
+    }
+    if root.open >= 0: Flickable {
+        x: 0px;
+        y: 38px;
+        width: parent.width;
+        height: min(10, DbLists.choices.length) * 28px;
+        content-width: self.width;
+        content-height: DbLists.choices.length * 28px;
+        mouse-drag-pan-enabled: false;
+        for choice[i] in DbLists.choices: MenuLine {
+            x: 4px;
+            y: i * 28px;
+            width: root.width - 8px;
+            icon: choice.on ? TableIcons.check : TableIcons.chevron-right;
+            label: choice.name;
+            clicked => {
+                root.set(root.prop.settings[root.open].key, choice.value);
+                root.open = -1;
+            }
+        }
+    }
+}

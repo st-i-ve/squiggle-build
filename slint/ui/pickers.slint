@@ -1,0 +1,678 @@
+// Choosing the icon and the cover of a page, and the buttons above the title that open them.
+
+import { Motion, Theme } from "theme.slint";
+import { Icon, Icons } from "icons.slint";
+import { IconButton, Popover } from "parts.slint";
+import { PageIcon, PageIcons } from "page-icon.slint";
+import { CoverArt, Covers } from "cover.slint";
+import { Field, PageTools, TextButton } from "pagetools.slint";
+
+component Tab inherits Rectangle {
+    in property <string> label;
+    in property <bool> on;
+    callback clicked;
+    width: words.preferred-width + 20px;
+    height: 28px;
+    border-radius: 6px;
+    background: root.on ? Theme.selected : area.has-hover ? Theme.raised : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    words := Text {
+        x: 10px;
+        height: parent.height;
+        vertical-alignment: center;
+        text: root.label;
+        font-size: 13px;
+        color: root.on ? Theme.text : Theme.muted;
+        accessible-role: none;
+    }
+    area := TouchArea {
+        clicked => {
+            Motion.pointer = true;
+            root.clicked();
+        }
+    }
+}
+
+// Appears above the title while the pointer is there.
+export component TopButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    // Stands on a picture.
+    in property <bool> solid;
+    callback clicked;
+    width: words.preferred-width + 34px;
+    height: 26px;
+    border-radius: 6px;
+    background: root.solid ? (area.has-hover ? Theme.raised : Theme.popover) : area.has-hover ? Theme.hover : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    transform-scale: area.pressed && !Motion.still ? 0.97 : 1;
+    animate transform-scale { duration: Theme.press; easing: Theme.ease; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Icon {
+        x: 8px;
+        y: 6px;
+        size: 14px;
+        source: root.icon;
+    }
+    words := Text {
+        x: 27px;
+        height: parent.height;
+        vertical-alignment: center;
+        text: root.label;
+        font-size: 13px;
+        color: root.solid || area.has-hover ? Theme.text : Theme.muted;
+        accessible-role: none;
+    }
+    area := TouchArea {
+        clicked => {
+            Motion.pointer = true;
+            root.clicked();
+        }
+    }
+}
+
+export component IconPicker inherits Rectangle {
+    // The page's icon now.
+    in property <int> icon;
+    // -1 takes the icon away.
+    callback picked(icon: int);
+    // The same icon in another colour. The picker stays open.
+    callback painted(icon: int);
+    callback closed;
+    // Asks for a picture from this PC.
+    callback own;
+    in property <bool> pictures;
+    function paint(color: int) {
+        root.hue = color;
+        if !root.emoji && root.icon > 0 && root.icon < 1000000 {
+            root.painted(mod(root.icon, 10000) + color * 10000);
+        }
+        search.enter();
+    }
+
+    // 0 drawn icons, 1 Lucide, 2 emoji
+    property <int> kind: root.icon >= 2000000 ? 0 : root.icon >= 1000000 ? 2 : root.icon > 0 && mod(root.icon, 10000) < PageIcons.first-drawn ? 1 : 0;
+    property <bool> emoji: root.kind == 2;
+    function show(kind: int) {
+        root.kind = kind;
+        root.fill();
+        search.enter();
+    }
+    property <int> hue: root.emoji || root.icon >= 2000000 ? 0 : floor(root.icon / 10000);
+    // The row that the arrow keys are on.
+    property <int> at: 0;
+    property <int> columns: 10;
+    property <int> top-row: max(0, floor(-grid.content-y / 32px));
+    function fill() {
+        PageIcons.search(search.text, root.kind);
+        root.at = 0;
+        grid.content-y = 0px;
+    }
+    function pick(place: int) {
+        if place >= 0 && place < PageIcons.count {
+            root.picked(PageIcons.found[place] + (root.emoji ? 0 : root.hue * 10000));
+        }
+    }
+    function step(by: int) {
+        root.at = max(0, min(PageIcons.count - 1, root.at + by));
+        if floor(root.at / root.columns) * 32px < -grid.content-y {
+            grid.content-y = -floor(root.at / root.columns) * 32px;
+        } else if floor(root.at / root.columns) * 32px + 32px > grid.height - grid.content-y {
+            grid.content-y = grid.height - 32px - floor(root.at / root.columns) * 32px;
+        }
+    }
+
+    width: 340px;
+    height: 372px;
+    background: Theme.popover;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    drop-shadow-color: Theme.shadow;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 12px;
+    init => {
+        PageIcons.search("", root.kind);
+        search.enter();
+    }
+
+    TouchArea {
+        scroll-event(event) => { return EventResult.accept; }
+    }
+    HorizontalLayout {
+        x: 8px;
+        y: 8px;
+        width: self.preferred-width;
+        height: 28px;
+        spacing: 4px;
+        for name[i] in ["Drawn", "Icons", "Emoji"]: Tab { label: name; on: root.kind == i; clicked => { root.show(i); } }
+        if root.pictures: Tab { label: "Picture…"; on: root.icon >= 2000000; clicked => { root.own(); } }
+    }
+    if root.icon != 0: TextButton {
+        x: parent.width - self.width - 8px;
+        y: 8px;
+        label: "Remove";
+        clicked => { root.picked(-1); }
+    }
+    search := Field {
+        x: 8px;
+        y: 44px;
+        width: parent.width - 16px;
+        enabled: true;
+        hint: root.emoji ? "Find an emoji" : "Find an icon";
+        edited(text) => { root.fill(); }
+        done(text) => { root.pick(root.at); }
+        moved(step) => { root.step(step * root.columns); }
+        sideways(step) => { root.step(step); }
+        cancelled => { root.closed(); }
+    }
+    if !root.emoji: Rectangle {
+        x: 0px;
+        y: 82px;
+        width: parent.width;
+        height: 28px;
+        for i in 11: Rectangle {
+            x: 10px + i * 30px;
+            y: 4px;
+            width: 20px;
+            height: 20px;
+            border-radius: 10px;
+            border-width: root.hue == i ? 2px : 0px;
+            border-color: Theme.text;
+            background: i == 0 ? Theme.muted.with-alpha(0.35) : PageIcons.tints[i - 1];
+            accessible-role: button;
+            accessible-label: ["No colour", "Gray", "Red", "Orange", "Yellow", "Green", "Teal", "Blue", "Purple", "Pink", "Brown"][i];
+            accessible-action-default => { root.paint(i); }
+            TouchArea { clicked => { root.paint(i); } }
+        }
+    }
+    grid := Flickable {
+        x: 10px;
+        y: root.emoji ? 84px : 116px;
+        width: 320px;
+        height: parent.height - self.y - 8px;
+        mouse-drag-pan-enabled: false;
+        content-width: self.width;
+        content-height: ceil(PageIcons.count / root.columns) * 32px;
+        // Only what can be seen exists; the same elements are used again while scrolling.
+        for k in 110: Rectangle {
+            property <int> place: root.top-row * root.columns + k;
+            x: mod(k, root.columns) * 32px;
+            y: (root.top-row + floor(k / root.columns)) * 32px;
+            width: 32px;
+            height: 32px;
+            visible: self.place < PageIcons.count;
+            border-radius: 6px;
+            background: area.has-hover || self.place == root.at ? Theme.raised : transparent;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+            PageIcon {
+                x: 6px;
+                y: 6px;
+                size: 20px;
+                tint: Theme.text;
+                icon: parent.place < PageIcons.count ? PageIcons.found[parent.place] + (root.emoji ? 0 : root.hue * 10000) : 0;
+            }
+            area := TouchArea {
+                clicked => {
+                    Motion.pointer = true;
+                    root.pick(parent.place);
+                }
+            }
+        }
+    }
+    if PageIcons.count == 0: Text {
+        x: 0px;
+        y: 160px;
+        width: parent.width;
+        horizontal-alignment: center;
+        text: "Nothing found";
+        font-size: 13px;
+        color: Theme.faint;
+    }
+}
+
+component Tile inherits Rectangle {
+    in property <int> art;
+    in property <image> picture;
+    in property <bool> marked;
+    in property <string> label;
+    // Who took the photo.
+    in property <string> by;
+    // The photo was chosen and is on its way.
+    in property <bool> coming;
+    callback clicked;
+    width: 98px;
+    height: 56px;
+    border-radius: 6px;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    CoverArt {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        border-radius: 6px;
+        art: root.art;
+        picture: root.picture;
+        opacity: root.coming ? 0.45 : 1;
+        animate opacity { duration: Theme.fade-in; easing: ease-out; }
+    }
+    Rectangle {
+        border-radius: 6px;
+        border-width: root.marked ? 2px : area.has-hover ? 1px : 0px;
+        border-color: Theme.text;
+    }
+    if root.by != "": Text {
+        x: 2px;
+        y: parent.height + 2px;
+        width: parent.width - 4px;
+        height: 14px;
+        overflow: elide;
+        text: root.coming ? "Adding it" : "by " + root.by;
+        font-size: 10px;
+        color: area.has-hover ? Theme.text : Theme.muted;
+        accessible-role: none;
+    }
+    area := TouchArea {
+        clicked => {
+            Motion.pointer = true;
+            root.clicked();
+        }
+    }
+}
+
+export component CoverPicker inherits Rectangle {
+    in-out property <int> tab;
+    property <int> at: -1;
+    property <int> count: root.tab == 0 ? Covers.count : root.tab == 1 ? PageTools.own-pictures.length : root.tab == 2 ? PageTools.photos.length : 0;
+    property <length> top: root.tab == 2 ? 88px : 52px;
+    // Photos have the photographer's name below them.
+    property <length> row-h: root.tab == 2 ? 80px : 64px;
+    property <int> chosen: -1;
+    property <bool> photos-busy: PageTools.photos-busy;
+    changed photos-busy => { if !root.photos-busy { root.chosen = -1; } }
+    // More photos before the last ones are reached.
+    function near-end() {
+        if root.tab == 2 && root.count > 0 && !PageTools.photos-busy && PageTools.photos-problem == "" && grid.content-height + grid.content-y < grid.height + 80px {
+            PageTools.act("photos-more", 0, 0, "");
+        }
+    }
+    function show(tab: int) {
+        root.tab = tab;
+        root.at = -1;
+        grid.content-y = 0px;
+        if tab == 1 { PageTools.act("cover-own", 0, 0, ""); }
+        if tab == 2 { PageTools.act("photos", 0, 0, ""); }
+        keys.focus();
+    }
+    function pick(place: int) {
+        if root.tab == 0 {
+            PageTools.act("cover-art", place + 1, 0, "");
+        } else if root.tab == 2 {
+            root.at = place;
+            root.chosen = place;
+            PageTools.act("photos-pick", place, 0, "");
+        } else {
+            PageTools.act("cover-file", 0, 0, PageTools.own-pictures[place].file);
+        }
+    }
+    function step(by: int) {
+        root.at = max(0, min(root.count - 1, root.at + by));
+        grid.content-y = min(0px, max(grid.content-y, -floor(root.at / 4) * root.row-h));
+        grid.content-y = min(grid.content-y, grid.height - root.row-h - floor(root.at / 4) * root.row-h);
+        grid.content-y = min(0px, grid.content-y);
+    }
+    width: 432px;
+    height: 316px;
+    background: Theme.popover;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    drop-shadow-color: Theme.shadow;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 12px;
+    init => { keys.focus(); }
+
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            Motion.pointer = false;
+            if event.text == Key.Escape {
+                PageTools.act("cover-close", 0, 0, "");
+            } else if event.text == Key.Tab {
+                root.show(mod(root.tab + 1, 4));
+            } else if event.text == Key.LeftArrow {
+                root.step(-1);
+            } else if event.text == Key.RightArrow {
+                root.step(1);
+            } else if event.text == Key.UpArrow {
+                root.step(-4);
+            } else if event.text == Key.DownArrow {
+                root.step(4);
+            } else if event.text == Key.Return {
+                if root.tab == 3 {
+                    PageTools.act("cover-choose", 0, 0, "");
+                } else if root.at >= 0 && root.at < root.count {
+                    root.pick(root.at);
+                }
+            } else {
+                return EventResult.reject;
+            }
+            return EventResult.accept;
+        }
+    }
+    TouchArea {
+        scroll-event(event) => { return EventResult.accept; }
+    }
+    Tab { x: 8px; y: 8px; label: "Gallery"; on: root.tab == 0; clicked => { root.show(0); } }
+    Tab { x: 78px; y: 8px; label: "Your pictures"; on: root.tab == 1; clicked => { root.show(1); } }
+    Tab { x: 186px; y: 8px; label: "Unsplash"; on: root.tab == 2; clicked => { root.show(2); } }
+    Tab { x: 268px; y: 8px; label: "Upload"; on: root.tab == 3; clicked => { root.show(3); } }
+    if PageTools.cover-h > 0px: TextButton {
+        x: parent.width - self.width - 8px;
+        y: 8px;
+        label: "Remove";
+        clicked => { PageTools.act("cover-remove", 0, 0, ""); }
+    }
+    Rectangle {
+        x: 0px;
+        y: 43px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.border;
+    }
+    grid := Flickable {
+        x: 8px;
+        y: root.top;
+        width: parent.width - 16px;
+        height: parent.height - root.top - 8px;
+        mouse-drag-pan-enabled: false;
+        content-width: self.width;
+        flicked => { root.near-end(); }
+        content-height: ceil(root.count / 4) * root.row-h + (root.tab == 2 && root.count > 0 ? 40px : 0px);
+        if root.tab == 2: Rectangle {
+            x: 0px;
+            y: 0px;
+            for photo[i] in PageTools.photos: Tile {
+                x: mod(i, 4) * 106px;
+                y: floor(i / 4) * root.row-h;
+                picture: photo.picture;
+                marked: i == root.at;
+                coming: i == root.chosen;
+                label: photo.label + ", by " + photo.by;
+                by: photo.by;
+                clicked => { root.pick(i); }
+            }
+            if root.count > 0: TextButton {
+                x: (parent.width - self.width) / 2;
+                y: ceil(root.count / 4) * root.row-h + 4px;
+                enabled: !PageTools.photos-busy;
+                label: PageTools.photos-busy ? "Loading" : "More photos";
+                clicked => { PageTools.act("photos-more", 0, 0, ""); }
+            }
+        }
+        if root.tab == 0: Rectangle {
+            x: 0px;
+            y: 0px;
+            for i in Covers.count: Tile {
+                x: mod(i, 4) * 106px;
+                y: floor(i / 4) * 64px;
+                art: i + 1;
+                marked: i == root.at || PageTools.cover-art == i + 1;
+                label: Covers.names[i];
+                clicked => { root.pick(i); }
+            }
+        }
+        if root.tab == 1: Rectangle {
+            x: 0px;
+            y: 0px;
+            for own[i] in PageTools.own-pictures: Tile {
+                x: mod(i, 4) * 106px;
+                y: floor(i / 4) * 64px;
+                picture: own.picture;
+                marked: i == root.at;
+                label: "Picture " + (i + 1);
+                clicked => { root.pick(i); }
+            }
+        }
+    }
+    if root.tab == 1 && PageTools.own-pictures.length == 0: Text {
+        x: 32px;
+        y: 120px;
+        width: parent.width - 64px;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        text: PageTools.own-loading ? "Looking for pictures" : "Pictures that you put into your pages show up here.";
+        font-size: 13px;
+        color: Theme.faint;
+    }
+    if root.tab == 2 && PageTools.photos-key: photo-search := Field {
+        x: 8px;
+        y: 51px;
+        width: parent.width - 16px;
+        enabled: true;
+        hint: "Search photos on Unsplash";
+        property <string> asked;
+        function ask(text: string) {
+            wait.running = false;
+            if text != self.asked {
+                self.asked = text;
+                grid.content-y = 0px;
+                root.at = -1;
+                PageTools.act("photos-search", 0, 0, text);
+            }
+        }
+        // Not with every letter: a free key has 50 searches in an hour.
+        wait := Timer {
+            interval: 600ms;
+            running: false;
+            triggered => { photo-search.ask(photo-search.text); }
+        }
+        edited(text) => { wait.start(); }
+        done(text) => { self.ask(text); }
+        cancelled => { PageTools.act("cover-close", 0, 0, ""); }
+    }
+    if root.tab == 2 && PageTools.photos-key && root.count == 0: Text {
+        x: 32px;
+        y: 150px;
+        width: parent.width - 64px;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        text: PageTools.photos-busy ? "Looking for photos" : PageTools.photos-problem;
+        font-size: 13px;
+        color: Theme.muted;
+    }
+    if root.tab == 2 && PageTools.photos-key && PageTools.photos-problem != "" && !PageTools.photos-busy: TextButton {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 40px;
+        label: "Change the access key";
+        clicked => { PageTools.act("photos-key", 0, 0, ""); }
+    }
+    if root.tab == 2 && !PageTools.photos-key: Text {
+        x: 32px;
+        y: 64px;
+        width: parent.width - 64px;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        text: "Unsplash needs a free access key of your own. Sign up there, make an app, call it Squiggle, copy its Access Key and put it here. You do this once. This tab then sends that key and what you search for to Unsplash, and nothing from your notes.";
+        font-size: 13px;
+        color: Theme.muted;
+    }
+    if root.tab == 2 && !PageTools.photos-key: TextButton {
+        x: (parent.width - self.width) / 2;
+        y: 158px;
+        label: "Open unsplash.com";
+        clicked => { PageTools.act("photos-register", 0, 0, ""); }
+    }
+    if root.tab == 2 && !PageTools.photos-key: Field {
+        x: 56px;
+        y: 200px;
+        width: parent.width - 112px;
+        enabled: true;
+        hint: "Access key, then Enter";
+        done(text) => { PageTools.act("photos-key", 0, 0, text); }
+        cancelled => { PageTools.act("cover-close", 0, 0, ""); }
+    }
+    if root.tab == 2 && !PageTools.photos-key && PageTools.photos-problem != "": Text {
+        x: 32px;
+        y: 244px;
+        width: parent.width - 64px;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        text: PageTools.photos-problem;
+        font-size: 12px;
+        color: Theme.danger;
+    }
+    if root.tab == 3: TextButton {
+        x: (parent.width - self.width) / 2;
+        y: 120px;
+        strong: true;
+        label: "Choose a picture from this PC";
+        clicked => { PageTools.act("cover-choose", 0, 0, ""); }
+    }
+    if root.tab == 3: Text {
+        x: 32px;
+        y: 160px;
+        width: parent.width - 64px;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        text: "It is copied into your notes. Wide pictures look best.";
+        font-size: 12px;
+        color: Theme.faint;
+    }
+}
+
+// The cover itself, at the top of the page and as wide as it.
+export component PageCover inherits Rectangle {
+    // How much of it is uncovered.
+    in property <length> shown;
+    // Follows the count of covers, so that a new one clears over the one before.
+    property <float> seen: PageTools.cover-turn;
+    animate seen { duration: PageTools.cover-moves ? Theme.cover : 0ms; easing: ease-out; }
+    in property <length> scroll;
+    in property <length> column-x;
+    in property <length> column-w;
+    property <bool> moving;
+    // Where the picture stands while it is being moved.
+    property <float> place;
+    function start() {
+        root.place = PageTools.cover-place;
+        root.moving = true;
+        keys.focus();
+    }
+    function stop(keep: bool) {
+        root.moving = false;
+        if keep { PageTools.act("cover-place", round(root.place), 0, ""); }
+        PageTools.act("leave", 0, 0, "");
+    }
+    property <int> page: PageTools.page;
+    changed page => { root.moving = false; }
+    // It grows and shrinks with the page below it; the picture itself keeps its size and stays
+    // behind a little, so that it is uncovered and not pushed in.
+    visible: root.shown > 0px && root.scroll < 200px;
+    height: max(1px, root.shown);
+    clip: true;
+    property <length> behind: (root.shown - 176px) * 0.35;
+    property <float> mix: 1 - (PageTools.cover-turn - root.seen);
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if !root.moving { return EventResult.reject; }
+            if event.text == Key.UpArrow {
+                root.place = max(0, root.place - 4);
+            } else if event.text == Key.DownArrow {
+                root.place = min(100, root.place + 4);
+            } else if event.text == Key.Return {
+                root.stop(true);
+            } else if event.text == Key.Escape {
+                root.stop(false);
+            }
+            return EventResult.accept;
+        }
+    }
+    // The cover before this one, until the new one has cleared.
+    if root.mix < 1 && PageTools.cover-old-art >= 0: CoverArt {
+        x: 0px;
+        y: root.behind;
+        width: parent.width;
+        height: 176px;
+        art: PageTools.cover-old-art;
+        picture: PageTools.cover-old-picture;
+        place: PageTools.cover-old-place;
+    }
+    art := CoverArt {
+        x: 0px;
+        y: root.behind;
+        width: parent.width;
+        height: 176px;
+        opacity: root.mix;
+        art: PageTools.cover-art;
+        picture: PageTools.cover-picture;
+        place: root.moving ? root.place : PageTools.cover-place;
+        accessible-role: image;
+        accessible-label: "Cover";
+    }
+    area := TouchArea {
+        property <float> from;
+        mouse-cursor: root.moving ? MouseCursor.ns-resize : MouseCursor.default;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down { self.from = root.place; }
+        }
+        moved => {
+            if root.moving && self.pressed && art.spare > 0px {
+                root.place = max(0, min(100, self.from - (self.mouse-y - self.pressed-y) / art.spare * 100));
+            }
+        }
+        if !root.moving && !PageTools.locked && area.has-hover: HorizontalLayout {
+            x: max(4px, root.column-x + root.column-w - self.preferred-width);
+            y: parent.height - 38px;
+            width: self.preferred-width;
+            height: 26px;
+            spacing: 6px;
+            TopButton { solid: true; icon: Icons.pencil; label: "Change cover"; clicked => { PageTools.act("cover", 0, 0, ""); } }
+            if art.spare > 0px: TopButton { solid: true; icon: Icons.grip-vertical; label: "Move"; clicked => { root.start(); } }
+            TopButton { solid: true; icon: Icons.close; label: "Remove"; clicked => { PageTools.act("cover-remove", 0, 0, ""); } }
+        }
+        if !root.moving && PageTools.cover-by != "" && PageTools.cover-art == 0 && area.has-hover: TopButton {
+            x: parent.width - self.width - 12px;
+            y: 10px;
+            solid: true;
+            icon: Icons.page[34];
+            label: "Photo by " + PageTools.cover-by + " on Unsplash";
+            clicked => { PageTools.act("cover-by", 0, 0, ""); }
+        }
+        if root.moving: HorizontalLayout {
+            x: max(4px, root.column-x + root.column-w - self.preferred-width);
+            y: parent.height - 38px;
+            width: self.preferred-width;
+            height: 26px;
+            spacing: 6px;
+            TopButton { solid: true; icon: Icons.check; label: "Keep it here"; clicked => { root.stop(true); } }
+            TopButton { solid: true; icon: Icons.close; label: "Cancel"; clicked => { root.stop(false); } }
+        }
+        if root.moving: Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: 12px;
+            width: hint.preferred-width + 20px;
+            height: 26px;
+            border-radius: 6px;
+            background: Theme.popover;
+            hint := Text {
+                x: 10px;
+                height: parent.height;
+                vertical-alignment: center;
+                text: "Drag the picture up or down";
+                font-size: 13px;
+                color: Theme.text;
+            }
+        }
+    }
+}

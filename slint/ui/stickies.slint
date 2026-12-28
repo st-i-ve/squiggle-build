@@ -1,0 +1,687 @@
+// The wall of sticky notes, and the same wall in a dialog over a whiteboard to pick one from.
+// Rust side: src/workspace/stickies.rs, which also says where each note hangs.
+
+import { Entrance, Motion, Theme } from "theme.slint";
+import { Icon, Icons } from "icons.slint";
+import { IconButton, MenuRow, Popover } from "parts.slint";
+import { Grab } from "menu.slint";
+import { SoftInput } from "field.slint";
+import { TickBox } from "tick.slint";
+import { Box, Press } from "pagelist.slint";
+import { Host } from "host.slint";
+
+// `tick`: 0 no box, 1 an empty one, 2 a ticked one.
+export struct StickyLine { text: string, tick: int }
+export struct StickyItem {
+    id: int,
+    text: string,
+    lines: [StickyLine],
+    // 0 like paper, 1 to 8 the tints.
+    color: int,
+    pinned: bool,
+    x: length,
+    y: length,
+    w: length,
+    // Its height is known, so it hangs where it belongs.
+    placed: bool,
+    when: string,
+}
+
+export global StickyUi {
+    in property <[StickyItem]> items;
+    // The ids from the first to the last, for the arrow keys.
+    in property <[int]> order;
+    in property <string> query;
+    in property <string> count;
+    in property <bool> empty;
+    in property <length> wide;
+    in property <length> high;
+    // The note that is written in, or -1.
+    in property <int> editing: -1;
+    // Counts up to put the keyboard on the wall.
+    in property <int> wish;
+    // A new text for the note that is written in.
+    in property <string> new-text;
+    in property <int> text-wish;
+    in property <int> caret;
+    in property <[string]> boards;
+    callback act(name: string, id: int, value: int);
+    callback typed(id: int, text: string);
+    callback enter(text: string, at: int) -> string;
+    callback sized(id: int, height: length);
+    callback room(width: length);
+    callback search(text: string);
+    // The middle of the note in hand.
+    callback drag(id: int, x: length, y: length);
+    callback drop;
+}
+
+component StickyCard inherits Rectangle {
+    in property <StickyItem> item;
+    in property <bool> editing;
+    // Only to look at and to pick.
+    in property <bool> quiet;
+    // The arrow keys are on it.
+    in property <bool> lit;
+    in property <bool> hovered;
+    in property <bool> menu;
+    in property <color> behind: Theme.page;
+    callback boards(x: length, y: length);
+    out property <length> needs: (root.editing ? max(22px, field-needs) : max(22px, words.preferred-height)) + 58px;
+    property <length> field-needs: 22px;
+    property <bool> coloring;
+    property <color> tint: root.item.color > 0 ? Theme.tints[root.item.color - 1] : Theme.muted;
+    property <color> paper: root.item.color > 0 ? root.tint.mix(Theme.page, 0.26) : Theme.card;
+    property <bool> tools: !root.quiet && (root.editing || root.hovered || root.menu || root.coloring);
+    changed hovered => { if !root.hovered { root.coloring = false; } }
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: 4px;
+        background: root.paper;
+        border-width: 1px;
+        border-color: root.editing || root.lit ? (root.item.color > 0 ? root.tint : Theme.muted) : root.item.color > 0 ? root.tint.with-alpha(0.28) : Theme.border-strong;
+        animate background, border-color { duration: Theme.hover-in; easing: ease-out; }
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: root.hovered || root.editing ? 14px : 6px;
+        drop-shadow-offset-y: root.hovered || root.editing ? 5px : 2px;
+        animate drop-shadow-blur, drop-shadow-offset-y { duration: Theme.press; easing: Theme.ease; }
+    }
+    // The corner that comes off the wall. It curls further under the pointer.
+    corner := Rectangle {
+        property <length> size: root.hovered || root.editing ? 18px : 13px;
+        animate size { duration: Theme.move; easing: Theme.ease; }
+        x: parent.width - self.size;
+        y: parent.height - self.size;
+        width: self.size + 1px;
+        height: self.size + 1px;
+        clip: true;
+        Path {
+            x: 0px;
+            y: 0px;
+            width: corner.size + 1px;
+            height: corner.size + 1px;
+            viewbox-width: 19;
+            viewbox-height: 19;
+            commands: "M 18 0 L 19 0 L 19 19 L 0 19 L 0 18 Z";
+            fill: root.behind;
+            stroke-width: 0px;
+        }
+        Path {
+            x: 0px;
+            y: 0px;
+            width: corner.size;
+            height: corner.size;
+            viewbox-width: 18;
+            viewbox-height: 18;
+            commands: "M 18 0 L 0 18 L 0 3 Q 0 0 3 0 Z";
+            fill: root.item.color > 0 ? root.tint.mix(Theme.page, 0.5) : Theme.raised;
+            stroke-width: 0px;
+        }
+    }
+
+    words := VerticalLayout {
+        visible: !root.editing;
+        x: 14px;
+        y: 14px;
+        width: parent.width - 28px;
+        height: self.preferred-height;
+        for line[i] in root.item.lines: Rectangle {
+            height: max(20px, text.preferred-height + 3px);
+            if line.tick > 0: TickBox {
+                x: 0px;
+                y: 1px;
+                on: line.tick == 2;
+                moving: true;
+                edge: root.item.color > 0 ? root.tint : Theme.muted;
+                has-hover: tick.has-hover;
+            }
+            text := Text {
+                x: line.tick > 0 ? 24px : 0px;
+                y: 0px;
+                width: parent.width - self.x;
+                wrap: word-wrap;
+                text: line.text;
+                font-size: 14px;
+                color: line.tick == 2 ? Theme.muted : Theme.text;
+                animate color { duration: Theme.hover-in; easing: ease-out; }
+            }
+            tick := TouchArea {
+                x: -6px;
+                width: 28px;
+                height: 20px;
+                enabled: line.tick > 0 && !root.quiet;
+                visible: line.tick > 0 && !root.quiet;
+                mouse-cursor: MouseCursor.pointer;
+                clicked => { StickyUi.act("tick", root.item.id, i); }
+            }
+        }
+    }
+    if root.editing: field := SoftInput {
+        x: 14px;
+        y: 14px;
+        width: parent.width - 28px;
+        height: max(22px, self.needs);
+        single-line: false;
+        wrap: word-wrap;
+        vertical-alignment: top;
+        behind: root.paper;
+        ink: Theme.text;
+        font-size: 14px;
+        text: root.item.text;
+        label: "Sticky note";
+        property <int> wish: StickyUi.text-wish;
+        changed wish => {
+            self.text = StickyUi.new-text;
+            self.set-selection-offsets(10000000, 10000000);
+        }
+        // As much as the lines have when nobody writes in them.
+        changed needs => { field-needs = self.needs + 3px; }
+        init => { field-needs = self.needs + 3px; }
+        edited => { StickyUi.typed(root.item.id, self.text); }
+        key-pressed(event) => {
+            Motion.pointer = false;
+            if event.text == Key.Escape || (event.text == Key.Return && event.modifiers.control) {
+                StickyUi.act("done", root.item.id, 0);
+                return EventResult.accept;
+            }
+            if event.text == Key.Return && self.cursor-position-byte-offset == self.anchor-position-byte-offset {
+                new-line.text = StickyUi.enter(self.text, self.cursor-position-byte-offset);
+                if StickyUi.caret >= 0 {
+                    self.text = new-line.text;
+                    self.set-selection-offsets(StickyUi.caret, StickyUi.caret);
+                    StickyUi.typed(root.item.id, self.text);
+                    return EventResult.accept;
+                }
+                return EventResult.reject;
+            }
+            return Host.key(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt) ? EventResult.accept : EventResult.reject;
+        }
+        new-line := Rectangle {
+            property <string> text;
+            width: 0px;
+            height: 0px;
+        }
+        // Not in `init`: the field has no text to go to the end of yet.
+        Grab {
+            now => {
+                field.focus();
+                field.set-selection-offsets(10000000, 10000000);
+            }
+        }
+    }
+    if root.editing && root.item.text == "": Text {
+        x: 14px;
+        y: 14px;
+        text: "Write something";
+        font-size: 14px;
+        color: Theme.faint;
+    }
+
+    if !root.tools: Text {
+        x: 14px;
+        y: parent.height - 27px;
+        text: root.item.when;
+        font-size: 11px;
+        color: Theme.muted;
+        accessible-role: none;
+    }
+    if !root.tools && root.item.pinned: Icon {
+        x: parent.width - 40px;
+        y: parent.height - 28px;
+        size: 14px;
+        source: @image-url("icons/pin.svg");
+        tint: root.item.color > 0 ? root.tint : Theme.text;
+    }
+    if root.tools && !root.coloring: HorizontalLayout {
+        x: 8px;
+        y: parent.height - 34px;
+        height: 26px;
+        spacing: 1px;
+        IconButton { icon: @image-url("icons/palette.svg"); label: "Colour"; tip: true; clicked => { root.coloring = true; } }
+        IconButton { icon: @image-url("icons/list-todo.svg"); label: "List with boxes"; tip: true; clicked => { StickyUi.act("list", root.item.id, 0); } }
+        IconButton { icon: @image-url("icons/pin.svg"); label: root.item.pinned ? "Take the pin out" : "Pin to the top"; on: root.item.pinned; tip: true; clicked => { StickyUi.act("pin", root.item.id, 0); } }
+        to-board := IconButton {
+            icon: @image-url("icons/shapes.svg");
+            label: "Put on a whiteboard";
+            tip: true;
+            on: root.menu;
+            clicked => { root.boards(self.absolute-position.x, self.absolute-position.y); }
+        }
+        IconButton { icon: Icons.copy; label: "Copy"; tip: true; clicked => { StickyUi.act("copy", root.item.id, 0); } }
+        IconButton { icon: Icons.trash-2; label: "Throw away"; tip: true; clicked => { StickyUi.act("delete", root.item.id, 0); } }
+    }
+    if root.tools && root.coloring: HorizontalLayout {
+        x: 10px;
+        y: parent.height - 32px;
+        height: 22px;
+        for i in 9: spot := Rectangle {
+            width: 21px;
+            accessible-role: button;
+            accessible-label: i == 0 ? "Like paper" : "Colour " + i;
+            accessible-action-default => { StickyUi.act("color", root.item.id, i); }
+            Rectangle {
+                width: 15px;
+                height: 15px;
+                border-radius: 7.5px;
+                background: i == 0 ? Theme.card : Theme.tints[i - 1];
+                border-width: i == 0 || i == root.item.color ? 1.5px : 0px;
+                border-color: i == root.item.color ? Theme.text : Theme.faint;
+                transform-scale: pick.has-hover && !Motion.still ? 1.2 : 1;
+                animate transform-scale { duration: Theme.press; easing: Theme.ease; }
+            }
+            pick := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => {
+                    StickyUi.act("color", root.item.id, i);
+                    root.coloring = false;
+                }
+            }
+        }
+    }
+}
+
+component Wall inherits Rectangle {
+    in property <bool> picking;
+    in property <color> behind: Theme.page;
+    // The place in the order that the arrow keys are at, or -1.
+    in property <int> current: -1;
+    out property <bool> holding: root.held >= 0;
+    callback boards(id: int, x: length, y: length);
+    in property <int> menu-for: -1;
+    property <int> held: -1;
+    property <StickyItem> held-item;
+    property <length> held-x;
+    property <length> held-y;
+    height: StickyUi.high;
+    changed width => { StickyUi.room(self.width); }
+    init => { StickyUi.room(self.width); }
+
+    for item[i] in StickyUi.items: card := Rectangle {
+        property <bool> editing: StickyUi.editing == item.id && !root.picking;
+        // It does not fly in from the corner when it is new.
+        property <bool> settled;
+        x: item.x;
+        y: item.y;
+        width: item.w;
+        height: face.needs;
+        animate x, y { duration: card.settled ? Theme.move : 0ms; easing: Theme.ease; }
+        opacity: !item.placed ? 0 : root.held == item.id ? 0.3 : 1;
+        animate opacity { duration: Theme.fade-in; easing: ease-out; }
+        accessible-role: button;
+        accessible-label: item.text;
+        accessible-action-default => { StickyUi.act(root.picking ? "to-open-board" : "edit", item.id, 0); }
+        if item.placed && !card.settled: Grab {
+            now => { card.settled = true; }
+        }
+        area := TouchArea {
+            property <bool> far;
+            mouse-cursor: root.picking ? MouseCursor.pointer : root.held == item.id ? MouseCursor.grabbing : MouseCursor.default;
+            moved => {
+                if self.pressed && !root.picking && !card.editing {
+                    if !self.far && (abs((self.mouse-x - self.pressed-x) / 1px) > 5 || abs((self.mouse-y - self.pressed-y) / 1px) > 5) {
+                        self.far = true;
+                        root.held-item = item;
+                        root.held = item.id;
+                    }
+                    if self.far {
+                        root.held-x = card.x + self.mouse-x - self.pressed-x;
+                        root.held-y = card.y + self.mouse-y - self.pressed-y;
+                        StickyUi.drag(item.id, card.x + self.mouse-x, card.y + self.mouse-y);
+                    }
+                }
+            }
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+                    if self.far {
+                        self.far = false;
+                        root.held = -1;
+                        StickyUi.drop();
+                    } else if self.has-hover {
+                        Motion.pointer = true;
+                        StickyUi.act(root.picking ? "to-open-board" : "edit", item.id, 0);
+                    }
+                } else if event.kind == PointerEventKind.cancel {
+                    self.far = false;
+                    root.held = -1;
+                }
+            }
+            face := StickyCard {
+                width: card.width;
+                height: card.height;
+                item: item;
+                editing: card.editing;
+                quiet: root.picking;
+                behind: root.behind;
+                hovered: area.has-hover && root.held < 0;
+                lit: root.current >= 0 && StickyUi.order[root.current] == item.id;
+                menu: root.menu-for == item.id;
+                boards(x, y) => { root.boards(item.id, x, y); }
+                changed needs => { StickyUi.sized(item.id, self.needs); }
+                init => { StickyUi.sized(item.id, self.needs); }
+            }
+        }
+    }
+    // The note in hand.
+    if root.held >= 0: StickyCard {
+        x: root.held-x;
+        y: root.held-y;
+        width: root.held-item.w;
+        height: self.needs;
+        item: root.held-item;
+        quiet: true;
+        hovered: true;
+        behind: transparent;
+    }
+}
+
+export component StickyPage inherits Rectangle {
+    background: Theme.page;
+    property <int> wish: StickyUi.wish;
+    property <int> current: -1;
+    property <int> menu-for: -1;
+    property <length> menu-x;
+    property <length> menu-y;
+    property <int> editing: StickyUi.editing;
+    changed wish => { keys.focus(); }
+    // The keyboard comes back from a note that is done, but not from the search.
+    changed editing => { if self.editing < 0 && !search.busy { keys.focus(); } }
+
+    function go(to: int) {
+        root.current = max(0, min(StickyUi.order.length - 1, to));
+    }
+
+    Grab { now => { keys.focus(); } }
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            Motion.pointer = false;
+            if event.modifiers.control && (event.text == "f" || event.text == "F") { search.enter(); }
+            else if event.modifiers.control || event.modifiers.alt {
+                return Host.key(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt) ? EventResult.accept : EventResult.reject;
+            }
+            else if event.text == Key.RightArrow || event.text == Key.DownArrow { root.go(root.current + 1); }
+            else if event.text == Key.LeftArrow || event.text == Key.UpArrow { root.go(root.current - 1); }
+            else if event.text == Key.Return && root.current >= 0 { StickyUi.act("edit", StickyUi.order[root.current], 0); }
+            else if event.text == Key.Delete && root.current >= 0 { StickyUi.act("delete", StickyUi.order[root.current], 0); }
+            else if event.text == Key.Escape && root.menu-for >= 0 { root.menu-for = -1; }
+            else if event.text == Key.Escape { root.current = -1; }
+            else if event.text == "/" { search.enter(); }
+            else if event.text == "n" || event.text == "N" || event.text == Key.Return { StickyUi.act("new", -1, 0); }
+            else {
+                return Host.key(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt) ? EventResult.accept : EventResult.reject;
+            }
+            return EventResult.accept;
+        }
+    }
+    // A click beside the notes: whatever was written is done.
+    TouchArea {
+        clicked => {
+            StickyUi.act("done", -1, 0);
+            root.current = -1;
+            keys.focus();
+        }
+    }
+    list := Flickable {
+        width: 100%;
+        height: 100%;
+        content-width: self.width;
+        content-height: max(self.height, 132px + StickyUi.high + 80px);
+        mouse-drag-pan-enabled: false;
+        TouchArea {
+            clicked => {
+                StickyUi.act("done", -1, 0);
+                root.current = -1;
+                keys.focus();
+            }
+        }
+        inside := Rectangle {
+            x: max(28px, (parent.width - self.width) / 2);
+            // Without it the notes would stand in the middle of what scrolls.
+            y: 0px;
+            width: min(1240px, root.width - 56px);
+            height: 100%;
+            Text {
+                x: 0px;
+                y: 34px;
+                text: "Sticky notes";
+                font-family: Theme.head-font;
+                font-size: 28px;
+                font-weight: 700;
+                letter-spacing: 28px * Theme.head-track;
+                color: Theme.text;
+            }
+            Text {
+                x: 1px;
+                y: 74px;
+                text: StickyUi.empty ? "Small things to remember, all in one place" : StickyUi.count;
+                font-size: 13px;
+                color: Theme.muted;
+            }
+            HorizontalLayout {
+                x: parent.width - self.width;
+                y: 44px;
+                width: self.preferred-width;
+                height: 28px;
+                spacing: 8px;
+                search := Box {
+                    property <bool> busy;
+                    width: 180px;
+                    height: 28px;
+                    value: StickyUi.query;
+                    hint: "Search the notes";
+                    edited(text) => {
+                        self.busy = true;
+                        StickyUi.search(text);
+                    }
+                    leave => {
+                        self.busy = false;
+                        keys.focus();
+                    }
+                    down => {
+                        self.busy = false;
+                        root.go(0);
+                        keys.focus();
+                    }
+                }
+                Press {
+                    label: "New note";
+                    has-icon: true;
+                    icon: Icons.plus;
+                    clicked => { StickyUi.act("new", -1, 0); }
+                }
+            }
+            Wall {
+                x: 0px;
+                y: 116px;
+                width: parent.width;
+                current: root.current;
+                menu-for: root.menu-for;
+                boards(id, x, y) => {
+                    StickyUi.act("boards", id, 0);
+                    root.menu-x = x - root.absolute-position.x;
+                    root.menu-y = y - root.absolute-position.y;
+                    root.menu-for = root.menu-for == id ? -1 : id;
+                }
+            }
+        }
+    }
+    if StickyUi.empty: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: max(150px, (parent.height - self.height) / 2 - 20px);
+        width: 260px;
+        height: 168px;
+        for color[i] in [4, 7, 5]: Rectangle {
+            x: 62px + i * 34px;
+            y: 12px + mod(i, 2) * 10px;
+            width: 64px;
+            height: 64px;
+            border-radius: 4px;
+            background: Theme.tints[color - 1].mix(Theme.page, 0.34);
+            border-width: 1px;
+            border-color: Theme.tints[color - 1].with-alpha(0.4);
+            drop-shadow-color: Theme.shadow;
+            drop-shadow-blur: 8px;
+            drop-shadow-offset-y: 3px;
+            transform-rotation: (i - 1) * 7deg;
+        }
+        Text {
+            y: 106px;
+            width: parent.width;
+            horizontal-alignment: center;
+            text: "Press N or the button to stick the first one";
+            font-size: 13px;
+            color: Theme.muted;
+        }
+        Press {
+            x: (parent.width - self.width) / 2;
+            y: 134px;
+            label: "New note";
+            has-icon: true;
+            icon: Icons.plus;
+            clicked => { StickyUi.act("new", -1, 0); }
+        }
+    }
+
+    // ---- the menu of whiteboards ----
+    if root.menu-for >= 0: TouchArea {
+        clicked => { root.menu-for = -1; }
+        scroll-event(event) => {
+            root.menu-for = -1;
+            return EventResult.accept;
+        }
+    }
+    menu := Popover {
+        property <length> high: (StickyUi.boards.length + 1) * 28px + 34px;
+        property <bool> up: root.menu-y + 30px + self.high > root.height - 8px;
+        open: root.menu-for >= 0;
+        from-x: 0px;
+        from-y: self.up ? self.height : 0px;
+        x: max(8px, min(root.menu-x, root.width - self.width - 8px));
+        y: self.up ? max(8px, root.menu-y - self.high - 4px) : root.menu-y + 30px;
+        width: 230px;
+        height: self.high;
+        Text {
+            x: 12px;
+            y: 0px;
+            height: 28px;
+            vertical-alignment: center;
+            text: "Put a copy on";
+            font-size: 12px;
+            color: Theme.muted;
+        }
+        for name[i] in StickyUi.boards: MenuRow {
+            x: 4px;
+            y: 28px + i * 28px;
+            width: parent.width - 8px;
+            icon: @image-url("icons/shapes.svg");
+            label: name;
+            enabled: menu.open;
+            clicked => {
+                StickyUi.act("board", root.menu-for, i);
+                root.menu-for = -1;
+            }
+        }
+        MenuRow {
+            x: 4px;
+            y: 28px + StickyUi.boards.length * 28px;
+            width: parent.width - 8px;
+            icon: Icons.plus;
+            label: "New whiteboard";
+            enabled: menu.open;
+            clicked => {
+                StickyUi.act("board", root.menu-for, -1);
+                root.menu-for = -1;
+            }
+        }
+    }
+}
+
+// Over an open whiteboard: a click puts a copy of the note on it.
+export component StickyPicker inherits Rectangle {
+    background: Theme.scrim;
+    property <int> current: -1;
+    function go(to: int) {
+        root.current = max(0, min(StickyUi.order.length - 1, to));
+    }
+    TouchArea {
+        clicked => { Host.close-overlay(); }
+        scroll-event(event) => { return EventResult.accept; }
+    }
+    Grab { now => { search.enter(); } }
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if event.text == Key.Escape { Host.close-overlay(); }
+            else if event.text == Key.RightArrow || event.text == Key.DownArrow { root.go(root.current + 1); }
+            else if event.text == Key.LeftArrow || event.text == Key.UpArrow { root.go(root.current - 1); }
+            else if event.text == Key.Return && root.current >= 0 { StickyUi.act("to-open-board", StickyUi.order[root.current], 0); }
+            else if event.text == "/" { search.enter(); }
+            return EventResult.accept;
+        }
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: min(780px, parent.width - 64px);
+        height: min(560px, parent.height - 64px);
+        transform-scale: Entrance.scale;
+        background: Theme.popover;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 12px;
+        TouchArea { clicked => { keys.focus(); } }
+        Text {
+            x: 20px;
+            y: 0px;
+            height: 56px;
+            vertical-alignment: center;
+            text: "Put a sticky note here";
+            font-size: 15px;
+            font-weight: 700;
+            color: Theme.text;
+        }
+        search := Box {
+            x: parent.width - 200px - 20px;
+            y: 14px;
+            width: 200px;
+            height: 28px;
+            value: StickyUi.query;
+            hint: "Search the notes";
+            edited(text) => { StickyUi.search(text); }
+            leave => { Host.close-overlay(); }
+            down => {
+                root.go(0);
+                keys.focus();
+            }
+        }
+        Flickable {
+            x: 1px;
+            y: 56px;
+            width: parent.width - 2px;
+            height: parent.height - 57px;
+            content-width: self.width;
+            content-height: max(self.height, StickyUi.high + 40px);
+            mouse-drag-pan-enabled: false;
+            Wall {
+                x: 20px;
+                y: 8px;
+                width: parent.width - 40px;
+                picking: true;
+                behind: Theme.popover;
+                current: root.current;
+            }
+        }
+        if StickyUi.empty: Text {
+            text: "There are no sticky notes yet. They live in the sidebar, under Journal.";
+            font-size: 13px;
+            color: Theme.muted;
+        }
+    }
+}

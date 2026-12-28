@@ -1,0 +1,30 @@
+# Fast check of an agent's branch: type-checks the Windows app and runs the tests on Linux.
+# Results go to the branch log/<name>.
+name: check
+on:
+  push:
+    branches: ["try/**"]
+permissions:
+  contents: write
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update && rustup default stable && rustup target add x86_64-pc-windows-msvc && mkdir -p out
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\nslint/target\nsync/target", key: "check-${{ github.ref_name }}-${{ github.sha }}", restore-keys: "check-${{ github.ref_name }}-\ncheck-" }
+      - run: |
+          (cd slint && cargo test --no-fail-fast -p notes-model > ../out/test.log 2>&1; echo "tests $?" >> ../out/STATUS) &
+          (cd slint && cargo check --target x86_64-pc-windows-msvc --target-dir target/win --keep-going > ../out/check.log 2>&1; echo "app $?" >> ../out/STATUS) &
+          if [ -f sync/Cargo.toml ]; then (cd sync && cargo test --no-fail-fast > ../out/sync.log 2>&1; echo "sync $?" >> ../out/STATUS) & fi
+          wait; echo "commit ${{ github.sha }}" >> out/STATUS; cat out/STATUS
+      - if: always()
+        run: |
+          mv out /tmp/out; git checkout -q --orphan logs; git rm -rfq . ; cp /tmp/out/* .
+          git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
+          git add STATUS *.log; git commit -qm "Check of ${{ github.sha }}"; git push -qf origin HEAD:refs/heads/log/${GITHUB_REF_NAME#try/}

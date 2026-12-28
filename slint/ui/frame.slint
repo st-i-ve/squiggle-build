@@ -1,0 +1,82 @@
+// The window's own frame: Windows draws no title bar, so the app's first line is one.
+
+import { Motion, Theme } from "theme.slint";
+
+export global Frame {
+    in property <bool> maximised;
+    // The window follows the pointer until it is let go.
+    callback drag;
+    callback menu;
+    callback minimise;
+    callback maximise;
+    callback close;
+    // Room for the three buttons.
+    out property <length> buttons-w: 138px;
+}
+
+// An empty part of the first line: moves the window, and a double click fills the screen with it.
+export component Grip inherits TouchArea {
+    property <bool> gone;
+    pointer-event(event) => {
+        if event.kind == PointerEventKind.down { root.gone = false; }
+        if event.kind == PointerEventKind.up && event.button == PointerEventButton.right { Frame.menu(); }
+    }
+    // Only once it moves, or a double click would be lost.
+    moved => {
+        if !root.gone && root.pressed && (abs((root.mouse-x - root.pressed-x) / 1px) > 3 || abs((root.mouse-y - root.pressed-y) / 1px) > 3) {
+            root.gone = true;
+            Frame.drag();
+        }
+    }
+    double-clicked => { Frame.maximise(); }
+}
+
+component FrameButton inherits Rectangle {
+    in property <string> label;
+    in property <string> shape;
+    in property <bool> closes;
+    callback clicked;
+    width: 46px;
+    background: root.closes && area.has-hover ? #c42b1c : area.pressed ? Theme.selected : area.has-hover ? Theme.raised : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Path {
+        x: (parent.width - 10px) / 2;
+        y: (parent.height - 10px) / 2;
+        width: 10px;
+        height: 10px;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        commands: root.shape;
+        stroke: root.closes && area.has-hover ? #ffffff : Theme.text;
+        stroke-width: 1px;
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component FrameButtons inherits Rectangle {
+    width: Frame.buttons-w;
+    height: 36px;
+    FrameButton {
+        x: 0px;
+        label: "Minimise";
+        // The corners keep every shape in the same box.
+        shape: "M0 0M10 10M0 5.5L10 5.5";
+        clicked => { Frame.minimise(); }
+    }
+    FrameButton {
+        x: 46px;
+        label: Frame.maximised ? "Restore" : "Maximise";
+        shape: Frame.maximised ? "M0.5 2.5L7.5 2.5L7.5 9.5L0.5 9.5ZM2.5 2.5L2.5 0.5L9.5 0.5L9.5 7.5L7.5 7.5" : "M0.5 0.5L9.5 0.5L9.5 9.5L0.5 9.5Z";
+        clicked => { Frame.maximise(); }
+    }
+    FrameButton {
+        x: 92px;
+        label: "Close";
+        closes: true;
+        shape: "M0.5 0.5L9.5 9.5M9.5 0.5L0.5 9.5";
+        clicked => { Frame.close(); }
+    }
+}

@@ -1,0 +1,19 @@
+// Faint drawings of notes and writing behind a page and the login page, as in the chats of WhatsApp. They stand still
+// while the page scrolls over them. The tile is made by tools/doodles.py.
+
+import { Theme } from "theme.slint";
+
+export component Doodles inherits Rectangle {
+    if Theme.doodles: Image {
+        width: 100%;
+        height: 100%;
+        source: @image-url("../assets/doodles.svg");
+        horizontal-tiling: repeat;
+        vertical-tiling: repeat;
+        horizontal-alignment: left;
+        vertical-alignment: top;
+        colorize: Theme.text;
+        opacity: Theme.dark ? 0.16 : 0.08;
+        accessible-role: none;
+    }
+}

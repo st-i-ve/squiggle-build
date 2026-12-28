@@ -1,0 +1,484 @@
+// What floats over the page: the list menu, the bar above a selection, the small question for
+// an address, and the toast.
+
+import { PageIcon } from "page-icon.slint";
+import { Motion, Theme } from "theme.slint";
+import { SoftInput } from "field.slint";
+import { Icon, Icons } from "icons.slint";
+import { IconButton, Popover } from "parts.slint";
+
+export struct ListItem {
+    title: string,
+    hint: string,
+    // A number in Icons.menu, or in Icons.page for a page. -1: none.
+    icon: int,
+    page: bool,
+    danger: bool,
+}
+
+// One menu for "/", the block handle, languages and pages. Rust hands over only the rows that
+// fit, and moves through longer lists itself.
+export component ListMenu inherits Popover {
+    in property <[ListItem]> items;
+    in property <int> index;
+    in property <length> item-h: 44px;
+    // What was typed to narrow the list, if that is not in the page itself.
+    in property <string> filter;
+    in property <bool> shows-filter;
+    // How far the shown rows are from the start, and how many there are.
+    in property <int> first;
+    in property <int> total;
+    callback hover(index: int);
+    callback pick(index: int);
+    callback wheel(delta: length);
+
+    property <length> top: root.shows-filter ? 36px : 4px;
+    width: root.item-h > 40px ? 300px : 220px;
+    height: root.top + max(1, root.items.length) * root.item-h + 4px;
+    // While typing narrows the list.
+    animate height { duration: Theme.type-move; easing: Theme.ease; enabled: root.open; }
+    clip: true;
+
+    TouchArea { // Keeps clicks and the wheel from the page below.
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        enabled: root.open;
+        scroll-event(event) => {
+            root.wheel(event.delta-y);
+            return EventResult.accept;
+        }
+    }
+    if root.shows-filter: Text {
+        x: 14px;
+        y: 0px;
+        height: 34px;
+        text: root.filter == "" ? "Type to search" : root.filter;
+        vertical-alignment: center;
+        color: root.filter == "" ? Theme.faint : Theme.text;
+    }
+    if root.items.length == 0: Text {
+        x: 14px;
+        y: root.top;
+        height: root.item-h;
+        text: "Nothing found";
+        vertical-alignment: center;
+        color: Theme.faint;
+    }
+    // One highlight that glides from row to row.
+    Rectangle {
+        visible: root.items.length > 0;
+        x: 4px;
+        y: root.top + root.index * root.item-h;
+        animate y { duration: Theme.type-move; easing: Theme.ease; enabled: root.open; }
+        width: parent.width - 8px;
+        height: root.item-h;
+        border-radius: 6px;
+        background: Theme.raised;
+    }
+    for item[i] in root.items: Rectangle {
+        x: 4px;
+        y: root.top + i * root.item-h;
+        width: parent.width - 8px;
+        height: root.item-h;
+        border-radius: 6px;
+        accessible-role: list-item;
+        accessible-label: item.title;
+        if item.icon >= 0 && item.page: PageIcon {
+            x: 10px;
+            y: (parent.height - self.height) / 2;
+            icon: item.icon;
+        }
+        if item.icon >= 0 && !item.page: Icon {
+            x: 10px;
+            y: (parent.height - self.height) / 2;
+            source: Icons.menu[item.icon];
+            tint: item.danger ? Theme.danger : Theme.muted;
+        }
+        Text {
+            x: item.icon >= 0 ? 36px : 10px;
+            y: item.hint == "" ? (parent.height - self.height) / 2 : 5px;
+            width: parent.width - self.x - 8px;
+            text: item.title;
+            overflow: elide;
+            color: item.danger ? Theme.danger : Theme.text;
+            accessible-role: none;
+        }
+        if item.hint != "": Text {
+            x: item.icon >= 0 ? 36px : 10px;
+            y: 24px;
+            width: parent.width - self.x - 8px;
+            text: item.hint;
+            overflow: elide;
+            font-size: 12px;
+            color: Theme.muted;
+            accessible-role: none;
+        }
+        TouchArea {
+            enabled: root.open;
+            moved => { root.hover(i); }
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.move { root.hover(i); }
+            }
+            clicked => {
+                Motion.pointer = true;
+                root.pick(i);
+            }
+            scroll-event(event) => {
+                root.wheel(event.delta-y);
+                return EventResult.accept;
+            }
+        }
+    }
+    if root.total > root.items.length: Rectangle {
+        property <length> track: root.items.length * root.item-h;
+        x: parent.width - 4px;
+        y: root.top + self.track * root.first / max(1, root.total);
+        width: 2px;
+        height: self.track * root.items.length / max(1, root.total);
+        border-radius: 1px;
+        background: Theme.faint;
+    }
+}
+
+export struct ToolState {
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    strike: bool,
+    code: bool,
+    linked: bool,
+    // 0: none, else 1 to 8.
+    ink: int,
+    mark: int,
+}
+
+component Swatch inherits Rectangle {
+    in property <color> tint;
+    in property <bool> letter;
+    in property <bool> on;
+    in property <string> label;
+    callback clicked;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: root.on ? Theme.text : area.has-hover ? Theme.muted : Theme.border-strong;
+    background: root.letter ? transparent : root.tint;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    if root.letter: Text {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        text: "A";
+        font-weight: 700;
+        color: root.tint;
+        accessible-role: none;
+    }
+    area := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// The bar above selected text.
+export component Toolbar inherits Rectangle {
+    in property <bool> open;
+    in property <ToolState> state;
+    // The colours open upwards if there is no room below.
+    in property <bool> colors-above;
+    callback tool(name: string, value: int);
+    property <bool> colors;
+    changed open => { root.colors = false; }
+
+    width: 9 * 30px + 6px;
+    height: 34px;
+    visible: root.open || self.opacity > 0;
+    opacity: root.open ? 1 : 0;
+    animate opacity {
+        duration: root.open ? Theme.fade-in : Theme.fade-out;
+        easing: Theme.ease;
+    }
+    background: Theme.popover;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    drop-shadow-color: Theme.shadow;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 12px;
+
+    TouchArea { }
+    IconButton { x: 5px; y: 4px; icon: Icons.bold; on: root.state.bold; enabled: root.open; tip: true; label: "Bold  Ctrl+B"; clicked => { root.tool("bold", 0); } }
+    IconButton { x: 35px; y: 4px; icon: Icons.italic; on: root.state.italic; enabled: root.open; tip: true; label: "Italic  Ctrl+I"; clicked => { root.tool("italic", 0); } }
+    IconButton { x: 65px; y: 4px; icon: Icons.underline; on: root.state.underline; enabled: root.open; tip: true; label: "Underline  Ctrl+U"; clicked => { root.tool("underline", 0); } }
+    IconButton { x: 95px; y: 4px; icon: Icons.strikethrough; on: root.state.strike; enabled: root.open; tip: true; label: "Strikethrough  Ctrl+Shift+S"; clicked => { root.tool("strike", 0); } }
+    IconButton { x: 125px; y: 4px; icon: Icons.code; on: root.state.code; enabled: root.open; tip: true; label: "Code  Ctrl+E"; clicked => { root.tool("code", 0); } }
+    IconButton { x: 155px; y: 4px; icon: Icons.link; on: root.state.linked; enabled: root.open; tip: true; label: "Link"; clicked => { root.tool("link", 0); } }
+    IconButton { x: 185px; y: 4px; icon: Icons.baseline; on: root.colors || root.state.ink > 0 || root.state.mark > 0; enabled: root.open; tip: true; label: "Colour"; clicked => { root.colors = !root.colors; } }
+
+    IconButton { x: 215px; y: 4px; icon: Icons.message-square; enabled: root.open; tip: true; label: "Comment  Ctrl+Shift+M"; clicked => { root.tool("comment", 0); } }
+    IconButton { x: 245px; y: 4px; icon: Icons.menu[26]; enabled: root.open; tip: true; label: "Equation  Ctrl+Shift+E"; clicked => { root.tool("math", 0); } }
+
+    Popover {
+        open: root.open && root.colors;
+        x: parent.width - self.width;
+        y: root.colors-above ? -self.height - 6px : parent.height + 6px;
+        from-x: self.width - 18px;
+        from-y: root.colors-above ? self.height : 0px;
+        width: 9 * 28px + 16px;
+        height: 104px;
+        TouchArea { }
+        Text { x: 10px; y: 8px; text: "Text"; font-size: 12px; color: Theme.muted; }
+        Swatch { x: 10px; y: 24px; tint: Theme.text; letter: true; on: root.state.ink == 0; label: "Normal text"; clicked => { root.tool("ink", 0); } }
+        for shade[i] in Theme.tints: Swatch {
+            x: 38px + i * 28px;
+            y: 24px;
+            tint: shade;
+            letter: true;
+            on: root.state.ink == i + 1;
+            label: "Text colour " + (i + 1);
+            clicked => { root.tool("ink", i + 1); }
+        }
+        Text { x: 10px; y: 54px; text: "Highlight"; font-size: 12px; color: Theme.muted; }
+        Swatch { x: 10px; y: 70px; tint: transparent; on: root.state.mark == 0; label: "No highlight"; clicked => { root.tool("mark", 0); } }
+        for shade[i] in Theme.tints: Swatch {
+            x: 38px + i * 28px;
+            y: 70px;
+            tint: shade.with-alpha(0.4);
+            on: root.state.mark == i + 1;
+            label: "Highlight colour " + (i + 1);
+            clicked => { root.tool("mark", i + 1); }
+        }
+    }
+}
+
+// Asks for one line of text, such as an address.
+export component Ask inherits Popover {
+    in property <string> label;
+    in property <string> text;
+    in property <string> problem;
+    callback done(text: string);
+    callback cancelled;
+
+    public function enter() {
+        input.text = root.text;
+        input.focus();
+        input.select-all();
+    }
+
+    width: 340px;
+    height: root.problem == "" ? 44px : 64px;
+    TouchArea { }
+    input := SoftInput {
+        x: 14px;
+        y: 10px;
+        width: parent.width - 28px;
+        height: 24px;
+        enabled: root.open;
+        vertical-alignment: center;
+        font-size: 14px;
+        ink: Theme.text;
+        label: root.label;
+        accepted => { root.done(self.text); }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.cancelled();
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+    }
+    Text {
+        visible: input.text == "" && input.preedit-text == "";
+        x: 14px;
+        y: 10px;
+        height: 24px;
+        text: root.label;
+        vertical-alignment: center;
+        color: Theme.faint;
+        accessible-role: none;
+    }
+    Text {
+        visible: root.problem != "";
+        x: 14px;
+        y: 38px;
+        text: root.problem;
+        font-size: 12px;
+        color: Theme.danger;
+    }
+}
+
+component ConfirmButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> danger;
+    in property <bool> focused;
+    callback clicked;
+
+    width: words.width + 28px;
+    height: 32px;
+    border-radius: 8px;
+    border-width: root.focused ? 2px : 1px;
+    border-color: root.focused ? Theme.text : Theme.border-strong;
+    background: root.danger ? Theme.danger : area.has-hover ? Theme.raised : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    transform-scale: area.pressed && !Motion.still ? 0.97 : 1;
+    animate transform-scale { duration: Theme.press; easing: Theme.ease; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    words := Text {
+        x: 14px;
+        y: (parent.height - self.height) / 2;
+        text: root.label;
+        color: Theme.text;
+        accessible-role: none;
+    }
+    area := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// A question before something that cannot be undone. Enter presses the marked button, and that
+// is "Cancel" at first.
+export component Confirm inherits Rectangle {
+    in property <bool> open;
+    in property <string> title;
+    in property <string> text;
+    in property <string> action;
+    callback done;
+    callback cancelled;
+    property <bool> on-action;
+
+    public function enter() {
+        root.on-action = false;
+        keys.focus();
+    }
+
+    visible: root.open;
+    background: Theme.scrim-strong;
+    TouchArea {
+        clicked => { root.cancelled(); }
+        scroll-event(event) => { return EventResult.accept; }
+    }
+    keys := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
+        enabled: root.open;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.cancelled();
+            } else if event.text == Key.Return || event.text == " " {
+                if root.on-action { root.done(); } else { root.cancelled(); }
+            } else if event.text == Key.Tab || event.text == Key.Backtab || event.text == Key.LeftArrow || event.text == Key.RightArrow {
+                root.on-action = !root.on-action;
+            }
+            return EventResult.accept;
+        }
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 380px;
+        height: message.y + message.height + 68px;
+        background: Theme.popover;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        accessible-role: groupbox;
+        accessible-label: root.title + " " + root.text;
+        TouchArea { }
+        Text {
+            x: 20px;
+            y: 18px;
+            width: parent.width - 40px;
+            text: root.title;
+            font-size: 15px;
+            font-weight: 700;
+            overflow: elide;
+            color: Theme.text;
+        }
+        message := Text {
+            x: 20px;
+            y: 46px;
+            width: parent.width - 40px;
+            text: root.text;
+            wrap: word-wrap;
+            color: Theme.muted;
+        }
+        go := ConfirmButton {
+            x: parent.width - self.width - 20px;
+            y: parent.height - 50px;
+            label: root.action;
+            danger: true;
+            focused: root.on-action;
+            clicked => { root.done(); }
+        }
+        ConfirmButton {
+            x: go.x - self.width - 8px;
+            y: parent.height - 50px;
+            label: "Cancel";
+            focused: !root.on-action;
+            clicked => { root.cancelled(); }
+        }
+    }
+}
+
+export component Toast inherits Rectangle {
+    in-out property <bool> open;
+    in property <string> text;
+    in property <string> undo;
+    callback clicked;
+    // How far below its place it is.
+    out property <length> rise: root.open ? 0px : 12px;
+    animate rise { duration: root.open ? Theme.panel-in : Theme.panel-out; easing: Theme.ease; }
+
+    width: message.width + (root.undo == "" ? 32px : action.width + 44px);
+    height: 40px;
+    visible: root.open || self.opacity > 0;
+    opacity: root.open ? 1 : 0;
+    animate opacity { duration: root.open ? Theme.fade-in : Theme.fade-out; easing: Theme.ease; }
+    background: Theme.popover;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    drop-shadow-color: Theme.shadow;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 12px;
+    area := TouchArea { }
+    message := Text {
+        x: 16px;
+        y: (parent.height - self.height) / 2;
+        text: root.text;
+        color: Theme.text;
+    }
+    action := Text {
+        visible: root.undo != "";
+        x: parent.width - self.width - 16px;
+        y: (parent.height - self.height) / 2;
+        text: root.undo;
+        font-weight: 700;
+        color: action-area.has-hover ? Theme.text : Theme.muted;
+        accessible-role: button;
+        accessible-label: root.undo;
+        accessible-action-default => { root.clicked(); }
+        action-area := TouchArea {
+            enabled: root.open;
+            clicked => {
+                root.open = false;
+                root.clicked();
+            }
+        }
+    }
+    // Waits while the pointer is on it.
+    if root.open && !area.has-hover && !action-area.has-hover: Rectangle {
+        width: 0px;
+        height: 0px;
+        Timer {
+            interval: 5s;
+            triggered => { root.open = false; }
+        }
+    }
+}

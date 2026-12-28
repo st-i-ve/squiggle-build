@@ -1,0 +1,229 @@
+// The list on the whiteboard for adding a node or choosing one of a few options in it. What is in
+// it comes from src/canvas, and what each node does from notes-model/src/canvas/nodes.rs.
+
+import { Motion, Theme } from "theme.slint";
+import { SoftInput } from "field.slint";
+import { Icon, Icons } from "icons.slint";
+import { Popover } from "parts.slint";
+import { Grab } from "menu.slint";
+
+export struct BoardOffer {
+    // What is handed back.
+    name: string,
+    label: string,
+    about: string,
+    group: string,
+    // The first of its group, with the group's name above it.
+    heads: bool,
+    // How many such names there are up to here.
+    above: int,
+    color: int,
+    chosen: bool,
+}
+
+global OfferColors {
+    pure public function of(i: int) -> color {
+        return i <= 0 ? transparent : i <= 8 ? Theme.tints[i - 1] : Theme.text;
+    }
+}
+
+export component OfferList inherits Popover {
+    in property <[BoardOffer]> offers;
+    // With a line to type into, headings and a word about each one.
+    in property <bool> search;
+    // Goes up when another list opens.
+    in property <int> count;
+    property <int> current;
+    property <bool> there;
+    property <length> line-h: root.search ? 42px : 28px;
+    property <length> head-h: 26px;
+    property <length> top: root.search ? 41px : 4px;
+    property <length> all: root.offers.length == 0 ? 36px
+        : root.offers.length * root.line-h + root.offers[root.offers.length - 1].above * root.head-h;
+    out property <length> full: root.top + root.all + 4px;
+    // "": closed without a choice.
+    callback pick(name: string);
+    callback seek(text: string);
+
+    pure function place(i: int) -> length {
+        return i * root.line-h + root.offers[i].above * root.head-h;
+    }
+    function begin() {
+        if root.search { root.current = 0; }
+        area.content-y = 0px;
+        for-search.text = "";
+        if root.search { for-search.focus(); } else { keys.focus(); }
+        root.there = true;
+    }
+    // One further, and in sight with the heading above it.
+    function go(to: int) {
+        root.current = max(0, min(to, root.offers.length - 1));
+        if -area.content-y > root.place(root.current) - root.head-h {
+            area.content-y = -max(0px, root.place(root.current) - root.head-h);
+        }
+        if -area.content-y < root.place(root.current) + root.line-h - area.height {
+            area.content-y = area.height - root.place(root.current) - root.line-h;
+        }
+    }
+    function typed(event: KeyEvent) -> EventResult {
+        Motion.pointer = false;
+        if event.text == Key.DownArrow {
+            root.go(root.current + 1);
+            return EventResult.accept;
+        }
+        if event.text == Key.UpArrow {
+            root.go(root.current - 1);
+            return EventResult.accept;
+        }
+        if event.text == Key.Escape {
+            root.pick("");
+            return EventResult.accept;
+        }
+        if event.text == Key.Return {
+            if root.offers.length > 0 { root.pick(root.offers[root.current].name); }
+            return EventResult.accept;
+        }
+        return EventResult.reject;
+    }
+
+    clip: true;
+    open: root.there;
+    Grab { now => { root.begin(); } }
+    changed count => { root.begin(); }
+    changed offers => {
+        if root.search { root.current = 0; }
+        area.content-y = 0px;
+    }
+
+    // Nothing gets through to the board.
+    TouchArea {
+        scroll-event(event) => { return EventResult.accept; }
+    }
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => { return root.typed(event); }
+    }
+    Icon {
+        visible: root.search;
+        x: 12px;
+        y: 12px;
+        source: Icons.search;
+        tint: Theme.faint;
+    }
+    for-search := SoftInput {
+        visible: root.search;
+        x: 36px;
+        y: 4px;
+        width: parent.width - 48px;
+        height: 32px;
+        label: "Find a node";
+        edited => { root.seek(self.text); }
+        key-pressed(event) => { return root.typed(event); }
+    }
+    if root.search && for-search.text == "" && for-search.preedit-text == "": Text {
+        x: 36px;
+        y: 4px;
+        height: 32px;
+        vertical-alignment: center;
+        text: "Add a node";
+        font-size: 14px;
+        color: Theme.faint;
+    }
+    if root.search: Rectangle {
+        x: 0px;
+        y: 40px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.border;
+    }
+    if root.offers.length == 0: Text {
+        x: 12px;
+        y: root.top;
+        height: 36px;
+        vertical-alignment: center;
+        text: "Nothing like that";
+        font-size: 13px;
+        color: Theme.muted;
+    }
+    area := Flickable {
+        x: 4px;
+        y: root.top;
+        width: parent.width - 8px;
+        height: parent.height - root.top - 4px;
+        mouse-drag-pan-enabled: false;
+        content-width: self.width;
+        content-height: root.all;
+        for offer[i] in root.offers: Rectangle {
+            y: root.place(i);
+            height: root.line-h;
+            width: area.width;
+            // The keys start from what is chosen now.
+            init => { if offer.chosen { root.current = i; } }
+            if offer.heads: Text {
+                x: 9px;
+                y: -root.head-h;
+                height: root.head-h;
+                vertical-alignment: center;
+                text: offer.group;
+                font-size: 12px;
+                color: Theme.muted;
+            }
+            Rectangle {
+                border-radius: 6px;
+                background: i == root.current ? Theme.raised : transparent;
+                accessible-role: list-item;
+                accessible-label: offer.label;
+                accessible-description: offer.about;
+                accessible-action-default => { root.pick(offer.name); }
+                if root.search: Rectangle {
+                    x: 9px;
+                    y: 9px;
+                    width: 24px;
+                    height: 24px;
+                    border-radius: 6px;
+                    background: OfferColors.of(offer.color).with-alpha(0.22);
+                    Rectangle {
+                        width: 9px;
+                        height: 9px;
+                        border-radius: 4.5px;
+                        background: OfferColors.of(offer.color);
+                    }
+                }
+                Text {
+                    x: root.search ? 43px : 9px;
+                    y: root.search ? 4px : 0px;
+                    height: root.search ? 18px : parent.height;
+                    vertical-alignment: center;
+                    text: offer.label;
+                    font-size: root.search ? 14px : 13px;
+                    color: Theme.text;
+                    accessible-role: none;
+                }
+                if root.search: Text {
+                    x: 43px;
+                    y: 21px;
+                    width: parent.width - 50px;
+                    text: offer.about;
+                    font-size: 12px;
+                    overflow: elide;
+                    color: Theme.muted;
+                    accessible-role: none;
+                }
+                if offer.chosen: Icon {
+                    x: parent.width - 24px;
+                    y: (parent.height - 16px) / 2;
+                    source: Icons.check;
+                    tint: Theme.text;
+                }
+                spot := TouchArea {
+                    changed has-hover => { if self.has-hover { root.current = i; } }
+                    clicked => {
+                        Motion.pointer = true;
+                        root.pick(offer.name);
+                    }
+                }
+            }
+        }
+    }
+}
