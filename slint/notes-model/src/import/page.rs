@@ -476,7 +476,7 @@ impl<'a> Maker<'a> {
         let equal = |line: &[String], doc: usize| {
             let same = |prop: &&Prop| {
                 let at = grid.columns.iter().position(|column| column.name == prop.name);
-                at.and_then(|at| line.get(at)).is_some_and(|cell| cell.trim() == prop.cell.text)
+                at.and_then(|at| line.get(at)).is_some_and(|cell| cell.trim() == prop.cell.shown())
             };
             index.docs[doc].props.iter().filter(same).count()
         };
@@ -514,6 +514,10 @@ impl<'a> Maker<'a> {
         });
         for (line, page) in lines.into_iter().zip(found) {
             let row = grid.add_row(page.and_then(|doc| self.row_page(doc)));
+            // An HTML page knows more than the CSV: types, colours and links.
+            if let Some(doc) = page.filter(|doc| index.docs[*doc].html) {
+                self.fill_from_page(&mut grid, row, doc);
+            }
             for (at, cell) in line.iter().enumerate().take(width) {
                 let mut cell = Cell::listed(cell);
                 find_docs(&mut cell, index, self.from);
@@ -573,8 +577,35 @@ impl<'a> Maker<'a> {
         self.note(&text, &format!("{database}: {column}"));
     }
 
+    /// Databases of the form that has a link to the CSV, or to the page of the database, and below
+    /// it only the first rows. The link counts, and the rows come from the CSV and their pages.
+    fn previews(&mut self, holder: &Element, depth: usize) {
+        let mut rest: Vec<Node> = Vec::new();
+        let mut after_link = false;
+        for node in &holder.children {
+            match node.element() {
+                Some(e) if is_preview_link(e) => {
+                    self.flow(&std::mem::take(&mut rest), depth, &Look::default());
+                    self.put_target(depth, e.attr("href").unwrap_or_default(), &e.text());
+                    after_link = true;
+                }
+                Some(e) if after_link && e.tag == "div" && is_small(e) => after_link = false,
+                Some(e) if e.has("collection-title") || (after_link && e.tag == "br") => {}
+                None if node.is_blank() => {}
+                _ => {
+                    after_link = false;
+                    rest.push(node.clone());
+                }
+            }
+        }
+        self.flow(&rest, depth, &Look::default());
+    }
+
     /// A database as Notion's HTML shows it.
     fn collection(&mut self, element: &Element, depth: usize) {
+        if preview_links(element).next().is_some() {
+            return self.previews(element, depth);
+        }
         let table = if element.tag == "table" { Some(element) } else { element.tag("table") };
         let mut grid = Grid::default();
         if let Some(name) = element.class("collection-title") {
@@ -710,7 +741,10 @@ impl<'a> Maker<'a> {
             if header.is_some() && !body && !blank {
                 self.note("Parts beside the text of a page, such as comments: put at the end", "");
             }
-            self.flow(std::slice::from_ref(node), 0, &Look::default());
+            match node.element().filter(|e| body && preview_links(e).next().is_some()) {
+                Some(e) => self.previews(e, 0),
+                None => self.flow(std::slice::from_ref(node), 0, &Look::default()),
+            }
         }
         // Files in properties. A cell can only hold their names.
         if let Some(table) = header.and_then(|header| header.class("properties")) {
@@ -824,6 +858,7 @@ impl<'a> Maker<'a> {
             "hr" => self.put_data("divider", depth, Value::Null),
             "table" if element.has("collection-content") => self.collection(element, depth),
             "table" => self.table(element, depth),
+            "aside" if element.has("callout") => self.figure(element, depth, look),
             "nav" if self.loose() => self.flow(nodes, depth, look),
             "nav" => {
                 self.note("Tables of contents: now plain lines", "");
@@ -1243,9 +1278,46 @@ fn latex(element: &Element) -> String {
     source.unwrap_or_else(|| element.text()).trim().to_string()
 }
 
+/// The emoji of an icon: its text, or an attribute in newer exports.
+fn emoji(element: &Element) -> String {
+    let text = element.text().trim().to_string();
+    if !text.is_empty() {
+        return text;
+    }
+    let holder = element.find(&|e| e.attr("data-emoji").is_some());
+    let own = element.attr("data-emoji").or(holder.and_then(|e| e.attr("data-emoji")));
+    own.unwrap_or_default().trim().to_string()
+}
+
+/// The link to a database above the first rows of it: the name is written as code.
+fn is_preview_link(element: &Element) -> bool {
+    element.tag == "a" && element.elements().any(|e| e.tag == "code") && {
+        let address = element.attr("href").unwrap_or_default().to_ascii_lowercase();
+        !address.contains("://") && (address.ends_with(".csv") || address.ends_with(".html"))
+    }
+}
+
+fn is_small(element: &Element) -> bool {
+    element.attr("style").is_some_and(|style| style.replace(' ', "").contains("font-size:0.7em"))
+}
+
+/// The databases that a `collection-content` or the body of a page only shows the first rows of.
+fn preview_links(holder: &Element) -> impl Iterator<Item = &Element> {
+    holder.elements().filter(|e| is_preview_link(e))
+}
+
+/// Where the links of all such databases of a page go.
+pub fn previews(tree: &Element) -> Vec<String> {
+    let mut holders = Vec::new();
+    tree.find_all(&|e| e.tag == "div" && e.has("page-body"), &mut holders);
+    tree.find_all(&|e| e.tag == "div" && e.has("collection-content"), &mut holders);
+    let links = holders.into_iter().flat_map(preview_links);
+    links.filter_map(|link| link.attr("href").map(str::to_string)).collect()
+}
+
 /// An emoji, or the one that is closest to the name of one of Notion's own icons.
 fn callout_icon(element: &Element) -> String {
-    let text = element.text().trim().to_string();
+    let text = emoji(element);
     if !text.is_empty() {
         return text;
     }
@@ -1378,7 +1450,7 @@ pub fn look(tree: &Element) -> Looked {
             e.attr("alt").filter(|name| !name.is_empty() && !name.is_ascii()).or(e.attr("src"))
         });
         let own = own.unwrap_or_default();
-        let text = icon.text().trim().to_string();
+        let text = emoji(icon);
         out.icon = if text.is_empty() { own.to_string() } else { text };
     }
     let mut has_files = false;

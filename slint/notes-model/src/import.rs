@@ -294,6 +294,8 @@ struct Doc {
     empty: bool,
     /// Pages that rows of the tables in it link to.
     links: Vec<usize>,
+    /// Whether it has a database as an HTML table with all rows, not only the first ones.
+    full_table: bool,
     /// Where its text starts, after the title and the properties. Only for Notion's Markdown.
     start: usize,
     /// Folders that hold the rows of the tables in it.
@@ -473,6 +475,7 @@ impl Index {
                     props: Vec::new(),
                     empty: false,
                     links: Vec::new(),
+                    full_table: false,
                     start: 0,
                     folders: HashSet::new(),
                     is_row: false,
@@ -1015,6 +1018,14 @@ impl Export {
             let tree = html::parse(&text);
             let mut tables = Vec::new();
             tree.find_all(&|e| e.tag == "table" && e.has("collection-content"), &mut tables);
+            let full_table = !tables.is_empty();
+            for link in page::previews(&tree) {
+                if let Target::Csv(table) = index.target(&path, &link)
+                    && index.tables[table].host.is_none()
+                {
+                    index.tables[table].host = Some(i);
+                }
+            }
             let mut links = Vec::new();
             let mut cells = Vec::new();
             for table in tables {
@@ -1040,6 +1051,7 @@ impl Export {
             doc.props = look.props;
             doc.empty = look.empty;
             doc.links = links;
+            doc.full_table = full_table;
         }
         let mut props = std::mem::take(&mut index.docs[i].props);
         for prop in &mut props {
@@ -1159,6 +1171,37 @@ struct Made {
     found: Vec<(String, Vec<u8>)>,
 }
 
+/// The same for pages that only show the first rows: the CSV tells which pages are its rows.
+fn own_rows(index: &mut Index, owners: &[Thing], mut inside: Vec<usize>) {
+    if owners.iter().any(|thing| matches!(thing, Thing::Doc(i) if index.docs[*i].full_table)) {
+        return;
+    }
+    let tables = owners.iter().filter_map(|thing| match thing {
+        Thing::Csv(table) => Some(*table),
+        _ => None,
+    });
+    for table in tables {
+        let rows = &index.tables[table].rows;
+        let names = inside.iter().map(|i| plain(&index.docs[*i].title)).collect();
+        let column = title_column(rows, &names);
+        let titles: HashSet<String> = (rows.iter().skip(1))
+            .filter_map(|row| row.get(column))
+            .flat_map(|cell| [plain(cell), plain(first_line(cell))])
+            .collect();
+        let columns: HashSet<String> =
+            rows.first().into_iter().flatten().map(|name| name.trim().to_string()).collect();
+        let (mine, others): (Vec<usize>, Vec<usize>) = inside.into_iter().partition(|i| {
+            let doc = &index.docs[*i];
+            let known = doc.props.iter().all(|prop| columns.contains(&prop.name));
+            known && (!doc.props.is_empty() || titles.contains(&plain(&doc.title)))
+        });
+        for i in mine {
+            index.owned.insert(index.docs[i].path.clone(), Thing::Csv(table));
+        }
+        inside = others;
+    }
+}
+
 /// Finds out which pages are rows of a database, and which of those are nothing but a row.
 fn sort_rows(index: &mut Index, collections: &HashMap<String, usize>) {
     // Two pages of one name share a folder: the pages that a table links to are its rows, and so
@@ -1170,7 +1213,10 @@ fn sort_rows(index: &mut Index, collections: &HashMap<String, usize>) {
             Thing::Doc(i) => index.docs[*i].links.iter().any(|row| inside.contains(row)),
             _ => false,
         });
-        let Some(Thing::Doc(owner)) = owner else { continue };
+        let Some(Thing::Doc(owner)) = owner else {
+            own_rows(index, &owners, inside);
+            continue;
+        };
         for i in inside.into_iter().filter(|i| *i != owner) {
             if index.docs[owner].links.contains(&i) || !index.docs[i].props.is_empty() {
                 index.owned.insert(index.docs[i].path.clone(), Thing::Doc(owner));
@@ -1207,13 +1253,13 @@ fn sort_rows(index: &mut Index, collections: &HashMap<String, usize>) {
         let stem = &index.tables[table].stem;
         let id = split_id(last_part(stem)).1;
         let same = |doc: &Doc| {
-            doc.html && (split_ending(&doc.path).0 == stem.as_str() || doc.folders.contains(stem))
+            doc.full_table && (split_ending(&doc.path).0 == stem.as_str() || doc.folders.contains(stem))
         };
         let twin = index
             .docs
             .iter()
             .position(same)
-            .or_else(|| id.and_then(|id| collections.get(&id).copied()));
+            .or_else(|| id.and_then(|id| collections.get(&id).copied()).filter(|i| index.docs[*i].full_table));
         if let Some(Thing::Doc(owner)) = index.above(stem) {
             parents.insert(owner);
         }
@@ -1300,7 +1346,18 @@ fn page_icon(icon: &str) -> Option<String> {
     if let Some((_, name)) = icon.split_once("/icons/") {
         let name = name.split(['.', '?']).next()?;
         let (name, tint) = name.rsplit_once('_').unwrap_or((name, ""));
+        // Whole names, for what is only a part of other words.
+        let whole = [
+            ("clipping", "sticky-note"), ("camera-roll", "image"), ("city", "building-complex"), ("car", "car"),
+            ("tshirt", "shirt"), ("lipstick", "brush"), ("food-and-drink", "utensils"), ("burger", "hamburger"),
+            ("map-pin-alternate", "map-pin"), ("map-pin", "map-pin"), ("computer-chip", "cpu"), ("package", "package"),
+            ("octagon", "octagon"), ("gem", "gem"), ("shopping-basket", "shopping-cart"), ("bicycle", "bike"),
+            ("telescope", "telescope"), ("shop", "store"), ("compose", "pencil"), ("command-line", "terminal"),
+            ("meeting", "users"), ("cafe", "coffee"), ("daisy", "flower"), ("stars", "sparkles"), ("spider", "bug"),
+            ("drafts", "files"), ("note-sixteenth", "music"), ("soccer", "goal"), ("avocado", "salad"),
+        ];
         let known = [
+            ("circle-", "circle"), ("triangle", "triangle"), ("hexagon", "hexagon"),
             ("document", "file-text"), ("page", "file-text"), ("notebook", "notebook-pen"), ("book", "book-open"),
             ("light-bulb", "lightbulb"), ("star", "star"), ("heart", "heart"), ("checkmark", "check"),
             ("list", "list-todo"), ("checklist", "list-todo"), ("calendar", "calendar"), ("clock", "clock"),
@@ -1312,7 +1369,8 @@ fn page_icon(icon: &str) -> Option<String> {
             ("image", "image"), ("palette", "palette"), ("coffee", "coffee"), ("leaf", "leaf"),
             ("sun", "sun"), ("moon", "moon"), ("database", "database"),
         ];
-        let (_, own) = known.iter().find(|(word, _)| name.contains(word))?;
+        let whole = whole.iter().find(|(word, _)| name == *word);
+        let (_, own) = whole.or_else(|| known.iter().find(|(word, _)| name.contains(word)))?;
         let colors = ["gray", "red", "orange", "yellow", "green", "blue", "purple", "pink", "brown"];
         let color = colors.iter().find(|color| tint.ends_with(**color));
         return Some(color.map_or(own.to_string(), |color| format!("{own}#{color}")));
