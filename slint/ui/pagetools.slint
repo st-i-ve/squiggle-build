@@ -1,0 +1,1500 @@
+// Everything about one page beside its text: the panel on the right (outline, links, details,
+// comments), the find bar, footnotes, cover and tag pages. Rust fills in the global `PageTools`
+// (src/pagetools.rs), and every click comes back through its one callback `act`.
+
+import { Entrance, Motion, Theme } from "theme.slint";
+import { SoftInput } from "field.slint";
+import { Icon, Icons } from "icons.slint";
+import { Switch } from "controls.slint";
+import { Host } from "host.slint";
+import { PageIcon } from "page-icon.slint";
+import { PagePicker } from "database-parts.slint";
+import { IconButton, MenuRow, Popover } from "parts.slint";
+
+export struct ToolHeading { title: string, level: int }
+export struct ToolLink { id: int, title: string, icon: int, line: string }
+export struct ToolTag { name: string, color: int, count: int }
+// Kinds: 0 text, 1 number, 2 date, 3 checkbox.
+export struct ToolProp { name: string, kind: int, value: string }
+export struct ToolMessage {
+    thread: string,
+    // 0 is the comment, 1 and up are its replies.
+    message: int,
+    text: string,
+    time: string,
+    quote: string,
+    // The last one of its thread.
+    end: bool,
+    done: bool,
+    active: bool,
+    editing: bool,
+}
+export struct ToolPicture { file: string, picture: image }
+
+export struct ToolPhoto { picture: image, by: string, label: string }
+export struct ToolNote { number: int, id: string, text: string, y: length, h: length }
+
+export global PageTools {
+    // The number of the open page. Every `act` that writes typed text sends the page it was
+    // typed on as `b`, because another page may be open when the field is left.
+    in property <int> page;
+
+    in property <[ToolHeading]> outline;
+    in property <int> outline-at: -1;
+
+    in property <[ToolLink]> links-in;
+    in property <[ToolLink]> links-out;
+
+    in property <[ToolTag]> tags;
+    // Tags that fit what is typed.
+    in property <[ToolTag]> tag-choices;
+    in property <[ToolProp]> props;
+    in property <string> prop-problem;
+    in property <string> created;
+    in property <string> edited;
+    in property <string> counts;
+    in property <bool> template;
+    // The page cannot be changed.
+    in property <bool> locked;
+
+    in property <[ToolMessage]> comments;
+    in property <int> open-comments;
+    in property <bool> show-done;
+    in property <int> done-count;
+    in property <bool> drafting;
+    in property <string> draft-quote;
+
+    in property <length> cover-h;
+    // 0: a picture. The others: see `Covers`.
+    in property <int> cover-art;
+    in property <int> cover-place: 50;
+    in-out property <bool> cover-open;
+    // Font, size and width of this page: 0 as in the settings, 1 serif, 2 mono.
+    in-out property <bool> look-open;
+    in-out property <bool> move-open;
+    in property <int> look-font;
+    in property <bool> look-small;
+    in property <bool> look-full;
+    // Pictures in the notes' own folder, small.
+    in property <[ToolPicture]> own-pictures;
+    in property <bool> own-loading;
+    in property <image> cover-picture;
+    // Rust sets this when the user adds, changes or removes the cover of the page on the screen,
+    // and not when another page opens: only then the page moves.
+    in property <bool> cover-moves;
+    // Goes up by one with every new cover.
+    in property <int> cover-turn;
+    // The cover before. -1: there was none.
+    in property <int> cover-old-art: -1;
+    in property <image> cover-old-picture;
+    in property <int> cover-old-place: 50;
+    // The photographer, for a photo from Unsplash.
+    in property <string> cover-by;
+    in property <[ToolPhoto]> photos;
+    // There is an access key.
+    in property <bool> photos-key;
+    in property <bool> photos-busy;
+    in property <string> photos-problem;
+
+    in property <[ToolNote]> notes;
+    in property <length> notes-y;
+    in property <bool> note-open;
+    in property <length> note-x;
+    in property <length> note-y;
+    in property <int> note-number;
+    in property <string> note-id;
+    in property <string> note-text;
+    in property <bool> note-link;
+
+    in property <bool> find-open;
+    in property <bool> find-replaces;
+    in property <string> find-query;
+    in property <string> find-status;
+    in property <bool> find-any;
+    in property <bool> find-case;
+    in property <bool> find-words;
+
+    // The page of one tag. Empty: not shown.
+    in property <string> tag-page;
+    in property <int> tag-page-color: 1;
+    in property <[ToolLink]> tag-page-rows;
+    in property <string> tag-page-problem;
+    in property <[ToolTag]> all-tags;
+
+    in property <[ToolLink]> templates;
+    in property <bool> starters;
+    in property <int> template-at;
+
+    // Counted up when a field should take the keyboard.
+    in property <int> focus-find;
+    in property <int> focus-tag;
+
+    callback act(name: string, a: int, b: int, text: string);
+}
+
+// One line of text to type in. Leaving it counts as done.
+export component Field inherits Rectangle {
+    in property <string> value;
+    in property <string> hint;
+    in property <string> label: root.hint;
+    in property <bool> framed: true;
+    in property <bool> wraps;
+    in property <bool> clears;
+    in property <bool> enabled: !PageTools.locked;
+    in property <length> size: 13px;
+    // What the text belongs to. `typed-in` and `typed-for` are the page and the subject at the
+    // time of the first key.
+    in property <string> subject;
+    out property <int> typed-in;
+    out property <string> typed-for;
+    property <bool> typed;
+    out property <bool> has-focus: input.has-focus;
+    out property <string> text: input.text;
+    out property <length> needs: max(18px, input.needs) + 12px;
+    callback done(text: string);
+    callback edited(text: string);
+    callback cancelled;
+    callback left(text: string);
+    callback moved(step: int);
+    // Left and right with nothing typed.
+    callback sideways(step: int);
+    public function enter() {
+        input.focus();
+        input.select-all();
+    }
+    public function put(text: string) {
+        root.flush();
+        input.text = text;
+    }
+    // Forgets what was typed.
+    public function reset() {
+        root.typed = false;
+        input.text = root.value;
+    }
+    function flush() {
+        if root.typed {
+            root.typed = false;
+            root.left(input.text);
+        }
+    }
+    function start() {
+        if !root.typed {
+            root.typed = true;
+            root.typed-in = PageTools.page;
+            root.typed-for = root.subject;
+        }
+    }
+
+    height: root.wraps ? root.needs : 30px;
+    border-radius: 6px;
+    border-width: root.framed ? 1px : 0px;
+    border-color: input.has-focus ? Theme.muted : Theme.border-strong;
+    background: root.framed ? transparent : hover.has-hover || input.has-focus ? Theme.hover : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    clip: true;
+    // The value may change from outside, but not under the user's hands.
+    property <string> given: root.value;
+    changed given => { if !root.typed { input.text = root.value; } }
+    init => { input.text = root.value; }
+    hover := TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { if root.enabled { input.focus(); } }
+    }
+    input := SoftInput {
+        x: 8px;
+        y: root.wraps ? 6px : 0px;
+        width: parent.width - 16px;
+        height: root.wraps ? max(18px, self.needs) : parent.height;
+        enabled: root.enabled;
+        single-line: !root.wraps;
+        wrap: root.wraps ? word-wrap : no-wrap;
+        vertical-alignment: root.wraps ? top : center;
+        font-size: root.size;
+        ink: Theme.text;
+        label: root.label;
+        edited => {
+            root.start();
+            root.edited(self.text);
+        }
+        key-pressed(event) => {
+            Motion.pointer = false;
+            if event.text == Key.Return && !(root.wraps && event.modifiers.shift) {
+                root.start();
+                root.typed = false;
+                root.done(self.text);
+                if root.clears { self.text = ""; }
+                return EventResult.accept;
+            }
+            if event.text == Key.Escape {
+                root.reset();
+                root.cancelled();
+                return EventResult.accept;
+            }
+            if !root.wraps && (event.text == Key.UpArrow || event.text == Key.DownArrow) {
+                root.moved(event.text == Key.DownArrow ? 1 : -1);
+                return EventResult.accept;
+            }
+            if self.text == "" && (event.text == Key.LeftArrow || event.text == Key.RightArrow) {
+                root.sideways(event.text == Key.RightArrow ? 1 : -1);
+                return EventResult.accept;
+            }
+            if Host.key(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt) {
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+        changed has-focus => {
+            if !self.has-focus {
+                root.flush();
+                if root.typed-in != PageTools.page && !root.clears { self.text = root.value; }
+            }
+        }
+    }
+    Text {
+        visible: input.text == "" && input.preedit-text == "";
+        x: 8px;
+        y: root.wraps ? 6px : 0px;
+        height: root.wraps ? 18px : parent.height;
+        width: parent.width - 16px;
+        vertical-alignment: center;
+        overflow: elide;
+        text: root.hint;
+        font-size: root.size;
+        color: Theme.faint;
+        accessible-role: none;
+    }
+}
+
+export component TextButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> strong;
+    in property <bool> danger;
+    in property <bool> enabled: true;
+    callback clicked;
+    width: words.preferred-width + 20px;
+    height: 28px;
+    border-radius: 6px;
+    border-width: root.strong ? 0px : 1px;
+    border-color: Theme.border-strong;
+    background: root.strong ? (area.has-hover ? Theme.raised : Theme.selected) : area.has-hover ? Theme.hover : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    opacity: root.enabled ? 1 : 0.4;
+    transform-scale: area.pressed && !Motion.still ? 0.97 : 1;
+    animate transform-scale { duration: Theme.press; easing: Theme.ease; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    words := Text {
+        x: 10px;
+        height: parent.height;
+        vertical-alignment: center;
+        text: root.label;
+        font-size: 13px;
+        color: root.danger ? Theme.danger : Theme.text;
+        accessible-role: none;
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            Motion.pointer = true;
+            root.clicked();
+        }
+    }
+}
+
+component Title inherits Text {
+    height: 28px;
+    font-size: 12px;
+    vertical-alignment: center;
+    color: Theme.muted;
+}
+
+component Quiet inherits Text {
+    font-size: 13px;
+    color: Theme.faint;
+    wrap: word-wrap;
+}
+
+component TagPill inherits Rectangle {
+    in property <ToolTag> tag;
+    in property <bool> removable;
+    callback open;
+    callback remove;
+    width: min(240px, words.preferred-width + (root.removable ? 40px : 26px));
+    height: 24px;
+    border-radius: 12px;
+    background: Theme.tints[max(0, root.tag.color - 1)].with-alpha(area.has-hover ? 0.3 : 0.2);
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: "Tag " + root.tag.name;
+    accessible-action-default => { root.open(); }
+    Rectangle {
+        x: 8px;
+        y: 9px;
+        width: 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.tints[max(0, root.tag.color - 1)];
+    }
+    words := Text {
+        x: 18px;
+        width: parent.width - self.x - (root.removable ? 22px : 8px);
+        height: parent.height;
+        vertical-alignment: center;
+        overflow: elide;
+        text: root.tag.name;
+        font-size: 12px;
+        color: Theme.text;
+        accessible-role: none;
+    }
+    area := TouchArea {
+        clicked => {
+            Motion.pointer = true;
+            root.open();
+        }
+    }
+    if root.removable: IconButton {
+        x: parent.width - 21px;
+        y: 3px;
+        size: 18px;
+        icon-size: 12px;
+        icon: Icons.close;
+        label: "Remove tag " + root.tag.name;
+        clicked => { root.remove(); }
+    }
+}
+
+component LinkLine inherits Rectangle {
+    in property <ToolLink> link;
+    in property <bool> marked;
+    callback clicked;
+    height: root.link.line == "" ? 32px : 50px;
+    border-radius: 6px;
+    background: area.has-hover || root.marked ? Theme.hover : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: root.link.title;
+    accessible-action-default => { root.clicked(); }
+    PageIcon {
+        x: 5px;
+        y: 5px;
+        size: 22px;
+        tile: true;
+        icon: root.link.icon;
+    }
+    Text {
+        x: 32px;
+        y: 0px;
+        width: parent.width - 40px;
+        height: 32px;
+        vertical-alignment: center;
+        overflow: elide;
+        text: root.link.title;
+        color: Theme.text;
+        accessible-role: none;
+    }
+    if root.link.line != "": Text {
+        x: 32px;
+        y: 27px;
+        width: parent.width - 40px;
+        overflow: elide;
+        text: root.link.line;
+        font-size: 12px;
+        color: Theme.muted;
+        accessible-role: none;
+    }
+    area := TouchArea {
+        clicked => {
+            Motion.pointer = true;
+            root.clicked();
+        }
+    }
+}
+
+// Shows a slider beside itself and moves with the wheel. Nothing in it is laid out by us.
+component Scroller inherits Flickable {
+    mouse-drag-pan-enabled: false;
+}
+
+component OutlineTab inherits Rectangle {
+    if PageTools.outline.length == 0: Quiet {
+        x: 16px;
+        y: 12px;
+        width: parent.width - 32px;
+        text: "Headings of this page show up here.";
+    }
+    list := Scroller {
+        width: parent.width;
+        height: parent.height;
+        content-height: PageTools.outline.length * 28px + 16px;
+        property <int> at: PageTools.outline-at;
+        // Keeps the marked heading in sight.
+        changed at => {
+            if self.at >= 0 {
+                if self.at * 28px + 8px < -self.content-y {
+                    self.content-y = -(self.at * 28px);
+                } else if self.at * 28px + 44px > -self.content-y + self.height {
+                    self.content-y = self.height - (self.at * 28px + 44px);
+                }
+            }
+        }
+        for heading[i] in PageTools.outline: Rectangle {
+            x: 8px;
+            y: 8px + i * 28px;
+            width: parent.width - 16px;
+            height: 28px;
+            border-radius: 6px;
+            background: area.has-hover ? Theme.hover : transparent;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+            accessible-role: button;
+            accessible-label: heading.title;
+            accessible-action-default => { PageTools.act("heading", i, 0, ""); }
+            Rectangle {
+                visible: i == PageTools.outline-at;
+                x: 0px;
+                y: 6px;
+                width: 2px;
+                height: 16px;
+                border-radius: 1px;
+                background: Theme.text;
+            }
+            Text {
+                x: 10px + (heading.level - 1) * 12px;
+                width: parent.width - self.x - 8px;
+                height: parent.height;
+                vertical-alignment: center;
+                overflow: elide;
+                text: heading.title;
+                font-size: 13px;
+                color: i == PageTools.outline-at ? Theme.text : Theme.muted;
+                accessible-role: none;
+            }
+            area := TouchArea {
+                clicked => {
+                    Motion.pointer = true;
+                    PageTools.act("heading", i, 0, "");
+                }
+            }
+        }
+    }
+}
+
+component LinksTab inherits Rectangle {
+    Scroller {
+        width: parent.width;
+        height: parent.height;
+        content-height: all.preferred-height;
+        all := VerticalLayout {
+            width: root.width;
+            padding: 8px;
+            alignment: start;
+            Title { text: "  Linked from " + PageTools.links-in.length; }
+            if PageTools.links-in.length == 0: Quiet { text: "  No page links here."; }
+            for link in PageTools.links-in: LinkLine {
+                link: link;
+                clicked => { PageTools.act("open", link.id, 0, ""); }
+            }
+            Rectangle { height: 12px; }
+            Title { text: "  Links to " + PageTools.links-out.length; }
+            if PageTools.links-out.length == 0: Quiet { text: "  This page links to no other."; }
+            for link in PageTools.links-out: LinkLine {
+                link: link;
+                clicked => { PageTools.act("open", link.id, 0, ""); }
+            }
+        }
+    }
+}
+
+component PropLine inherits Rectangle {
+    in property <ToolProp> prop;
+    in property <int> index;
+    property <bool> lit: area.has-hover || gone.has-hover || value.has-focus;
+    height: 32px;
+    area := TouchArea { }
+    name := Field {
+        x: 0px;
+        y: 1px;
+        width: 100px;
+        framed: false;
+        subject: root.prop.name;
+        value: root.prop.name;
+        label: "Property name";
+        done(text) => { PageTools.act("prop-name", 0, self.typed-in, self.typed-for + "\n" + text); }
+        left(text) => { PageTools.act("prop-name", 0, self.typed-in, self.typed-for + "\n" + text); }
+        cancelled => { PageTools.act("leave", 0, 0, ""); }
+    }
+    value := Field {
+        visible: root.prop.kind != 3;
+        x: 104px;
+        y: 1px;
+        width: parent.width - 132px;
+        framed: false;
+        enabled: !PageTools.locked && root.prop.kind != 3;
+        value: root.prop.value;
+        subject: root.prop.name;
+        label: root.prop.name;
+        hint: root.prop.kind == 1 ? "Number" : root.prop.kind == 2 ? "2026-12-31" : "Empty";
+        done(text) => { PageTools.act("prop-value", 0, self.typed-in, self.typed-for + "\n" + text); }
+        left(text) => { PageTools.act("prop-value", 0, self.typed-in, self.typed-for + "\n" + text); }
+        cancelled => { PageTools.act("leave", 0, 0, ""); }
+    }
+    if root.prop.kind == 3: Rectangle {
+        x: 112px;
+        y: 8px;
+        width: 16px;
+        height: 16px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: root.prop.value == "yes" ? Theme.accent : Theme.muted;
+        background: root.prop.value == "yes" ? Theme.accent : transparent;
+        accessible-role: checkbox;
+        accessible-label: root.prop.name;
+        accessible-checked: root.prop.value == "yes";
+        accessible-action-default => { PageTools.act("prop-value", 0, PageTools.page, root.prop.name + "\n" + (root.prop.value == "yes" ? "" : "yes")); }
+        Icon {
+            visible: root.prop.value == "yes";
+            x: 1px;
+            y: 1px;
+            size: 14px;
+            source: Icons.check;
+            tint: Theme.on-accent;
+        }
+        TouchArea {
+            enabled: !PageTools.locked;
+            clicked => { PageTools.act("prop-value", 0, PageTools.page, root.prop.name + "\n" + (root.prop.value == "yes" ? "" : "yes")); }
+        }
+    }
+    gone := IconButton {
+        visible: root.lit && !PageTools.locked;
+        x: parent.width - 26px;
+        y: 4px;
+        size: 24px;
+        icon-size: 14px;
+        icon: Icons.close;
+        label: "Remove " + root.prop.name;
+        clicked => {
+            name.reset();
+            value.reset();
+            PageTools.act("prop-remove", root.index, 0, "");
+        }
+    }
+}
+
+component FactLine inherits Rectangle {
+    in property <string> name;
+    in property <string> value;
+    height: 28px;
+    Text {
+        x: 8px;
+        height: parent.height;
+        vertical-alignment: center;
+        text: root.name;
+        font-size: 13px;
+        color: Theme.muted;
+    }
+    Text {
+        x: 112px;
+        width: parent.width - 116px;
+        height: parent.height;
+        vertical-alignment: center;
+        overflow: elide;
+        text: root.value;
+        font-size: 13px;
+        color: Theme.text;
+    }
+}
+
+component DetailsTab inherits Rectangle {
+    property <bool> adding;
+    Scroller {
+        width: parent.width;
+        height: parent.height;
+        content-height: all.preferred-height;
+        all := VerticalLayout {
+            width: root.width;
+            padding: 8px;
+            alignment: start;
+
+            Title { text: "  Tags"; }
+            for tag in PageTools.tags: Rectangle {
+                height: 30px;
+                TagPill {
+                    x: 8px;
+                    y: 3px;
+                    tag: tag;
+                    removable: !PageTools.locked;
+                    open => { PageTools.act("tag-open", 0, 0, tag.name); }
+                    remove => { PageTools.act("tag-remove", 0, 0, tag.name); }
+                }
+            }
+            if !PageTools.locked: tag-row := Rectangle {
+                height: 36px;
+                property <int> go: PageTools.focus-tag;
+                changed go => { tag-field.enter(); }
+                tag-field := Field {
+                    x: 8px;
+                    y: 3px;
+                    width: parent.width - 16px;
+                    hint: "Add a tag";
+                    clears: true;
+                    edited(text) => { PageTools.act("tag-typed", 0, 0, text); }
+                    done(text) => { PageTools.act("tag-add", 0, 0, text); }
+                    cancelled => { PageTools.act("leave", 0, 0, ""); }
+                }
+            }
+            for tag in PageTools.tag-choices: Rectangle {
+                height: 28px;
+                TagPill {
+                    x: 8px;
+                    y: 2px;
+                    tag: tag;
+                    open => {
+                        PageTools.act("tag-add", 0, 0, tag.name);
+                    }
+                }
+            }
+
+            Rectangle { height: 10px; }
+            Title { text: "  Properties"; }
+            for prop[i] in PageTools.props: PropLine {
+                prop: prop;
+                index: i;
+            }
+            if PageTools.prop-problem != "": Text {
+                text: "  " + PageTools.prop-problem;
+                font-size: 12px;
+                color: Theme.danger;
+            }
+            if !PageTools.locked: MenuRow {
+                icon: Icons.plus;
+                label: "Add a property";
+                clicked => { root.adding = !root.adding; }
+            }
+            if root.adding: Rectangle {
+                height: 4 * 28px + 8px;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Theme.border-strong;
+                for kind[i] in ["Text", "Number", "Date", "Checkbox"]: MenuRow {
+                    x: 4px;
+                    y: 4px + i * 28px;
+                    width: parent.width - 8px;
+                    icon: i == 0 ? Icons.baseline : i == 1 ? Icons.menu[8] : i == 2 ? Icons.page[8] : Icons.check;
+                    label: kind;
+                    clicked => {
+                        root.adding = false;
+                        PageTools.act("prop-add", i, 0, kind);
+                    }
+                }
+            }
+            FactLine { name: "Created"; value: PageTools.created; }
+            FactLine { name: "Edited"; value: PageTools.edited; }
+            FactLine { name: "Length"; value: PageTools.counts; }
+
+            Rectangle { height: 10px; }
+            Title { text: "  Cover"; }
+            if !PageTools.locked: MenuRow {
+                icon: Icons.page[34];
+                label: PageTools.cover-h > 0px ? "Change the cover" : "Add a cover";
+                clicked => { PageTools.act("cover", 0, 0, ""); }
+            }
+            if !PageTools.locked && PageTools.cover-h > 0px: MenuRow {
+                icon: Icons.close;
+                label: "Remove the cover";
+                clicked => { PageTools.act("cover-remove", 0, 0, ""); }
+            }
+
+            Rectangle { height: 10px; }
+            Title { text: "  Template"; }
+            if !PageTools.locked: MenuRow {
+                icon: PageTools.template ? Icons.check : Icons.layout-template;
+                label: PageTools.template ? "This page is a template" : "Use this page as a template";
+                clicked => { PageTools.act("template", 0, 0, ""); }
+            }
+            if PageTools.template: MenuRow {
+                icon: Icons.file-plus;
+                label: "New page from this template";
+                clicked => { PageTools.act("from-this", 0, 0, ""); }
+            }
+            Rectangle { height: 24px; }
+        }
+    }
+}
+
+component CommentsTab inherits Rectangle {
+    Scroller {
+        width: parent.width;
+        height: parent.height;
+        content-height: all.preferred-height;
+        all := VerticalLayout {
+            width: root.width;
+            padding: 8px;
+            alignment: start;
+
+            if PageTools.drafting: Rectangle {
+                height: draft.y + draft.height + 44px;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Theme.border-strong;
+                Text {
+                    x: 10px;
+                    y: 8px;
+                    width: parent.width - 20px;
+                    height: 18px;
+                    overflow: elide;
+                    text: PageTools.draft-quote;
+                    font-size: 12px;
+                    color: Theme.muted;
+                }
+                draft := Field {
+                    x: 8px;
+                    y: 30px;
+                    width: parent.width - 16px;
+                    wraps: true;
+                    hint: "Write a comment";
+                    init => { self.enter(); }
+                    done(text) => { PageTools.act("comment-add", 0, 0, text); }
+                    cancelled => { PageTools.act("comment-cancel", 0, 0, ""); }
+                }
+                TextButton {
+                    x: parent.width - self.width - 8px;
+                    y: parent.height - 36px;
+                    strong: true;
+                    label: "Comment";
+                    enabled: draft.text != "";
+                    clicked => { PageTools.act("comment-add", 0, 0, draft.text); }
+                }
+                TextButton {
+                    x: 8px;
+                    y: parent.height - 36px;
+                    label: "Cancel";
+                    clicked => { PageTools.act("comment-cancel", 0, 0, ""); }
+                }
+            }
+            if PageTools.comments.length == 0 && !PageTools.drafting: Quiet {
+                text: "Select text and press Ctrl+Shift+M to comment on it.";
+            }
+            for m in PageTools.comments: Rectangle {
+                height: words.y + (m.editing ? change.needs : words.preferred-height) + (m.end ? (m.active && !m.done && !PageTools.locked ? 58px : 18px) : 6px);
+                background: m.active ? Theme.hover : transparent;
+                area := TouchArea {
+                    clicked => {
+                        Motion.pointer = true;
+                        PageTools.act("comment-show", 0, 0, m.thread);
+                    }
+                }
+                if m.message == 0: Rectangle {
+                    x: 8px;
+                    y: 12px;
+                    width: 2px;
+                    height: 16px;
+                    background: m.done ? Theme.faint : Theme.tint-4;
+                }
+                if m.message == 0: Text {
+                    x: 16px;
+                    y: 10px;
+                    width: parent.width - 80px;
+                    height: 20px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    text: m.quote;
+                    font-size: 12px;
+                    color: Theme.muted;
+                }
+                stamp := Text {
+                    x: 16px + (m.message == 0 ? 0px : 12px);
+                    y: m.message == 0 ? 32px : 4px;
+                    text: m.time;
+                    font-size: 11px;
+                    color: Theme.faint;
+                }
+                words := Text {
+                    visible: !m.editing;
+                    x: stamp.x;
+                    y: stamp.y + 17px;
+                    width: parent.width - self.x - 12px;
+                    text: m.text;
+                    wrap: word-wrap;
+                    font-size: 13px;
+                    color: m.done ? Theme.muted : Theme.text;
+                }
+                change := Field {
+                    visible: m.editing;
+                    enabled: m.editing;
+                    x: stamp.x - 8px;
+                    y: words.y;
+                    width: parent.width - self.x - 8px;
+                    wraps: true;
+                    value: m.text;
+                    subject: m.thread;
+                    label: "Change the comment";
+                    property <bool> now: m.editing;
+                    changed now => { if self.now { self.enter(); } }
+                    done(text) => { PageTools.act("comment-write", m.message, self.typed-in, self.typed-for + "\n" + text); }
+                    left(text) => { PageTools.act("comment-write", m.message, self.typed-in, self.typed-for + "\n" + text); }
+                    cancelled => { PageTools.act("comment-edit", -1, 0, ""); }
+                }
+                tick := IconButton {
+                    visible: m.message == 0 && m.active && !PageTools.locked;
+                    x: parent.width - 82px;
+                    y: 8px;
+                    size: 24px;
+                    icon-size: 14px;
+                    icon: m.done ? Icons.rotate-ccw : Icons.check;
+                    tip: true;
+                    label: m.done ? "Open again" : "Resolve";
+                    clicked => { PageTools.act("comment-done", m.done ? 0 : 1, 0, m.thread); }
+                }
+                pen := IconButton {
+                    visible: m.active && !m.done && !PageTools.locked;
+                    x: parent.width - 56px;
+                    y: m.message == 0 ? 8px : 0px;
+                    size: 24px;
+                    icon-size: 14px;
+                    icon: Icons.pencil;
+                    label: "Change";
+                    clicked => { PageTools.act("comment-edit", m.message, 0, m.thread); }
+                }
+                bin := IconButton {
+                    visible: m.active && !PageTools.locked;
+                    x: parent.width - 30px;
+                    y: m.message == 0 ? 8px : 0px;
+                    size: 24px;
+                    icon-size: 14px;
+                    icon: Icons.trash-2;
+                    label: m.message == 0 ? "Delete the comment" : "Delete the reply";
+                    clicked => { PageTools.act("comment-delete", m.message, 0, m.thread); }
+                }
+                if m.end && m.active && !m.done && !PageTools.locked: Field {
+                    x: 16px;
+                    y: parent.height - 44px;
+                    width: parent.width - 28px;
+                    hint: "Reply";
+                    clears: true;
+                    done(text) => { PageTools.act("comment-reply", 0, 0, m.thread + "\n" + text); }
+                    cancelled => { PageTools.act("leave", 0, 0, ""); }
+                }
+                if m.end: Rectangle {
+                    x: 8px;
+                    y: parent.height - 1px;
+                    width: parent.width - 16px;
+                    height: 1px;
+                    background: Theme.border;
+                }
+            }
+            if PageTools.done-count > 0: MenuRow {
+                icon: PageTools.show-done ? Icons.chevron-down : Icons.chevron-right;
+                label: (PageTools.show-done ? "Hide " : "Show ") + PageTools.done-count + " resolved";
+                clicked => { PageTools.act("comments-resolved", 0, 0, ""); }
+            }
+            Rectangle { height: 24px; }
+        }
+    }
+}
+
+// The panel on the right: four tabs, each with its own name in `Host.panel`.
+export component PagePanel inherits Rectangle {
+    property <[string]> names: ["outline", "links", "details", "comments"];
+    property <string> now: Host.panel;
+    changed now => { PageTools.act("panel", 0, 0, root.now); }
+    init => { PageTools.act("panel", 0, 0, root.now); }
+    background: Theme.page;
+    clip: true;
+    TouchArea { }
+    Rectangle {
+        x: 0px;
+        width: 1px;
+        height: parent.height;
+        background: Theme.border;
+    }
+    for icon[i] in [Icons.list-tree, Icons.link, Icons.info, Icons.message-square]: IconButton {
+        x: 8px + i * 32px;
+        y: 6px;
+        size: 28px;
+        icon: icon;
+        on: Host.panel == root.names[i];
+        tip: true;
+        label: ["Outline", "Links", "Details", "Comments"][i];
+        clicked => { Host.panel = root.names[i]; }
+    }
+    IconButton {
+        x: parent.width - 34px;
+        y: 6px;
+        size: 28px;
+        icon: Icons.close;
+        label: "Close the panel";
+        clicked => { Host.toggle-panel(Host.panel); }
+    }
+    if Host.panel == "outline": OutlineTab { x: 0px; y: 40px; width: parent.width; height: parent.height - 40px; }
+    if Host.panel == "links": LinksTab { x: 0px; y: 40px; width: parent.width; height: parent.height - 40px; }
+    if Host.panel == "details": DetailsTab { x: 0px; y: 40px; width: parent.width; height: parent.height - 40px; }
+    if Host.panel == "comments": CommentsTab { x: 0px; y: 40px; width: parent.width; height: parent.height - 40px; }
+}
+
+component FindBar inherits Popover {
+    open: PageTools.find-open;
+    from-x: self.width;
+    from-y: 0px;
+    width: 400px;
+    height: PageTools.find-replaces ? 80px : 44px;
+    property <int> go: PageTools.focus-find;
+    changed go => {
+        query.put(PageTools.find-query);
+        query.enter();
+    }
+    TouchArea { }
+    IconButton {
+        x: 6px;
+        y: 9px;
+        icon: PageTools.find-replaces ? Icons.chevron-down : Icons.chevron-right;
+        enabled: root.open;
+        tip: true;
+        label: "Replace  Ctrl+H";
+        clicked => { PageTools.act("find-replaces", 0, 0, ""); }
+    }
+    query := Field {
+        x: 36px;
+        y: 7px;
+        width: 190px;
+        hint: "Find in this page";
+        enabled: root.open;
+        value: PageTools.find-query;
+        edited(text) => { PageTools.act("find", 0, 0, text); }
+        done(text) => { PageTools.act("find-step", 1, 0, ""); }
+        moved(step) => { PageTools.act("find-step", step, 0, ""); }
+        cancelled => { PageTools.act("find-close", 0, 0, ""); }
+    }
+    Text {
+        x: 130px;
+        y: 7px;
+        width: 90px;
+        height: 30px;
+        visible: query.text != "";
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        text: PageTools.find-status;
+        font-size: 12px;
+        color: PageTools.find-any ? Theme.faint : Theme.danger;
+    }
+    IconButton { x: 232px; y: 9px; icon: Icons.case-sensitive; on: PageTools.find-case; enabled: root.open; tip: true; label: "Match upper and lower case"; clicked => { PageTools.act("find-case", 0, 0, ""); } }
+    IconButton { x: 260px; y: 9px; icon: Icons.whole-word; on: PageTools.find-words; enabled: root.open; tip: true; label: "Whole words only"; clicked => { PageTools.act("find-words", 0, 0, ""); } }
+    IconButton { x: 294px; y: 9px; icon: Icons.chevron-up; enabled: root.open; tip: true; label: "Previous  Shift+F3"; clicked => { PageTools.act("find-step", -1, 0, ""); } }
+    IconButton { x: 322px; y: 9px; icon: Icons.chevron-down; enabled: root.open; tip: true; label: "Next  F3"; clicked => { PageTools.act("find-step", 1, 0, ""); } }
+    IconButton { x: 366px; y: 9px; icon: Icons.close; enabled: root.open; label: "Close"; clicked => { PageTools.act("find-close", 0, 0, ""); } }
+    if PageTools.find-replaces: with := Field {
+        x: 36px;
+        y: 43px;
+        width: 190px;
+        hint: "Replace with";
+        enabled: root.open && !PageTools.locked;
+        done(text) => { PageTools.act("replace", 0, 0, ""); }
+        cancelled => { PageTools.act("find-close", 0, 0, ""); }
+        edited(text) => { PageTools.act("replace-with", 0, 0, text); }
+    }
+    if PageTools.find-replaces: TextButton {
+        x: 232px;
+        y: 44px;
+        label: "Replace";
+        enabled: root.open && PageTools.find-any && !PageTools.locked;
+        clicked => { PageTools.act("replace", 0, 0, ""); }
+    }
+    if PageTools.find-replaces: TextButton {
+        x: 308px;
+        y: 44px;
+        label: "Replace all";
+        enabled: root.open && PageTools.find-any && !PageTools.locked;
+        clicked => { PageTools.act("replace-all", 0, 0, ""); }
+    }
+}
+
+component NoteBox inherits Popover {
+    open: PageTools.note-open;
+    from-x: 20px;
+    from-y: 0px;
+    width: 320px;
+    height: words.needs + 56px;
+    // Another footnote can open while this is open.
+    property <string> which: self.open ? PageTools.note-id : "";
+    changed which => {
+        if self.which != "" {
+            words.put(PageTools.note-text);
+            words.enter();
+        }
+    }
+    TouchArea { }
+    words := Field {
+        x: 8px;
+        y: 8px;
+        width: parent.width - 16px;
+        wraps: true;
+        value: PageTools.note-text;
+        subject: PageTools.note-id;
+        enabled: root.open && !PageTools.locked;
+        hint: "Text of footnote " + PageTools.note-number;
+        done(text) => { PageTools.act("note-write", 1, self.typed-in, self.typed-for + "\n" + text); }
+        left(text) => { PageTools.act("note-write", 0, self.typed-in, self.typed-for + "\n" + text); }
+        cancelled => { PageTools.act("note-close", 0, 0, ""); }
+    }
+    TextButton {
+        x: 8px;
+        y: parent.height - 38px;
+        visible: !PageTools.locked;
+        label: "Remove";
+        danger: true;
+        enabled: root.open;
+        clicked => {
+            words.reset();
+            PageTools.act("note-remove", 0, 0, "");
+        }
+    }
+    TextButton {
+        x: parent.width - self.width - 8px;
+        y: parent.height - 38px;
+        visible: PageTools.note-link;
+        label: "Open the address";
+        enabled: root.open;
+        clicked => { PageTools.act("note-visit", 0, 0, ""); }
+    }
+}
+
+// In place of the page: every page with one tag.
+export component TagPage inherits Rectangle {
+    background: Theme.page;
+    property <bool> asking;
+    property <string> shown: PageTools.tag-page;
+    changed shown => { root.asking = false; }
+    TouchArea {
+        scroll-event(event) => { return EventResult.accept; }
+    }
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                PageTools.act("tag-close", 0, 0, "");
+                return EventResult.accept;
+            }
+            return Host.key(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt) ? EventResult.accept : EventResult.reject;
+        }
+    }
+    init => { keys.focus(); }
+    column := Rectangle {
+        x: max(24px, (parent.width - self.width) / 2);
+        width: min(820px, parent.width - 48px);
+        height: parent.height;
+        IconButton {
+            x: -4px;
+            y: 24px;
+            icon: Icons.corner-up-left;
+            label: "Back to the page";
+            tip: true;
+            clicked => { PageTools.act("tag-close", 0, 0, ""); }
+        }
+        Rectangle {
+            x: 2px;
+            y: 75px;
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            background: Theme.tints[max(0, PageTools.tag-page-color - 1)];
+        }
+        Field {
+            x: 22px;
+            y: 62px;
+            width: parent.width - 22px;
+            height: 40px;
+            size: 24px;
+            framed: false;
+            enabled: true;
+            value: PageTools.tag-page;
+            label: "Name of the tag";
+            done(text) => { PageTools.act("tag-rename", 0, 0, text); }
+            cancelled => { PageTools.act("tag-close", 0, 0, ""); }
+        }
+        for tint[i] in Theme.tints: Rectangle {
+            x: 2px + i * 26px;
+            y: 112px;
+            width: 20px;
+            height: 20px;
+            border-radius: 10px;
+            border-width: PageTools.tag-page-color == i + 1 ? 2px : 0px;
+            border-color: Theme.text;
+            background: tint;
+            accessible-role: button;
+            accessible-label: "Tag colour " + (i + 1);
+            accessible-action-default => { PageTools.act("tag-color", i + 1, 0, ""); }
+            TouchArea {
+                clicked => { PageTools.act("tag-color", i + 1, 0, ""); }
+            }
+        }
+        TextButton {
+            x: parent.width - self.width;
+            y: 108px;
+            danger: true;
+            label: root.asking ? "Really remove it from " + PageTools.tag-page-rows.length + (PageTools.tag-page-rows.length == 1 ? " page" : " pages") : "Remove this tag";
+            clicked => {
+                if root.asking {
+                    PageTools.act("tag-delete", 0, 0, "");
+                } else {
+                    root.asking = true;
+                }
+            }
+        }
+        Flickable {
+            x: 0px;
+            y: 144px;
+            width: parent.width;
+            height: 28px;
+            content-width: pills.preferred-width;
+            pills := HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                for tag in PageTools.all-tags: TagPill {
+                    tag: tag;
+                    open => { PageTools.act("tag-open", 0, 0, tag.name); }
+                }
+            }
+        }
+        Text {
+            x: 2px;
+            y: 182px;
+            text: PageTools.tag-page-problem != "" ? PageTools.tag-page-problem : PageTools.tag-page-rows.length == 1 ? "1 page" : PageTools.tag-page-rows.length + " pages";
+            font-size: 12px;
+            color: PageTools.tag-page-problem != "" ? Theme.danger : Theme.muted;
+        }
+        Scroller {
+            y: 206px;
+            width: parent.width;
+            height: parent.height - self.y;
+            content-height: PageTools.tag-page-rows.length * 50px + 40px;
+            for link[i] in PageTools.tag-page-rows: LinkLine {
+                y: i * 50px;
+                width: parent.width;
+                link: link;
+                clicked => { PageTools.act("open", link.id, 0, ""); }
+            }
+        }
+    }
+}
+
+// What lies over the page's text: footnotes, find bar, templates, tag pages.
+export component PageLayer inherits Rectangle {
+    // The room that the fields of a database entry take.
+    in property <length> fields-h;
+    in property <length> column-x;
+    in property <length> column-w;
+    in property <length> scroll;
+
+    if PageTools.notes.length > 0: Rectangle {
+        x: root.column-x;
+        y: PageTools.notes-y - root.scroll;
+        width: root.column-w;
+        height: 1px;
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: min(160px, parent.width);
+            height: 1px;
+            background: Theme.border-strong;
+        }
+        for note in PageTools.notes: Rectangle {
+            x: 0px;
+            y: note.y;
+            width: parent.width;
+            height: note.h;
+            border-radius: 6px;
+            background: area.has-hover ? Theme.hover : transparent;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+            accessible-role: button;
+            accessible-label: "Footnote " + note.number + ": " + note.text;
+            accessible-action-default => { PageTools.act("note-open", 0, 0, note.id); }
+            Text {
+                x: 4px;
+                y: 4px;
+                text: note.number + ".";
+                font-size: 13px;
+                color: Theme.tint-7;
+                accessible-role: none;
+            }
+            Text {
+                x: 32px;
+                y: 4px;
+                width: parent.width - 36px;
+                text: note.text == "" ? "Empty footnote" : note.text;
+                wrap: word-wrap;
+                font-size: 13px;
+                color: note.text == "" ? Theme.faint : Theme.muted;
+                accessible-role: none;
+            }
+            area := TouchArea {
+                clicked => {
+                    Motion.pointer = true;
+                    PageTools.act("note-open", 0, 0, note.id);
+                }
+            }
+        }
+    }
+
+    // AFFiNE's row of starting points on an empty page.
+    if PageTools.starters && PageTools.templates.length > 0: Rectangle {
+        x: root.column-x;
+        y: 190px + PageTools.cover-h + root.fields-h - root.scroll;
+        width: root.column-w;
+        height: 32px;
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            for link[i] in PageTools.templates: Rectangle {
+                visible: i < 4;
+                width: i < 4 ? min(200px, starter.preferred-width + 20px) : 0px;
+                height: 28px;
+                border-radius: 14px;
+                border-width: 1px;
+                border-color: Theme.border-strong;
+                background: starter-area.has-hover ? Theme.hover : transparent;
+                animate background { duration: Theme.hover-in; easing: ease-out; }
+                accessible-role: button;
+                accessible-label: "Start from " + link.title;
+                accessible-action-default => { PageTools.act("start-from", link.id, 0, ""); }
+                starter := Text {
+                    x: 10px;
+                    width: parent.width - 20px;
+                    height: parent.height;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    text: link.title;
+                    font-size: 13px;
+                    color: Theme.muted;
+                    accessible-role: none;
+                }
+                starter-area := TouchArea {
+                    clicked => {
+                        Motion.pointer = true;
+                        PageTools.act("start-from", link.id, 0, "");
+                    }
+                }
+            }
+        }
+    }
+
+    NoteBox {
+        x: max(4px, min(PageTools.note-x, parent.width - self.width - 4px));
+        y: max(4px, min(PageTools.note-y, parent.height - self.height - 4px));
+    }
+
+    FindBar {
+        x: max(4px, parent.width - self.width - 20px);
+        y: 8px;
+    }
+}
+
+// A dialog: which template should the new page start from?
+export component TemplatePicker inherits Rectangle {
+    background: Theme.scrim;
+    init => { keys.focus(); }
+    TouchArea {
+        clicked => { Host.close-overlay(); }
+        scroll-event(event) => { return EventResult.accept; }
+    }
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                Host.close-overlay();
+            } else if event.text == Key.DownArrow {
+                PageTools.act("templates-move", 1, 0, "");
+            } else if event.text == Key.UpArrow {
+                PageTools.act("templates-move", -1, 0, "");
+            } else if event.text == Key.Return {
+                PageTools.act("templates-pick", 0, 0, "");
+            }
+            return EventResult.accept;
+        }
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height * 0.14;
+        transform-scale: Entrance.scale;
+        width: min(420px, parent.width - 48px);
+        height: min(parent.height * 0.7, 48px + max(1, PageTools.templates.length) * 32px + 8px);
+        background: Theme.popover;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        TouchArea { }
+        Text {
+            x: 16px;
+            y: 0px;
+            height: 44px;
+            vertical-alignment: center;
+            text: "New page from a template";
+            color: Theme.muted;
+        }
+        if PageTools.templates.length == 0: Quiet {
+            x: 16px;
+            y: 48px;
+            width: parent.width - 32px;
+            text: "Open a page and turn on Template in its details.";
+        }
+        Scroller {
+            x: 4px;
+            y: 44px;
+            width: parent.width - 8px;
+            height: parent.height - 50px;
+            content-height: PageTools.templates.length * 32px;
+            content-y: -max(0px, (PageTools.template-at + 1) * 32px - self.height);
+            for link[i] in PageTools.templates: LinkLine {
+                y: i * 32px;
+                width: parent.width;
+                height: 32px;
+                link: link;
+                marked: i == PageTools.template-at;
+                clicked => { PageTools.act("new-from", link.id, 0, ""); }
+            }
+        }
+    }
+}
+
+component LookSwitch inherits Rectangle {
+    in property <string> label;
+    in property <bool> on;
+    callback clicked;
+    height: 34px;
+    border-radius: 6px;
+    background: area.has-hover ? Theme.raised : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    Text {
+        x: 10px;
+        height: parent.height;
+        vertical-alignment: center;
+        text: root.label;
+        font-size: 14px;
+        color: Theme.text;
+        accessible-role: none;
+    }
+    Switch {
+        x: parent.width - self.width - 8px;
+        y: (parent.height - self.height) / 2;
+        on: root.on;
+        held: area.pressed;
+        accessible-role: none;
+    }
+    area := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Another page for the open one to stand in.
+export component MovePicker inherits Rectangle {
+    property <bool> here;
+    init => { self.here = true; }
+    width: 268px;
+    height: list.height + 8px;
+    background: Theme.popover;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    drop-shadow-color: Theme.shadow;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 12px;
+    opacity: root.here ? 1 : 0;
+    animate opacity { duration: Theme.fade-in; easing: Theme.ease; }
+    TouchArea { }
+    list := PagePicker {
+        x: 0px;
+        y: 2px;
+        width: parent.width;
+        hint: "Move this page to";
+        find(text) => { PageTools.act("move-find", 0, 0, text); }
+        pick(page) => { PageTools.act("move-to", page, 0, ""); }
+        left => { PageTools.act("move-close", 0, 0, ""); }
+    }
+}
+
+// The font, the text size and the width of the open page.
+export component LookPicker inherits Rectangle {
+    property <bool> here;
+    init => {
+        self.here = true;
+        keys.focus();
+    }
+    width: 268px;
+    height: 176px;
+    background: Theme.popover;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    drop-shadow-color: Theme.shadow;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 12px;
+    opacity: root.here ? 1 : 0;
+    animate opacity { duration: Theme.fade-in; easing: Theme.ease; }
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if event.text == Key.Escape || event.text == Key.Return {
+                PageTools.act("look-close", 0, 0, "");
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+    }
+    TouchArea { }
+    for name[i] in ["Default", "Serif", "Mono"]: Rectangle {
+        x: 12px + i * 83px;
+        y: 12px;
+        width: 78px;
+        height: 72px;
+        border-radius: 8px;
+        border-width: PageTools.look-font == i ? 2px : 1px;
+        border-color: PageTools.look-font == i ? Theme.accent : Theme.border-strong;
+        background: font-area.has-hover ? Theme.raised : transparent;
+        animate background, border-color { duration: Theme.hover-in; easing: ease-out; }
+        accessible-role: button;
+        accessible-label: name + " font";
+        Text {
+            y: 10px;
+            width: parent.width;
+            horizontal-alignment: center;
+            text: "Aa";
+            font-size: 24px;
+            font-family: i == 1 ? "Georgia" : i == 2 ? Theme.mono : "Inter";
+            color: Theme.text;
+        }
+        Text {
+            y: 48px;
+            width: parent.width;
+            horizontal-alignment: center;
+            text: name;
+            font-size: 12px;
+            color: Theme.muted;
+        }
+        font-area := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => { PageTools.act("look-font", i, 0, ""); }
+        }
+    }
+    LookSwitch {
+        x: 6px;
+        y: 96px;
+        width: parent.width - 12px;
+        label: "Small text";
+        on: PageTools.look-small;
+        clicked => { PageTools.act("look-small", 0, 0, ""); }
+    }
+    LookSwitch {
+        x: 6px;
+        y: 132px;
+        width: parent.width - 12px;
+        label: "Full width";
+        on: PageTools.look-full;
+        clicked => { PageTools.act("look-full", 0, 0, ""); }
+    }
+}

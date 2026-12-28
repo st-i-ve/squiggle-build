@@ -1,0 +1,152 @@
+// Switches, and choices side by side.
+
+import { Motion, Theme } from "theme.slint";
+
+// The knob is pulled long on its way and squeezed under the finger, and in the room it leaves a
+// small squiggle writes itself. Turned off, the line is taken back.
+export component Switch inherits Rectangle {
+    in property <bool> on;
+    in property <string> label;
+    in property <bool> enabled: true;
+    // Another surface is pressed, such as the whole line around it.
+    in property <bool> held;
+    callback clicked;
+
+    property <bool> down: (area.pressed || root.held) && !Motion.still;
+    // Both ends of the knob: the one in front leaves at once, the other one follows.
+    property <length> left: root.on ? root.width - 18px - (root.down ? 4px : 0px) : 2px;
+    property <length> right: root.on ? root.width - 2px : 18px + (root.down ? 4px : 0px);
+    animate left { duration: root.on ? Theme.move : Theme.press; easing: Theme.ease; }
+    animate right { duration: root.on ? Theme.press : Theme.move; easing: Theme.ease; }
+
+    width: 36px;
+    height: 20px;
+    border-radius: 10px;
+    background: root.on ? Theme.accent : area.has-hover ? Theme.faint : Theme.raised;
+    animate background { duration: Theme.move; easing: ease-out; }
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    Rectangle {
+        x: 5px;
+        y: 5px;
+        width: root.on ? 11px : 0px;
+        height: 10px;
+        clip: true;
+        animate width { duration: Theme.moment; easing: Theme.ease; }
+        Path {
+            x: 0px;
+            y: 0px;
+            width: 11px;
+            height: 10px;
+            viewbox-width: 11;
+            viewbox-height: 10;
+            commands: "M 1 6.5 C 2 2.5 3.6 2.5 4 5 C 4.4 7.5 6 7.5 6.6 5 C 7.2 2.5 8.8 2.5 9.6 4.5";
+            stroke: Theme.on-accent;
+            stroke-width: 1.4px;
+            stroke-line-cap: round;
+            opacity: 0.75;
+        }
+    }
+    Rectangle {
+        x: root.left;
+        y: 2px + (16px - self.height) / 2;
+        width: root.right - root.left;
+        // As much thinner as it is longer.
+        height: 16px - min(3px, (self.width - 16px) * 0.18);
+        border-radius: self.height / 2;
+        background: root.on ? Theme.on-accent : #ffffff;
+        drop-shadow-blur: 2px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: #00000033;
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            Motion.pointer = true;
+            root.clicked();
+        }
+    }
+}
+
+// One of a few, side by side: the mark glides to the chosen one.
+export component Segments inherits Rectangle {
+    in property <[string]> options;
+    in property <int> index;
+    in property <string> label;
+    callback pick(index: int);
+    // Where the mark is, and whether it was somewhere before: it does not fly in.
+    property <length> at;
+    property <length> wide;
+    property <bool> placed;
+    width: line.preferred-width + 6px;
+    height: 32px;
+    border-radius: 8px;
+    background: Theme.surface1;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    Rectangle {
+        x: 3px + root.at;
+        y: 3px;
+        width: root.wide;
+        height: 26px;
+        border-radius: 6px;
+        background: Theme.selected;
+        animate x, width { duration: Theme.move; easing: Theme.ease; enabled: root.placed; }
+    }
+    line := HorizontalLayout {
+        x: 3px;
+        y: 3px;
+        height: 26px;
+        width: self.preferred-width;
+        for option[i] in root.options: part := Rectangle {
+            property <bool> chosen: i == root.index;
+            function take() {
+                if self.chosen {
+                    root.at = self.x;
+                    root.wide = self.width;
+                }
+            }
+            init => { self.take(); }
+            changed x => { self.take(); }
+            changed width => { self.take(); }
+            changed chosen => {
+                root.placed = true;
+                self.take();
+            }
+            width: word.preferred-width + 24px;
+            border-radius: 6px;
+            background: !self.chosen && area.has-hover ? Theme.hover : transparent;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+            accessible-role: button;
+            accessible-label: root.label + ": " + option;
+            accessible-checkable: true;
+            accessible-checked: self.chosen;
+            accessible-action-default => { root.pick(i); }
+            word := Text {
+                width: parent.width;
+                height: parent.height;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                text: option;
+                font-size: 13px;
+                color: part.chosen || area.has-hover ? Theme.text : Theme.muted;
+                animate color { duration: Theme.hover-in; easing: ease-out; }
+                transform-scale: area.pressed && !Motion.still ? 0.95 : 1;
+                animate transform-scale { duration: Theme.press; easing: Theme.ease; }
+                accessible-role: none;
+            }
+            area := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => {
+                    Motion.pointer = true;
+                    root.pick(i);
+                }
+            }
+        }
+    }
+}

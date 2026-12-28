@@ -1,0 +1,159 @@
+// Small pieces used all over.
+
+import { Motion, Theme } from "theme.slint";
+import { Icon, Icons } from "icons.slint";
+
+// The one tooltip. Buttons fill it in after a pause; app.slint draws it.
+export global Tip {
+    in-out property <string> text;
+    in-out property <bool> open;
+    in-out property <length> x;
+    in-out property <length> y;
+}
+
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <length> size: 26px;
+    in property <length> icon-size: 16px;
+    in property <string> label;
+    // Shows the label after a while. For buttons that are not explained by what is beside them.
+    in property <bool> tip;
+    // Pressed in for good, such as "bold" for bold text.
+    in property <bool> on;
+    in property <bool> enabled: true;
+    in property <color> tint: Theme.muted;
+    // The icon can turn and fade while the button stays where it is.
+    in property <angle> turn;
+    in property <bool> moving;
+    in property <bool> faded;
+    out property <bool> has-hover: area.has-hover;
+    callback clicked;
+
+    property <bool> tipped;
+
+    width: root.size;
+    height: root.size;
+    border-radius: 6px;
+    background: area.pressed || root.on ? Theme.selected : area.has-hover ? Theme.raised : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.icon;
+        size: root.icon-size;
+        tint: area.has-hover || root.on ? Theme.text : root.tint;
+        opacity: root.faded ? 0 : 1;
+        transform-rotation: root.turn;
+        transform-scale: area.pressed && !Motion.still ? 0.86 : 1;
+        animate transform-scale { duration: Theme.press; easing: Theme.ease; }
+        animate transform-rotation { duration: Theme.move; easing: Theme.ease; enabled: root.moving; }
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            Motion.pointer = true;
+            root.tipped = true;
+            Tip.open = false;
+            root.clicked();
+        }
+        changed has-hover => {
+            if !self.has-hover && root.tip {
+                root.tipped = false;
+                Tip.open = false;
+            }
+        }
+    }
+    if root.tip && area.has-hover && !root.tipped: Rectangle {
+        width: 0px;
+        height: 0px;
+        Timer {
+            interval: 600ms;
+            triggered => {
+                root.tipped = true;
+                Tip.text = root.label;
+                Tip.x = root.absolute-position.x + root.width / 2;
+                Tip.y = root.absolute-position.y + root.height + 6px;
+                Tip.open = true;
+            }
+        }
+    }
+}
+
+// The surface of every menu. It grows from `from-x`, `from-y` if the mouse opened it, and fades
+// out. It has to exist while closed.
+export component Popover inherits Rectangle {
+    in property <bool> open;
+    in property <length> from-x;
+    in property <length> from-y;
+    visible: root.open || self.opacity > 0;
+    opacity: root.open ? 1 : 0;
+    transform-scale: root.open ? 1 : Theme.menu-scale;
+    transform-origin: { x: root.from-x, y: root.from-y };
+    animate opacity {
+        duration: root.open ? Theme.fade-in : Theme.fade-out;
+        easing: Theme.ease;
+    }
+    animate transform-scale {
+        duration: root.open ? Theme.menu-in : 0ms;
+        easing: Theme.ease;
+    }
+    background: Theme.popover;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    drop-shadow-color: Theme.shadow;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 12px;
+}
+
+export component MenuRow inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> danger;
+    // Off while its menu fades out, so that a double click cannot act twice.
+    in property <bool> enabled: true;
+    callback clicked;
+
+    height: 28px;
+    border-radius: 6px;
+    background: area.has-hover ? Theme.raised : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    Icon {
+        x: 9px;
+        y: 6px;
+        source: root.icon;
+        tint: root.danger ? Theme.danger : Theme.muted;
+    }
+    Text {
+        x: 33px;
+        y: (parent.height - self.height) / 2;
+        text: root.label;
+        font-size: 14px;
+        color: root.danger ? Theme.danger : Theme.text;
+        accessible-role: none;
+    }
+    Text {
+        x: parent.width - self.width - 9px;
+        y: (parent.height - self.height) / 2;
+        text: root.hint;
+        font-size: 12px;
+        color: Theme.faint;
+        accessible-role: none;
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            Motion.pointer = true;
+            root.clicked();
+        }
+    }
+}

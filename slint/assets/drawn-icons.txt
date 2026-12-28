@@ -1,0 +1,1013 @@
+drawn-bell|bell interface notification alert reminder alarm|0|2162
+drawn-home|home interface house start dashboard main|2162|2484
+drawn-search|search interface find magnifier look explore zoom magnifying glass|4646|1987
+drawn-settings|settings interface gear cog preferences options configure settings gear|6633|3178
+drawn-trash|trash interface delete bin remove garbage|9811|2134
+drawn-pencil|pencil interface edit write draw compose|11945|2215
+drawn-lightning|lightning interface bolt fast power energy instant lightning bolt flash thunder|14160|1114
+drawn-calendar|calendar interface date schedule event day|15274|2374
+drawn-key|key interface login access password secret auth|17648|1702
+drawn-hourglass|hourglass interface wait loading time pending|19350|2293
+drawn-scissors|scissors interface cut trim clip|21643|2060
+drawn-warning|warning interface alert caution danger error exclamation mark attention|23703|1375
+drawn-plus|plus interface add new create more|25078|534
+drawn-alarm-clock|alarm clock interface time wake up morning reminder|25612|2784
+drawn-radioactive|radioactive interface nuclear hazard danger radiation|28396|1713
+drawn-stop-hand|stop hand interface halt block forbidden adblock|30109|2171
+drawn-bookmarked-page|bookmarked page interface save document read later favorite|32280|1468
+drawn-month-calendar|month calendar interface date schedule plan event|33748|2231
+drawn-table-borders|table borders interface cells grid spreadsheet format|35979|1770
+drawn-toggle-off|toggle off interface switch disable setting control|37749|2356
+drawn-toggle-on|toggle on interface switch enable setting control|40105|2266
+drawn-sliders|sliders interface filters adjust controls mixer|42371|2362
+drawn-volume-knob|volume knob interface dial sound control turn|44733|2253
+drawn-clipboard-paste|clipboard paste interface copy duplicate document insert|46986|2163
+drawn-click|click interface cursor pointer select press|49149|1293
+drawn-fast-cursor|fast cursor interface pointer speed quick arrow|50442|1126
+drawn-dashboard-gauge|dashboard gauge interface speed performance browser metrics|51568|2074
+drawn-dashboard-layout|dashboard layout interface panels grid widgets masonry|53642|2983
+drawn-full-trash|full trash interface delete garbage paper overflow|56625|1970
+drawn-block-sign|block sign interface ban forbidden disabled no|58595|2040
+drawn-skull|skull interface danger death toxic skeleton|60635|2903
+drawn-write-note|write note interface edit pen compose document|63538|1962
+drawn-feather-badge|feather badge interface quill write author light|65500|2721
+drawn-user-scan|user scan interface face id person recognition verify|68221|2725
+drawn-face-scan|face scan interface face id recognition unlock biometric|70946|2327
+drawn-user-glow|user glow interface profile person highlight active|73273|2160
+drawn-funnel|funnel interface filter sort conversion sales|75433|1893
+drawn-mirror-vertical|mirror vertical interface flip reflect transform symmetry|77326|1137
+drawn-clipboard-check|clipboard check interface done approved form complete|78463|1748
+drawn-clipboard-sign|clipboard sign interface signature form write contract|80211|2395
+drawn-clipboard|clipboard interface form document paste notes|82606|1814
+drawn-attach-file|attach file interface paperclip document upload add|84420|1784
+drawn-attach-image|attach image interface paperclip photo upload picture|86204|2299
+drawn-number-steps|number steps interface one two three count sequence numeric|88503|1711
+drawn-text-box|text box interface type resize frame edit|90214|2077
+drawn-double-check|double check interface read delivered done confirmed check mark checkmark tick|92291|638
+drawn-checkbox|checkbox interface check done selected task check mark checkmark tick|92929|1103
+drawn-choose-yes-no|choose yes or no interface decision vote select quiz|94032|2831
+drawn-close-box|close box interface cancel remove error x|96863|1642
+drawn-tap-gesture|tap gesture interface touch finger press interact|98505|2026
+drawn-two-finger-swipe|two finger swipe interface gesture touch scroll horizontal|100531|2318
+drawn-pinch-zoom|pinch zoom interface gesture touch expand enlarge|102849|2187
+drawn-support-agent|support agent interface customer service headset help call center|105036|2904
+drawn-info-agent|info agent interface customer service help desk information support|107940|2420
+drawn-help-circle|help circle interface question faq support info|110360|1652
+drawn-connected-nodes|connected nodes interface network graph links hub|112012|2830
+drawn-hierarchy|hierarchy interface org chart tree structure sitemap|114842|2420
+drawn-house-chimney|house chimney interface home building property real estate|117262|2826
+drawn-iris-scan|iris scan interface eye biometric security recognition|120088|2357
+drawn-return-arrow|return arrow interface enter back reply undo curved arrow back arrow|122445|902
+drawn-asterisk|asterisk interface star required wildcard note|123347|722
+drawn-bold-cross|bold cross interface multiply times close x x mark|124069|1597
+drawn-command-key|command key interface shortcut keyboard mac cmd|125666|2521
+drawn-backspace|backspace interface delete erase keyboard remove|128187|1221
+drawn-eject|eject interface remove keyboard media disc|129408|1238
+drawn-dial-keypad|dial keypad interface number pin finger phone|130646|3407
+drawn-show-keyboard|show keyboard interface type input open virtual|134053|2150
+drawn-carousel|carousel interface slider gallery columns layout|136203|2513
+drawn-content-list|content list interface layout thumbnails feed articles|138716|2438
+drawn-right-sidebar|right sidebar interface layout panel columns page|141154|1478
+drawn-three-column-layout|three column layout interface header page grid template|142632|1512
+drawn-paperclip|paperclip interface attach file link office|144144|1356
+drawn-bullet-list|bullet list interface items points unordered menu|145500|1704
+drawn-numbered-list|numbered list interface items ordered steps ranking|147204|1428
+drawn-loading-bar|loading bar interface progress browser wait download|148632|2041
+drawn-sunburst|sunburst interface rays loading shine spinner|150673|1532
+drawn-loading-spinner|loading spinner interface wait progress busy load loader loading icon loading animation|152205|2038
+drawn-lock-off|lock off interface unprotected insecure disabled unlocked|154243|1317
+drawn-round-lock|round lock interface secure private password closed|155560|2035
+drawn-lock-and-key|lock and key interface security access password private|157595|1955
+drawn-secure-network|secure network interface lock encryption privacy nodes|159550|2932
+drawn-login|login interface sign in enter arrow account|162482|1372
+drawn-stacked-menu|stacked menu interface hamburger navigation bars options menu hamburger menu|163854|749
+drawn-more-dots|more dots interface menu ellipsis options horizontal|164603|1428
+drawn-crossing-arrows|crossing arrows interface shuffle random swap mix|166031|1321
+drawn-move-right|move right interface arrow shift push next|167352|1015
+drawn-move-all-directions|move all directions interface pan scroll arrows drag|168367|1298
+drawn-next-button|next button interface skip forward play media|169665|2052
+drawn-repeat-arrow|repeat arrow interface loop turn redo continue|171717|1112
+drawn-infinite-loop|infinite loop interface repeat endless infinity forever infinity symbol|172829|1221
+drawn-repeat-one|repeat one interface loop single track music again|174050|1302
+drawn-arrow-right|arrow right interface next forward go direction right arrow|175352|658
+drawn-file-tree|file tree interface folders structure organize documents|176010|2074
+drawn-mail-stack|mail stack interface messages filter collection inbox|178084|1621
+drawn-music-stack|music stack interface playlist filter collection songs|179705|2006
+drawn-bulleted-page|bulleted page interface list document article layout|181711|1367
+drawn-article-image|article image interface page layout text wrap news|183078|1641
+drawn-text-wrap|text wrap interface line break paragraph wrap format|184719|1045
+drawn-indent-left|indent left interface text paragraph margin align|185764|997
+drawn-indent-line|indent line interface text paragraph format quote|186761|1013
+drawn-insert-image-top|insert image top interface layout text picture paragraph|187774|1908
+drawn-paragraph-mark|paragraph mark interface pilcrow text format typography|189682|1000
+drawn-password-approved|password approved interface login correct security verified|190682|2536
+drawn-monitor-lock-check|monitor lock check interface secure computer protected verified|193218|1893
+drawn-password-field|password field interface pin login security hidden|195111|1784
+drawn-power-button|power button interface on off shutdown start|196895|2321
+drawn-printer|printer interface print paper document office|199216|1880
+drawn-cross|cross interface close delete cancel remove x x mark wrong|201096|595
+drawn-minus|minus interface subtract remove less collapse|201691|278
+drawn-expand-vertical|expand vertical interface resize height arrows stretch|201969|965
+drawn-collapse-horizontal|collapse horizontal interface resize width arrows shrink|202934|1038
+drawn-collapse-center|collapse center interface shrink minimize arrows focus|203972|1404
+drawn-crosshair|crosshair interface target aim select focus|205376|1677
+drawn-double-gears|double gears interface settings process machine automation|207053|3740
+drawn-hammer|hammer interface build tool repair construction|210793|1672
+drawn-screwdriver|screwdriver interface tool repair fix settings|212465|1617
+drawn-crossed-wrenches|crossed wrenches interface tool repair maintenance settings|214082|2821
+drawn-share-nodes|share nodes interface social send connect network|216903|2010
+drawn-external-link|external link interface open new tab share arrow|218913|1162
+drawn-megaphone|megaphone interface announce marketing loud promote|220075|1956
+drawn-satellite-dish|satellite dish interface radar signal broadcast antenna|222031|2147
+drawn-user-broadcast|user broadcast interface podcast signal live person|224178|2439
+drawn-pulse-circle|pulse circle interface activity health heartbeat monitor|226617|1486
+drawn-sync-warning|sync warning interface refresh error failed alert|228103|1529
+drawn-sync|sync interface refresh reload update rotate|229632|1364
+drawn-price-tags|price tags interface labels categories sale tag|230996|2161
+drawn-align-bottom|align bottom interface layout arrange bars position|233157|1746
+drawn-line-spacing|line spacing interface text typography height format|234903|1145
+drawn-eraser|eraser interface delete clear undo rubber|236048|1858
+drawn-font-size|font size interface text typography letters format|237906|857
+drawn-hashtag|hashtag interface number topic social channel|238763|943
+drawn-text-input|text input interface field cursor form type|239706|1442
+drawn-quote-mark|quote mark interface citation testimonial blockquote said quotation marks|241148|1914
+drawn-angle|angle interface degrees rotate geometry measure|243062|1110
+drawn-rotate-box|rotate box interface turn transform flip orientation|244172|1444
+drawn-text-tool|text tool interface type frame typography design|245616|2069
+drawn-subscript|subscript interface text format formula chemistry|247685|903
+drawn-open-24-hours|open 24 hours interface clock always support service|248588|1961
+drawn-clock|clock interface time hour schedule watch|250549|2256
+drawn-wall-clock|wall clock interface time hour schedule round|252805|1983
+drawn-give-time|give time interface clock hand share volunteer|254788|2020
+drawn-square-clock|square clock interface time hour schedule widget|256808|1895
+drawn-stopwatch|stopwatch interface timer speed race measure|258703|2183
+drawn-wristwatch|wristwatch interface time hand punctual late|260886|2095
+drawn-fingerprint-lock|fingerprint lock interface biometric unlock touch id security|262981|2371
+drawn-fingerprint-scan|fingerprint scan interface biometric touch id identity security|265352|2207
+drawn-broken-link|broken link interface unlink 404 disconnect chain|267559|1449
+drawn-round-unlock|round unlock interface open access unlocked public|269008|1921
+drawn-binoculars|binoculars interface search discover look explore|270929|3069
+drawn-eye|eye interface view visible look watch|273998|1969
+drawn-eye-off|eye off interface hide hidden invisible private|275967|1669
+drawn-voice-approved|voice approved interface audio recognition verified biometric|277636|1567
+drawn-phone-voice|phone voice interface audio assistant recognition speech|279203|2293
+drawn-speaking-face|speaking face interface voice talk recognition speech|281496|2226
+drawn-rss-feed|rss feed interface subscribe news blog signal|283722|1287
+drawn-radio-tower|radio tower interface antenna signal broadcast wireless|285009|2100
+drawn-wireless-signal|wireless signal interface antenna hotspot broadcast connection|287109|2086
+drawn-git-branch|git branch interface fork version control workflow code|289195|1998
+drawn-zoom-in|zoom in interface magnifier enlarge plus search|291193|1873
+drawn-zoom-out|zoom out interface magnifier reduce minus search|293066|1800
+drawn-paper-plane|paper plane messages send submit share message launch paper airplane|294866|1301
+drawn-winged-envelope|winged envelope messages email send fly newsletter delivery|296167|2237
+drawn-envelope|envelope messages email mail letter inbox contact|298404|1320
+drawn-chat-bubbles|chat bubbles messages chat conversation message comment talk speech bubbles chat bubble|299724|1770
+drawn-mailbox|mailbox messages mail inbox post newsletter|301494|1906
+drawn-smiley|smiley messages happy smile face emoji joy smiley face happy face|303400|1794
+drawn-carrier-pigeon|carrier pigeon messages bird mail message delivery|305194|2336
+drawn-question-chat|question chat messages faq help ask answer|307530|1715
+drawn-urgent-question|urgent question messages help ask alert support|309245|2290
+drawn-inbox-download|inbox download messages tray receive save archive|311535|1664
+drawn-inbox-mail|inbox mail messages tray letters post messages|313199|1739
+drawn-inbox-image|inbox image messages tray photo receive file|314938|2130
+drawn-email-delete|email delete messages junk trash spam remove|317068|1865
+drawn-email-download|email download messages save receive attachment get|318933|1418
+drawn-email-image|email image messages photo attachment picture send|320351|1877
+drawn-email-remove|email remove messages cancel delete block unsubscribe|322228|2006
+drawn-email-reply|email reply messages answer respond back message|324234|1722
+drawn-email-search|email search messages find look inbox filter|325956|2027
+drawn-email-sync|email sync messages refresh update reload inbox|327983|2196
+drawn-email-warning|email warning messages spam alert phishing problem|330179|1799
+drawn-cheers|cheers messages toast wine celebrate drink|331978|2325
+drawn-mail-document|mail document messages letter attachment file contract|334303|2218
+drawn-postbox|postbox messages mail send letter post|336521|2036
+drawn-chat-image|chat image messages photo message share picture|338557|2047
+drawn-chat-list|chat list messages message menu options bullets|340604|1747
+drawn-chat-settings|chat settings messages message gear configure preferences|342351|2801
+drawn-chat-smile|chat smile messages happy message friendly feedback|345152|1910
+drawn-chat-off|chat off messages mute block disabled no messages|347062|1704
+drawn-chat-chart|chat chart messages report message stats analytics|348766|1810
+drawn-chat-lock|chat lock messages private encrypted secure message|350576|1923
+drawn-chat-search|chat search messages find message history look|352499|2030
+drawn-message-settings|message settings messages chat gear configure options|354529|2321
+drawn-message-text|message text messages chat comment speech bubble note speech balloon text bubble|356850|1579
+drawn-person-talking|person talking messages speak user comment testimonial|358429|2444
+drawn-person-thinking|person thinking messages thought idea wonder daydream thought bubble thinking|360873|2526
+drawn-love-message|love message messages heart woman like testimonial|363399|2820
+drawn-at-sign|at sign messages email mention address contact|366219|1862
+drawn-email-target|email target messages focus campaign marketing reach|368081|2317
+drawn-new-email|new email messages notification message received alert|370398|1900
+drawn-blissful-face|blissful face messages happy calm emoji relieved|372298|2011
+drawn-sad-blush|sad blush messages embarrassed shy emoji unhappy|374309|2186
+drawn-smirk|smirk messages cheeky smug emoji sly|376495|2058
+drawn-crazy-face|crazy face messages silly zany emoji tongue|378553|2981
+drawn-crying-face|crying face messages tears sad emoji sob|381534|2146
+drawn-dizzy-face|dizzy face messages confused spinning emoji tongue|383680|2187
+drawn-blank-face|blank face messages speechless no mouth emoji neutral|385867|1559
+drawn-grumpy-face|grumpy face messages annoyed angry emoji unamused|387426|2030
+drawn-worried-face|worried face messages sweat trouble emoji nervous|389456|2245
+drawn-kiss-face|kiss face messages love heart emoji flirt|391701|2310
+drawn-laughing-face|laughing face messages lol tears of joy emoji funny|394011|2613
+drawn-screaming-face|screaming face messages scared shock emoji horror|396624|3480
+drawn-money-face|money face messages rich dollar emoji greedy|400104|2558
+drawn-starry-eyes|starry eyes messages amazed excited emoji wow|402662|2519
+drawn-face-mask|face mask messages sick health emoji virus|405181|2647
+drawn-simple-smile|simple smile messages happy friendly emoji face smiley face happy face|407828|1645
+drawn-big-grin|big grin messages thrilled happy emoji laugh|409473|2428
+drawn-thumbs-up-face|thumbs up face messages like approve emoji good job|411901|2181
+drawn-wink|wink messages playful joke emoji flirt|414082|1920
+drawn-zipped-mouth|zipped mouth messages secret quiet emoji silent|416002|2357
+drawn-postage-stamp|postage stamp messages mail letter collect post|418359|2947
+drawn-color-circles|color circles design palette colour theme overlap rgb|421306|2410
+drawn-magic-wand|magic wand design ai generate magic auto sparkle|423716|1831
+drawn-paint-brush|paint brush design paint art brush creative|425547|1851
+drawn-crayons|crayons design colour draw kids creative|427398|2385
+drawn-cube|cube design 3d box package block module|429783|1446
+drawn-layers|layers design stack group order sheets|431229|1128
+drawn-soft-brush|soft brush design paint art makeup creative|432357|1771
+drawn-ink-off|ink off design colour drop no ink transparent|434128|1219
+drawn-gradient-dots|gradient dots design colour blend adjust fade|435347|2812
+drawn-color-swatches|color swatches design palette colour samples theme|438159|2011
+drawn-color-picker|color picker design eyedropper colour sample pipette|440170|1830
+drawn-spray-paint|spray paint design graffiti colour can art|442000|1906
+drawn-color-wheel|color wheel design palette colour harmony theory|443906|2564
+drawn-crop-tool|crop tool design cut resize frame edit|446470|819
+drawn-crop-image|crop image design cut photo resize edit|447289|1518
+drawn-drawing-hand|drawing hand design sketch pen art design|448807|2428
+drawn-art-class|art class design education easel learn graduation|451235|2316
+drawn-easel|easel design art canvas paint drawing board|453551|1883
+drawn-golden-ratio|golden ratio design fibonacci spiral layout proportion|455434|1670
+drawn-digital-drawing|digital drawing design tablet mouse brush design art|457104|2555
+drawn-pencil-idea|pencil idea design creative light bulb concept design|459659|2276
+drawn-brush-and-ruler|brush and ruler design design tools craft craftsmanship|461935|2114
+drawn-glue|glue design stick paste craft adhesive|464049|2025
+drawn-pencil-cup|pencil cup design desk tools stationery brushes|466074|1712
+drawn-drawing-tools|drawing tools design pen pencil brush stationery|467786|2658
+drawn-feather|feather design quill write light bird|470444|1400
+drawn-rubber-stamp|rubber stamp design approve seal official clone|471844|2067
+drawn-flip-horizontal|flip horizontal design mirror reflect transform edit|473911|1639
+drawn-rotate-shape|rotate shape design turn clockwise transform spin|475550|1261
+drawn-flip-vertical|flip vertical design mirror reflect transform edit|476811|1612
+drawn-drawing-tablet|drawing tablet design sketch pen digital art stylus|478423|1816
+drawn-pen-tablet|pen tablet design stylus digital art design input|480239|1759
+drawn-angle-ruler|angle ruler design axis measure degrees geometry|481998|1775
+drawn-monitor-grid|monitor grid design screen layout guides design|483773|1611
+drawn-page-rulers|page rulers design measure layout guides document|485384|1987
+drawn-snap-to-grid|snap to grid design magnet align guides layout|487371|2231
+drawn-send-backward|send backward design layers arrange order behind|489602|1364
+drawn-layers-off|layers off design hide disable stack flatten|490966|1523
+drawn-merge-shapes|merge shapes design pathfinder union combine vector|492489|1673
+drawn-reorder|reorder design move sort list arrange|494162|2082
+drawn-scale-up|scale up design resize expand grow transform|496244|1669
+drawn-scale-down|scale down design resize shrink reduce transform|497913|1822
+drawn-t-square|t-square design ruler measure architect technical drawing|499735|1613
+drawn-pyramid|pyramid design 3d shape triangle geometry|501348|1387
+drawn-skew|skew design slant transform shape distort|502735|1169
+drawn-anchor-points|anchor points design vector nodes connect path|503904|1578
+drawn-vector-shape|vector shape design nodes rectangle path edit|505482|1617
+drawn-bezier-curve|bézier curve design vector path nodes handles|507099|2326
+drawn-pen-tool-add|pen tool add design vector anchor plus illustrate|509425|1803
+drawn-pen-tool|pen tool design vector draw path illustrate|511228|1536
+drawn-camera|camera photography photo picture capture snapshot|512764|2894
+drawn-picture-frame|picture frame photography image photo gallery landscape|515658|1678
+drawn-polaroid|polaroid photography photo retro instant camera|517336|1672
+drawn-film-roll|film roll photography photo analog retro camera|519008|2311
+drawn-sun-moon|sun moon photography theme dark mode light mode brightness|521319|2207
+drawn-favorite-photo|favorite photo photography image like heart gallery|523526|2227
+drawn-remote-shutter|remote shutter photography camera trigger wireless photo|525753|2811
+drawn-two-cameras|two cameras photography photo gear equipment shoot|528564|2403
+drawn-photo-mode|photo mode photography camera focus capture frame|530967|2469
+drawn-flip-camera|flip camera photography switch selfie rotate front|533436|2110
+drawn-hand-wave|hand wave photography hello gesture motion goodbye waving hand wave hi|535546|2625
+drawn-wifi-camera|wi-fi camera photography wireless photo connect share|538171|2522
+drawn-camera-tripod|camera tripod photography stand photo stable shoot|540693|2190
+drawn-aspect-ratio-16-9|16:9 aspect ratio photography widescreen format video size|542883|2449
+drawn-portrait-mode|portrait mode photography person focus photo frame|545332|2521
+drawn-panorama|panorama photography wide landscape photo beach|547853|1895
+drawn-auto-camera|auto camera photography automatic mode photo setting|549748|2397
+drawn-focus-points|focus points photography autofocus camera frame grid|552145|2085
+drawn-focus-target|focus target photography aim camera center frame|554230|2194
+drawn-motion-photo|motion photo photography running sport action movement|556424|2414
+drawn-paid-image|paid image photography stock photo dollar sell license|558838|2829
+drawn-image-edit|image edit photography photo pencil retouch change|561667|2283
+drawn-image-search|image search photography find photo reverse look|563950|2538
+drawn-camera-lens|camera lens photography zoom photo optics glass|566488|2725
+drawn-camera-shutter|camera shutter photography aperture photo lens iris|569213|2202
+drawn-brightness|brightness photography sun light exposure display|571415|1898
+drawn-auto-flash|auto flash photography camera lightning automatic photo|573313|1194
+drawn-hdr|hdr photography high dynamic range photo camera mode|574507|2140
+drawn-night-mode|night mode photography house moon stars dark|576647|2357
+drawn-led-light|led light photography lamp studio spotlight shine|579004|2068
+drawn-studio-light|studio light photography lamp photo shoot lighting flash|581072|2109
+drawn-diamond-mask|diamond mask photography shape crop photo frame|583181|2220
+drawn-action-camera|action camera photography sport video waterproof adventure|585401|2660
+drawn-hanging-frame|hanging frame photography picture wall art gallery|588061|1756
+drawn-photo-pair|photo pair photography images gallery album landscape|589817|2226
+drawn-photo-grid|photo grid photography gallery four collage layout|592043|3041
+drawn-hidden-photo|hidden photo photography private hide eye off flower|595084|2469
+drawn-photo-stack|photo stack photography album pictures prints gallery|597553|1628
+drawn-contrast|contrast photography adjust photo half tone|599181|1613
+drawn-cut-photo|cut photo photography scissors edit trim crop|600794|2769
+drawn-face-retouch|face retouch photography beauty skin filter sparkle|603563|2229
+drawn-auto-enhance|auto enhance photography magic wand sparkle improve|605792|2174
+drawn-saturation|saturation photography colour slider adjust blend|607966|2567
+drawn-sticker|sticker photography smiley peel label fun|610533|1661
+drawn-take-photo|take photo photography camera capture button shoot|612194|2802
+drawn-photographer|photographer photography person camera shoot job|614996|3028
+drawn-ten-second-timer|ten second timer photography countdown camera delay self-timer|618024|2164
+drawn-photo-sync|photo sync photography cloud refresh transfer gallery|620188|2697
+drawn-share-photo|share photo photography nodes link send picture|622885|2287
+drawn-camera-to-phone|camera to phone photography transfer import photo send|625172|2589
+drawn-open-book|open book content read docs documentation learn guide|627761|2303
+drawn-quill-note|quill note content write note feather blog sign|630064|1820
+drawn-typewriter|typewriter content write blog retro copywriting|631884|2110
+drawn-newspaper|newspaper content news press article blog|633994|2512
+drawn-notebook|notebook content notes journal docs planner|636506|1997
+drawn-archive-box|archive box content archive storage box save|638503|1787
+drawn-filing-cabinet|filing cabinet content archive files drawer records|640290|1831
+drawn-drawer-unit|drawer unit content storage furniture cabinet office|642121|2505
+drawn-bookmarked-book|bookmarked book content read save page library|644626|1894
+drawn-bookshelf|bookshelf content library books read education|646520|2560
+drawn-audiobook|audiobook content listen book sound learn|649080|2461
+drawn-browser-edit|browser edit content write blog cms publish|651541|1939
+drawn-pen-and-brush|pen and brush content creative write paint content|653480|2338
+drawn-paper-edit|paper edit content write document draft pencil|655818|1817
+drawn-hand-writing|hand writing content write letter note sign|657635|1958
+drawn-newspaper-reader|newspaper reader content news read person press|659593|2888
+drawn-note-add|note add content new plus memo write|662481|1315
+drawn-notepad|notepad content memo paper blank notes|663796|1748
+drawn-note-in-hand|note in hand content memo share give list|665544|2775
+drawn-blank-page|blank page content paper sheet sticky empty|668319|970
+drawn-handshake|handshake business deal partner agreement trust|669289|2069
+drawn-lucky-cat|lucky cat business luck fortune cat japan maneki neko|671358|2663
+drawn-shark-fin|shark fin business danger risk sea competitor|674021|1708
+drawn-pie-chart|pie chart business analytics stats report data|675729|1926
+drawn-mountain-flag|mountain flag business goal success mission milestone summit|677655|1654
+drawn-rocket-launch|rocket launch business launch startup ship deploy release|679309|2402
+drawn-browser-megaphone|browser megaphone business ad advertising campaign marketing|681711|2139
+drawn-idea-to-money|idea to money business monetize profit exchange business model|683850|2737
+drawn-line-chart|line chart business analytics graph trend data|686587|2242
+drawn-bar-chart|bar chart business analytics graph stats horizontal|688829|1676
+drawn-curve-chart|curve chart business analytics graph comparison trend|690505|1485
+drawn-candlestick-chart|candlestick chart business stocks trading market graph|691990|2262
+drawn-money-eye|money eye business vision finance watch dollar|694252|2385
+drawn-money-idea|money idea business light bulb profit dollar insight|696637|2095
+drawn-balance-scale|balance scale business compare value weigh justice|698732|2117
+drawn-money-search|money search business find dollar audit funding|700849|2337
+drawn-carrot-on-stick|carrot on stick business incentive motivation reward bait|703186|2408
+drawn-puzzle-bulb|puzzle bulb business idea solution jigsaw problem solving|705594|2378
+drawn-game-plan|game plan business strategy tactics arrow coaching|707972|1865
+drawn-whistle|whistle business coach referee sport alert|709837|1989
+drawn-money-talk|money talk business deal negotiation sales conversation|711826|2323
+drawn-paper-boat|paper boat business origami journey sail adventure|714149|1635
+drawn-burning-money|burning money business spend waste loss fire|715784|2166
+drawn-delivery-cart|delivery cart business supplier courier trolley shipping|717950|1856
+drawn-supplier-puzzle|supplier puzzle business partner integration vendor solution|719806|2700
+drawn-branch-compare|branch compare business git diff pull request workflow|722506|2676
+drawn-branch-merge|branch merge business git workflow version control combine|725182|2090
+drawn-branch-split|branch split business git fork workflow divide|727272|1637
+drawn-project-timeline|project timeline business roadmap plan milestones workflow|728909|1754
+drawn-money-magnet|money magnet business attract revenue leads profit|730663|2569
+drawn-pay-per-click|pay per click business ads mouse cpc marketing|733232|1963
+drawn-gear-hand|gear hand business configure adjust setup optimize|735195|2842
+drawn-gear-chart|gear chart business optimization analytics settings performance|738037|3107
+drawn-growth-clipboard|growth clipboard business performance report increase results|741144|1852
+drawn-presentation-chart|presentation chart business report meeting slides analytics|742996|1939
+drawn-go-sign|go sign business start launch begin ready|744935|2024
+drawn-visibility-network|visibility network business seo eye reach monitoring|746959|2726
+drawn-chart-search|chart search business seo analysis research insights|749685|1870
+drawn-phone-target|phone target business mobile goal marketing aim|751555|2504
+drawn-trading-chart|trading chart business stocks growth market invest|754059|1649
+drawn-piggy-bank|piggy bank money save savings budget money|755708|2750
+drawn-credit-card|credit card money payment billing checkout pay|758458|1621
+drawn-wallet|wallet money cash payment money balance|760079|2151
+drawn-coins|coins money money price pricing cash|762230|3074
+drawn-treasure-chest|treasure chest money reward gold loot bonus|765304|2509
+drawn-diamond|diamond money gem premium quality value pro|767813|1461
+drawn-money-tree|money tree money growth invest plant revenue|769274|2774
+drawn-abacus|abacus money count math accounting calculate|772048|3497
+drawn-calculator|calculator money math accounting numbers compute|775545|1876
+drawn-invoice-email|invoice email money bill payment letter dollar|777421|2303
+drawn-invoice|invoice money bill receipt payment dollar|779724|2038
+drawn-giving-coin|giving coin money hand donate help charity|781762|2699
+drawn-calculator-app|calculator app money math touch numbers compute|784461|2207
+drawn-holding-money-bag|holding money bag money cash hand payment salary|786668|2801
+drawn-cash-in-hand|cash in hand money pay bills money payment|789469|2313
+drawn-insert-coin|insert coin money pay hand dollar payment|791782|2244
+drawn-pen-signature|pen signature money sign contract fountain pen agreement|794026|1983
+drawn-sign-check|sign check money cheque payment pen bank|796009|1777
+drawn-bank-check|bank check money cheque payment signature dollar|797786|1928
+drawn-card-top-up|card top up money credit card deposit dollar refill|799714|2661
+drawn-card-terminal|card terminal money credit card contactless pos payment|802375|2681
+drawn-card-phone-support|card phone support money credit card call bank order|805056|2060
+drawn-mobile-card-payment|mobile card payment money credit card phone pay online|807116|1990
+drawn-crypto-community|crypto community money bitcoin people chat blockchain|809106|3366
+drawn-bitcoin-chip|bitcoin chip money crypto hardware mining processor|812472|2542
+drawn-bitcoin-code|bitcoin code money crypto binary blockchain digital|815014|2700
+drawn-bitcoin-hand|bitcoin hand money crypto give receive payment|817714|2918
+drawn-bitcoin-growth|bitcoin growth money crypto chart invest price|820632|2570
+drawn-bitcoin-security|bitcoin security money crypto shield computer protected|823202|10382
+drawn-bitcoin-network|bitcoin network money crypto blockchain globe decentralized|833584|3913
+drawn-litecoin|litecoin money crypto currency coin ltc|837497|2173
+drawn-namecoin|namecoin money crypto currency coin nmc|839670|2310
+drawn-crypto-mining|crypto mining money bitcoin computer blockchain nodes|841980|2724
+drawn-baht-bag|baht bag money money thailand currency cash|844704|2574
+drawn-baht-increase|baht increase money money thailand currency growth|847278|2240
+drawn-dollar-badge|dollar badge money money usd currency price|849518|2712
+drawn-dollar-to-chip|dollar to chip money exchange casino token convert|852230|3946
+drawn-dollar-decrease|dollar decrease money loss down drop lower cost|856176|2199
+drawn-currency-chat|currency chat money euro dollar exchange conversation|858375|2693
+drawn-euro-badge|euro badge money money eur currency price|861068|2743
+drawn-currency-exchange|currency exchange money euro dollar convert forex|863811|3433
+drawn-global-currency|global currency money world coins international money|867244|3286
+drawn-pound-badge|pound badge money money gbp currency sterling|870530|2533
+drawn-yen-badge|yen badge money money jpy currency yuan|873063|2628
+drawn-donation-bag|donation bag money charity give money fundraising|875691|2685
+drawn-donation-box|donation box money charity give coin fundraising|878376|2283
+drawn-giving-flower|giving flower money charity heart donate kindness|880659|2719
+drawn-contactless-phone|contactless phone money pay nfc mobile tap|883378|1574
+drawn-online-invoice|online invoice money computer bill transaction payment|884952|2095
+drawn-digital-wallet|digital wallet money e-wallet payment crypto money|887047|2129
+drawn-qr-basket|qr basket money scan shopping payment checkout|889176|1856
+drawn-self-checkout|self checkout money touch kiosk payment screen|891032|2030
+drawn-phone-payment|phone payment money pos wireless checkout register|893062|2364
+drawn-atm-withdrawal|atm withdrawal money cash machine bank money hand|895426|2760
+drawn-money-bag|money bag money dollar cash rich savings|898186|2528
+drawn-euro-bag|euro bag money money cash eur savings|900714|2851
+drawn-pouch|pouch money bag drawstring sack savings|903565|2927
+drawn-flying-money|flying money money spend cash expense transfer|906492|2588
+drawn-cash-stack|cash stack money money bills dollar rich|909080|2255
+drawn-dollar-bill|dollar bill money cash money banknote payment|911335|2515
+drawn-cash-and-coins|cash and coins money money change payment savings|913850|2637
+drawn-coin-purse|coin purse money wallet pouch change retro|916487|2488
+drawn-savings-growth|savings growth money money bag coins invest increase|918975|3439
+drawn-bank-cash|bank cash money money loan deposit dollar|922414|2676
+drawn-international-bank|international bank money global transfer finance world|925090|2776
+drawn-bank|bank money finance building institution columns|927866|2385
+drawn-bear-market-chart|bear market chart money stocks down trading finance|930251|2627
+drawn-bear|bear money animal bear market stocks wild|932878|3043
+drawn-bull-market-chart|bull market chart money stocks up trading finance|935921|2669
+drawn-bull|bull money animal bull market stocks strong|938590|6713
+drawn-safe|safe money vault security money deposit|945303|2912
+drawn-global-wallet|global wallet money international travel payment world|948215|2538
+drawn-gold-bars|gold bars money wealth bullion reserve rich|950753|2269
+drawn-pearl-ring|pearl ring money jewelry engagement luxury gift|953022|2767
+drawn-time-is-money|time is money money clock dollar productivity value|955789|2507
+drawn-headphones|headphones entertainment music listen audio support|958296|2637
+drawn-game-controller|game controller entertainment gaming play console gamepad|960933|1922
+drawn-music-notes|music notes entertainment song audio sound melody music note music symbol|962855|2287
+drawn-clapperboard|clapperboard entertainment movie video film action|965142|1951
+drawn-balloons|balloons entertainment party celebrate birthday fun|967093|2812
+drawn-fireworks|fireworks entertainment celebrate party launch new year celebration|969905|2237
+drawn-retro-tv|retro tv entertainment television video screen watch|972142|2563
+drawn-microphone|microphone entertainment podcast record voice audio|974705|1996
+drawn-castle|castle entertainment amusement park fairytale fortress tower|976701|2468
+drawn-ferris-wheel|ferris wheel entertainment amusement park ride fair fun|979169|3337
+drawn-strength-tester|strength tester entertainment amusement park hammer carnival high striker|982506|2114
+drawn-chess-pieces|chess pieces entertainment board game strategy rook pawn|984620|2851
+drawn-dice-and-pawn|dice and pawn entertainment board game play luck token|987471|2775
+drawn-video-stabilizer|video stabilizer entertainment camera shake motion steady|990246|1890
+drawn-movie-camera|movie camera entertainment film cinema studio record|992136|2874
+drawn-playing-cards|playing cards entertainment spade poker ace game|995010|2207
+drawn-card-suits|card suits entertainment hearts spades diamonds clubs playing card symbols|997217|3054
+drawn-slot-machine|slot machine entertainment casino jackpot gamble luck|1000271|2560
+drawn-compact-disc|compact disc entertainment cd music album dvd|1002831|2428
+drawn-cd-player|cd player entertainment music disc stereo audio|1005259|2376
+drawn-clown|clown entertainment circus funny face joker|1007635|3086
+drawn-circus-tent|circus tent entertainment carnival show festival marquee|1010721|2625
+drawn-cloud-gaming|cloud gaming entertainment stream play online console|1013346|2133
+drawn-duet|duet entertainment singing couple concert music|1015479|3512
+drawn-video-off|video off entertainment camera disabled mute meeting|1018991|1259
+drawn-phone-speaker-dock|phone speaker dock entertainment music audio charge stereo|1020250|2906
+drawn-earbud-warning|earbud warning entertainment earphone alert lost problem|1023156|2476
+drawn-earbuds-charging|earbuds charging entertainment earphones case battery wireless|1025632|2529
+drawn-wireless-earbuds|wireless earbuds entertainment earphones music audio bluetooth|1028161|2416
+drawn-earbuds|earbuds entertainment earphones music audio listen|1030577|3186
+drawn-equalizer|equalizer entertainment audio bars sound levels|1033763|2266
+drawn-music-app|music app entertainment phone song player equalizer|1036029|1957
+drawn-stereo-system|stereo system entertainment speakers music hi-fi audio|1037986|2903
+drawn-sound-wave|sound wave entertainment audio volume waveform voice|1040889|893
+drawn-headset|headset entertainment headphones microphone call gaming|1041782|2476
+drawn-listening-person|listening person entertainment headphones music focus audio|1044258|3031
+drawn-accordion|accordion entertainment instrument music folk squeeze|1047289|2857
+drawn-electric-piano|electric piano entertainment keyboard instrument music synth|1050146|2206
+drawn-saxophone|saxophone entertainment instrument jazz music brass|1052352|2530
+drawn-music-player|music player entertainment mp3 audio songs portable|1054882|2237
+drawn-mp3-player|mp3 player entertainment music earphones audio portable|1057119|2690
+drawn-protected-video|protected video entertainment shield media copyright security|1059809|1947
+drawn-karaoke|karaoke entertainment sing microphone party music|1061756|2564
+drawn-microphone-off|microphone off entertainment mute silent audio disabled|1064320|1716
+drawn-bass-guitar|bass guitar entertainment instrument amplifier rock music|1066036|2351
+drawn-dj|dj entertainment turntable party music mix|1068387|3583
+drawn-drum-kit|drum kit entertainment instrument drums band music|1071970|3594
+drawn-beat-pad|beat pad entertainment music mix sampler producer|1075564|3163
+drawn-trending-video|trending video entertainment hot fire viral popular|1078727|2019
+drawn-movie-rating|movie rating entertainment film reel stars review cinema|1080746|3168
+drawn-music-basket|music basket entertainment buy songs shop store|1083914|2203
+drawn-treble-clef|treble clef entertainment music notes score classical music note music symbol|1086117|1470
+drawn-romantic-music|romantic music entertainment love songs disc heart playlist|1087587|2355
+drawn-metronome|metronome entertainment tempo rhythm music beat|1089942|1547
+drawn-music-off|music off entertainment mute silent no music blocked|1091489|1451
+drawn-disco-ball|disco ball entertainment party dance night club mirror|1092940|3330
+drawn-cocktail|cocktail entertainment drink bottle bar alcohol martini glass|1096270|1507
+drawn-bunting|bunting entertainment party flags decoration festival|1097777|2096
+drawn-album-carousel|album carousel entertainment music playlist songs covers|1099873|1810
+drawn-cloud-streaming|cloud streaming entertainment play music video online|1101683|1794
+drawn-playlist|playlist entertainment music songs queue list|1103477|1655
+drawn-music-sync|music sync entertainment refresh songs repeat update|1105132|2051
+drawn-global-podcast|global podcast entertainment microphone world broadcast audio|1107183|2803
+drawn-vintage-radio|vintage radio entertainment antenna fm retro broadcast|1109986|2876
+drawn-boombox|boombox entertainment radio stereo retro music|1112862|2655
+drawn-weapon-chest|weapon chest entertainment rpg loot sword armor|1115517|2569
+drawn-magic-hat|magic hat entertainment magician trick show wand|1118086|2777
+drawn-theater-masks|theater masks entertainment drama comedy tragedy stage|1120863|2364
+drawn-speaker-stand|speaker stand entertainment audio music sound studio|1123227|2265
+drawn-loudspeaker|loudspeaker entertainment audio music bass sound|1125492|2458
+drawn-cassette-tape|cassette tape entertainment music retro audio mixtape|1127950|2413
+drawn-avi-video|avi video entertainment file format film movie|1130363|1620
+drawn-mov-video|mov video entertainment file format film movie|1131983|2106
+drawn-video-effects|video effects entertainment fx film edit filter|1134089|1903
+drawn-video-editing|video editing entertainment film play montage clip|1135992|2059
+drawn-bouncing-ball|bouncing ball entertainment animation motion slow motion easing|1138051|1921
+drawn-split-clip|split clip entertainment video cut edit trim|1139972|2208
+drawn-video-file|video file entertainment film document recording camera|1142180|1597
+drawn-vr-gaming|vr gaming entertainment 360 controller virtual reality play|1143777|2729
+drawn-joystick|joystick entertainment arcade gaming retro controller|1146506|2340
+drawn-multiplayer|multiplayer entertainment gaming team friends controller|1148846|2435
+drawn-wireless-controller|wireless controller entertainment gaming gamepad bluetooth play|1151281|2020
+drawn-film-strip|film strip entertainment movie play video cinema|1153301|1932
+drawn-video-player|video player entertainment play watch timeline media|1155233|1432
+drawn-phone-video|phone video entertainment play watch mobile horizontal|1156665|1243
+drawn-gramophone|gramophone entertainment music vinyl retro record|1157908|2597
+drawn-turntable|turntable entertainment vinyl record player music dj|1160505|2727
+drawn-volume-down|volume down entertainment sound quieter speaker decrease|1163232|1098
+drawn-volume|volume entertainment sound speaker audio medium|1164330|1559
+drawn-volume-up|volume up entertainment sound louder speaker increase|1165889|1260
+drawn-tape-recorder|tape recorder entertainment reel retro audio music|1167149|3070
+drawn-laptop|laptop devices computer notebook device work|1170219|1715
+drawn-floppy-disk|floppy disk devices save retro storage disk|1171934|1799
+drawn-keyboard|keyboard devices type input shortcut computer|1173733|2083
+drawn-mouse|mouse devices click cursor computer pointer|1175816|1924
+drawn-plug|plug devices integration connect power plugin|1177740|1781
+drawn-chip|chip devices cpu processor ai hardware|1179521|2143
+drawn-split-cable|split cable devices connector wire adapter plug|1181664|1837
+drawn-usb-cable|usb cable devices charge connect power wire|1183501|2114
+drawn-usb-type-c|usb type-c devices cable charge connector port|1185615|1827
+drawn-burn-disc|burn disc devices cd write copy fire|1187442|2231
+drawn-cd-rom|cd-rom devices disc storage data retro|1189673|2165
+drawn-broken-disc|broken disc devices cd damage error data loss|1191838|2146
+drawn-monitor-add|monitor add devices screen new plus desktop|1193984|1463
+drawn-monitor-edit|monitor edit devices screen pencil design desktop|1195447|2202
+drawn-monitor-question|monitor question devices help screen support faq|1197649|1620
+drawn-monitor-remove|monitor remove devices screen close cancel desktop|1199269|1446
+drawn-monitor-sleep|monitor sleep devices screen standby idle zzz|1200715|1615
+drawn-desktop-computer|desktop computer devices pc tower workstation computer desktop pc|1202330|1804
+drawn-monitor|monitor devices screen display desktop computer|1204134|1468
+drawn-external-drive|external drive devices hard drive storage backup disk|1205602|2399
+drawn-drive-warning|drive warning devices hard drive failure error disk|1208001|1784
+drawn-wireless-keyboard|wireless keyboard devices type bluetooth input computer|1209785|1935
+drawn-e-reader|e-reader devices book read tablet ebook|1211720|1793
+drawn-laptop-flash|laptop flash devices fast power performance energy|1213513|1678
+drawn-laptop-lock|laptop lock devices security privacy protected password|1215191|1980
+drawn-laptop-search|laptop search devices find browse research look up|1217171|1853
+drawn-laptop-warning|laptop warning devices error alert problem issue|1219024|1840
+drawn-happy-laptop|happy laptop devices smiley wink friendly computer|1220864|1994
+drawn-ram-stick|ram stick devices memory hardware computer module|1222858|1834
+drawn-usb-stick|usb stick devices flash drive storage memory thumb drive|1224692|1794
+drawn-sd-card-check|sd card check devices memory saved storage verified|1226486|1300
+drawn-sd-card-search|sd card search devices memory recover storage find|1227786|1708
+drawn-sd-card-settings|sd card settings devices memory storage configure gear|1229494|2667
+drawn-sd-card-sync|sd card sync devices memory storage backup refresh|1232161|1928
+drawn-sd-card|sd card devices memory storage camera data|1234089|1494
+drawn-chip-32-bit|32-bit chip devices cpu processor hardware architecture|1235583|2385
+drawn-chip-64-bit|64-bit chip devices cpu processor hardware architecture|1237968|2287
+drawn-chip-flash|chip flash devices cpu fast power overclock|1240255|2008
+drawn-chip-overheat|chip overheat devices cpu hot temperature cooling|1242263|2432
+drawn-chip-search|chip search devices cpu processor diagnose hardware|1244695|2167
+drawn-wireless-mouse|wireless mouse devices cursor bluetooth click computer|1246862|1945
+drawn-battery-plug|battery plug devices charge power energy charging|1248807|2483
+drawn-wall-socket|wall socket devices outlet power electricity face|1251290|2513
+drawn-scanner|scanner devices scan document office copy|1253803|1826
+drawn-curved-monitor|curved monitor devices screen display gaming ultrawide|1255629|1702
+drawn-watch-band|watch band devices smartwatch strap wearable wrist|1257331|1936
+drawn-watch-bluetooth|watch bluetooth devices smartwatch pair wearable connect|1259267|2107
+drawn-watch-heartbeat|watch heartbeat devices smartwatch health pulse fitness|1261374|2040
+drawn-watch-location|watch location devices smartwatch gps map pin|1263414|2562
+drawn-smartwatch|smartwatch devices wearable time wrist round|1265976|2271
+drawn-watch-notification|watch notification devices smartwatch bell alert reminder|1268247|2375
+drawn-watch-stats|watch stats devices smartwatch activity chart fitness|1270622|2043
+drawn-watch-voice|watch voice devices smartwatch microphone assistant dictation|1272665|2465
+drawn-watch-navigation|watch navigation devices smartwatch gps direction map|1275130|1990
+drawn-square-smartwatch|square smartwatch devices wearable screen wrist device|1277120|2478
+drawn-watch-on-wrist|watch on wrist devices smartwatch heart fitness health|1279598|2584
+drawn-tablet-apps|tablet apps devices apps grid device screen|1282182|2327
+drawn-webcam-off|webcam off devices camera disabled privacy video|1284509|2122
+drawn-webcam|webcam devices camera video call stream meeting|1286631|2563
+drawn-cloud-check|cloud check network cloud synced saved hosting uptime|1289194|1577
+drawn-wifi|wi-fi network wireless internet connection signal wifi|1290771|1171
+drawn-browser-globe|browser globe network web website internet world|1291942|2582
+drawn-server|server network hosting database backend infrastructure|1294524|2480
+drawn-download|download network save get arrow install|1297004|916
+drawn-global-network|global network network world web nodes community|1297920|2935
+drawn-bluetooth|bluetooth network wireless connect pair device|1300855|684
+drawn-bluetooth-connected|bluetooth connected network wireless transfer pair linked|1301539|933
+drawn-cloud-transfer|cloud transfer network upload download sync backup|1302472|1793
+drawn-cloud-blocked|cloud blocked network offline disabled unavailable no access|1304265|1818
+drawn-cloud-404|cloud 404 network error not found offline missing|1306083|2283
+drawn-cloud-loading|cloud loading network progress sync wait upload|1308366|1931
+drawn-cloud-lock|cloud lock network secure private encrypted protected|1310297|1734
+drawn-cloud-network|cloud network network connected nodes hosting computing|1312031|2701
+drawn-cloud-phone-sync|cloud phone sync network mobile backup transfer exchange|1314732|2241
+drawn-cloud-storage|cloud storage network drive backup disk hosting|1316973|2157
+drawn-diagonal-arrows|diagonal arrows network expand transfer resize exchange|1319130|805
+drawn-file-to-package|file to package network convert document module build|1319935|1918
+drawn-edi-transfer|edi transfer network data interchange exchange reload business|1321853|1620
+drawn-ftp-transfer|ftp transfer network upload download files protocol|1323473|1653
+drawn-horizontal-arrows|horizontal arrows network exchange swap transfer left right|1325126|846
+drawn-swap-arrows|swap arrows network exchange transfer sync trade|1325972|1249
+drawn-vertical-arrows|vertical arrows network data upload download sort transfer|1327221|878
+drawn-download-to-drive|download to drive network save storage disk install|1328099|1550
+drawn-home-to-cloud|home to cloud network smart home sync backup upload|1329649|2196
+drawn-secure-connection|secure connection network laptops vpn lock encrypted|1331845|2214
+drawn-network-connector|network connector network cable ethernet hub joint|1334059|2028
+drawn-network-laptop|network laptop network computer online connected remote|1336087|2626
+drawn-computer-network|computer network network lan monitors connected office|1338713|2412
+drawn-team-network|team network network users computer shared collaboration|1341125|3183
+drawn-screen-transfer|screen transfer network monitor share migrate copy|1344308|2514
+drawn-router|router network wi-fi internet signal modem|1346822|2097
+drawn-dual-router|dual router network wi-fi internet antenna modem|1348919|1942
+drawn-cloud-api|cloud api network integration developer connect service|1350861|3085
+drawn-server-edit|server edit network configure manage hosting pencil|1353946|1991
+drawn-hosted-server|hosted server network hand service provide hosting|1355937|2379
+drawn-server-lock|server lock network secure protected hosting private|1358316|2236
+drawn-sftp-folder|sftp folder network files transfer secure protocol|1360552|2358
+drawn-upload|upload network send arrow publish import|1362910|1127
+drawn-upload-list|upload list network arrow menu send queue|1364037|1081
+drawn-laptop-wifi|laptop wi-fi network wireless internet online connected|1365118|1913
+drawn-monitor-wifi|monitor wi-fi network wireless internet smart tv cast|1367031|1738
+drawn-smart-home|smart home network wireless house iot signal|1368769|1783
+drawn-smart-city|smart city network buildings wireless signal iot|1370552|1988
+drawn-globe-blocked|globe blocked network offline censored no internet disabled|1372540|2710
+drawn-globe-pin|globe pin network location world travel global location pin map pin|1375250|2816
+drawn-world-wide-web|world wide web network www internet globe website world web globe|1378066|2331
+drawn-globe-phone|globe phone network mobile internet roaming world|1380397|2556
+drawn-globe-sync|globe sync network refresh internet update translate|1382953|2817
+drawn-global-users|global users network people community world remote team|1385770|3093
+drawn-terminal|terminal code console command line shell prompt|1388863|1384
+drawn-database|database code data storage sql server|1390247|2314
+drawn-bug|bug code insect error debug beetle|1392561|2853
+drawn-code-file|code file code source script developer document|1395414|1390
+drawn-jigsaw-puzzle|jigsaw puzzle code plugin extension solution pieces|1396804|2142
+drawn-programmer|programmer code developer person code computer|1398946|2448
+drawn-building-bricks|building bricks code blocks modules toy components|1401394|2009
+drawn-browser-windows|browser windows code tabs multiple stack desktop|1403403|1932
+drawn-firewall|firewall code security shield bricks protection|1405335|2709
+drawn-hacker|hacker code binary developer glasses matrix|1408044|3267
+drawn-flowchart|flowchart code diagram process algorithm logic|1411311|2170
+drawn-error-404|404 error code not found warning missing page broken|1413481|2016
+drawn-browser-bookmark|browser bookmark code save favorite website tab|1415497|1796
+drawn-browser-expand|browser expand code window enlarge maximize popup|1417293|1677
+drawn-browser-activity|browser activity code window monitoring graph pulse|1418970|1577
+drawn-browser-apps|browser apps code window grid launcher dashboard|1420547|2830
+drawn-browser-link|browser link code url chain website connect|1423377|1887
+drawn-browser-search|browser search code find website text look up|1425264|2250
+drawn-cloud-code|cloud code code source deploy window developer|1427514|1818
+drawn-browser-user|browser user code profile account settings website|1429332|2034
+drawn-browser-offline|browser offline code no connection wi-fi error network|1431366|1722
+drawn-laptop-shield|laptop shield code antivirus security protected safe|1433088|2169
+drawn-monitor-chart|monitor chart code analytics computer dashboard stats|1435257|1970
+drawn-monitor-user|monitor user code account video call profile computer|1437227|2212
+drawn-code-alert|code alert code error bug message warning|1439439|1244
+drawn-browser-bug|browser bug code error virus malware warning|1440683|2636
+drawn-cloud-error|cloud error code 404 outage storm crash|1443319|1887
+drawn-repair-chat|repair chat code support service wrench help|1445206|1865
+drawn-exe-file|exe file code program windows executable format|1447071|2420
+drawn-iso-file|iso file code disk image format software install|1449491|2867
+drawn-web-folder|web folder code network shared globe files|1452358|2530
+drawn-database-check|database check code verified saved data success|1454888|1965
+drawn-database-connection|database connection code cloud laptop sync data|1456853|2736
+drawn-database-hand|database hand code service provide data hosting|1459589|2270
+drawn-database-hub|database hub code nodes distributed data network|1461859|3113
+drawn-database-network|database network code connected data server storage|1464972|3072
+drawn-database-settings|database settings code configure gear data manage|1468044|3357
+drawn-database-share|database share code data export nodes connect|1471401|2930
+drawn-shell-script|shell script code file terminal command code|1474331|1892
+drawn-apk-file|apk file code app mobile package format|1476223|2483
+drawn-cpp-file|c++ file code code programming c++ format|1478706|2663
+drawn-css-file|css file code code style stylesheet format|1481369|2893
+drawn-html-file|html file code code markup website format|1484262|2540
+drawn-java-file|java file code code programming language format|1486802|2901
+drawn-js-file|js file code code javascript programming format|1489703|2263
+drawn-share-code|share code code file collaborate open source developer|1491966|1943
+drawn-code-warning|code warning code file error bug lint|1493909|1895
+drawn-coding-book|coding book code learn programming manual course|1495804|2376
+drawn-code-flag|code flag code milestone programming goal feature|1498180|1666
+drawn-three-boxes|three boxes code modules packages cubes inventory|1499846|2491
+drawn-plugin-hands|plugin hands code puzzle extension integration addon|1502337|3119
+drawn-code-modules|code modules code components blocks build package|1505456|2113
+drawn-code-idea|code idea code light bulb solution programming touch|1507569|2138
+drawn-code-in-hand|code in hand code developer service share open source|1509707|1801
+drawn-typing-hands|typing hands code keyboard write programming work|1511508|2779
+drawn-javascript-book|javascript book code learn js documentation programming|1514287|2171
+drawn-css-browser|css browser code style website code frontend|1516458|2342
+drawn-html-browser|html browser code markup website code frontend|1518800|2092
+drawn-css-shield|css shield code css3 style code badge|1520892|2513
+drawn-html-shield|html shield code html5 markup code badge|1523405|2379
+drawn-script-lock|script lock code secure code private encrypted|1525784|1855
+drawn-binary-monitor|binary monitor code code computer data screen|1527639|1981
+drawn-code-search|code search code find review inspect developer|1529620|1915
+drawn-developer-chat|developer chat code team code discussion pair programming|1531535|2929
+drawn-responsive-window|responsive window code resize design phone layout|1534464|2061
+drawn-responsive-touch|responsive touch code devices hand design screens|1536525|2202
+drawn-responsive-screens|responsive screens code monitor phone design layout|1538727|2125
+drawn-shield-ribbon|shield ribbon code award protection badge emblem|1540852|2309
+drawn-gdpr|gdpr code privacy data protection browser europe|1543161|2253
+drawn-it-technician|it technician code engineer developer helmet service|1545414|2501
+drawn-network-chain|network chain code blockchain nodes links graph|1547915|1790
+drawn-phone-shield|phone shield code protected security antivirus mobile|1549705|1678
+drawn-shield-network|shield network code security protected nodes firewall|1551383|2618
+drawn-shield-settings|shield settings code security configure gear privacy|1554001|2762
+drawn-user-access|user access code lock permission account security|1556763|2251
+drawn-code-slider|code slider code carousel arrows browser previous next|1559014|1896
+drawn-page-scroll|page scroll code scrollbar website arrows navigate|1560910|1942
+drawn-vertical-slider|vertical slider code carousel swipe arrows scroll|1562852|2142
+drawn-step-indicator|step indicator code progress wizard timeline stages|1564994|2718
+drawn-nested-list|nested list code tree outline bullets submenu|1567712|2006
+drawn-page-slider|page slider code carousel cursor website cards|1569718|1851
+drawn-dot-com|dot com code domain website browser url|1571569|2653
+drawn-browser-in-hand|browser in hand code website service offer hosting|1574222|2046
+drawn-page-layout|page layout code wireframe website template design|1576268|1947
+drawn-code-and-design|code and design code website split view image editor|1578215|1643
+drawn-wireframe|wireframe code website build blocks prototype|1579858|2317
+drawn-flowchart-edit|flowchart edit code plan diagram pencil document|1582175|2599
+drawn-www-monitor|www monitor code website internet computer online|1584774|2047
+drawn-smartphone|smartphone phones mobile phone app device cell phone mobile phone|1586821|1235
+drawn-rotary-phone|rotary phone phones call contact retro telephone|1588056|2684
+drawn-phone-ringing|phone ringing phones call contact support sales telephone phone call handset|1590740|2042
+drawn-battery|battery phones power energy charge level|1592782|1539
+drawn-qr-code|qr code phones scan link code|1594321|2767
+drawn-location-arrow|location arrow phones navigation gps map direction|1597088|556
+drawn-airplane-mode|airplane mode phones flight offline travel plane airplane|1597644|1813
+drawn-voicemail|voicemail phones message answering machine call audio|1599457|2015
+drawn-broken-phone|broken phone phones cracked damaged repair screen|1601472|1966
+drawn-lte-signal|lte signal phones mobile data network cellular 4g|1603438|1806
+drawn-signal-3g|3g signal phones mobile data network cellular internet|1605244|2047
+drawn-signal-4g|4g signal phones mobile data network cellular internet|1607291|1580
+drawn-signal-5g|5g signal phones mobile data network cellular fast|1608871|2064
+drawn-eco-battery|eco battery phones green leaf energy sustainable|1610935|2243
+drawn-empty-battery|empty battery phones dead no power drained energy|1613178|1694
+drawn-charging-battery|charging battery phones power lightning energy plugged in|1614872|1620
+drawn-low-battery|low battery phones power energy drained charge|1616492|1539
+drawn-power-wave|power wave phones charging lightning energy wireless|1618031|1670
+drawn-wireless-charging|wireless charging phones power lightning energy phone|1619701|1876
+drawn-phones-disconnected|phones disconnected phones pair cancel failed transfer|1621577|1711
+drawn-phones-connected|phones connected phones pair transfer share exchange|1623288|2188
+drawn-phone-expand|phone expand phones resize screen size full screen arrows|1625476|1456
+drawn-fax-machine|fax machine phones print paper office phone|1626932|2175
+drawn-keypad-phone|keypad phone phones buttons mobile retro qwerty|1629107|1914
+drawn-holding-phone|holding phone phones hand mobile call device|1631021|3035
+drawn-phone-stylus|phone stylus phones write pen note draw|1634056|2007
+drawn-phone-bluetooth|phone bluetooth phones pair wireless connect mobile|1636063|1794
+drawn-phone-camera|phone camera phones video record mobile film|1637857|2246
+drawn-phone-money|phone money phones pay banking dollar mobile|1640103|2350
+drawn-phone-location-lock|phone location lock phones gps privacy secure pin|1642453|2151
+drawn-phone-lock|phone lock phones secure private password mobile|1644604|1707
+drawn-phone-navigation|phone navigation phones gps map direction travel|1646311|2060
+drawn-notifications-allowed|notifications allowed phones phone bell permission enabled|1648371|2390
+drawn-one-time-code|one time code phones otp phone verification 2fa|1650761|2290
+drawn-phone-settings|phone settings phones gear configure options mobile|1653051|2866
+drawn-phone-voice-check|phone voice check phones recognition verified audio mobile|1655917|2135
+drawn-call-24-hours|24-hour calls phones support hotline always phone|1658052|2088
+drawn-call-bluetooth|call bluetooth phones hands-free phone wireless headset|1660140|1905
+drawn-merge-calls|merge calls phones phone conference combine join|1662045|2240
+drawn-call-off|call off phones hang up no calls phone muted|1664285|1854
+drawn-incoming-call|incoming call phones phone ringing answer contact|1666139|1880
+drawn-call-on-hold|call on hold phones phone wait dots pending|1668019|2178
+drawn-phone-book|phone book phones contacts directory address book numbers|1670197|2186
+drawn-phone-booth|phone booth phones telephone london retro street|1672383|2155
+drawn-phone-rear-camera|phone rear camera phones lens photo back mobile|1674538|2138
+drawn-phone-keypad|phone keypad phones dial numbers call telephone|1676676|2253
+drawn-no-calls|no calls phones phone silent forbidden blocked|1678929|2299
+drawn-selfie|selfie phones phone photo front camera portrait|1681228|2529
+drawn-push-notifications|push notifications phones phone alerts messages banner|1683757|2023
+drawn-phone-alert|phone alert phones notification warning message mobile|1685780|1587
+drawn-rotation-lock|rotation lock phones phone orientation portrait secure|1687367|1991
+drawn-rotate-phone|rotate phone phones orientation landscape turn mobile|1689358|1813
+drawn-phone-scroll|phone scroll phones swipe vertical hand touch|1691171|1952
+drawn-weak-signal|weak signal phones low bars reception network|1693123|1657
+drawn-sim-card|sim card phones mobile carrier network chip|1694780|1861
+drawn-add-widget|add widget phones app plus new home screen|1696641|2644
+drawn-remove-widget|remove widget phones app delete uninstall home screen|1699285|2572
+drawn-stock-app|stock app phones trading phone market invest|1701857|1665
+drawn-translate|translate phones language translator localization app|1703522|2173
+drawn-phone-vibrate|phone vibrate phones silent buzz shake mobile|1705695|1653
+drawn-shopping-cart|shopping cart shopping buy checkout store ecommerce|1707348|2160
+drawn-shopping-bags|shopping bags shopping buy store retail order|1709508|1780
+drawn-storefront|storefront shopping store shop marketplace business|1711288|2572
+drawn-receipt|receipt shopping invoice bill order payment|1713860|1790
+drawn-sale-tag|sale tag shopping price discount offer label|1715650|2135
+drawn-basket|basket shopping buy cart order groceries|1717785|2183
+drawn-price-check|price check shopping barcode search dollar compare|1719968|1709
+drawn-barcode-scan|barcode scan shopping product price checkout label|1721677|1774
+drawn-qr-pattern|qr pattern shopping qr code scan link payment|1723451|2223
+drawn-cut-coupon|cut coupon shopping voucher scissors discount save|1725674|2395
+drawn-discount-coupons|discount coupons shopping voucher percent deal offer|1728069|2169
+drawn-complaint|complaint shopping angry customer feedback form review|1730238|1798
+drawn-product-message|product message shopping shopping bag chat order question|1732036|1842
+drawn-half-price|half price shopping 50 percent fire sale discount|1733878|2251
+drawn-discount-target|discount target shopping percent deal aim offer|1736129|2621
+drawn-discount-badge|discount badge shopping percent sale offer deal|1738750|2949
+drawn-rate-increase|rate increase shopping percent arrow growth interest|1741699|1835
+drawn-percent|percent shopping discount rate interest sale|1743534|1511
+drawn-points-coin|points coin shopping reward loyalty token parking|1745045|2428
+drawn-sale-burst|sale burst shopping discount promotion offer sticker|1747473|2433
+drawn-add-to-basket|add to basket shopping cloud online shop buy download|1749906|1972
+drawn-online-basket|online basket shopping computer shopping buy ecommerce|1751878|2115
+drawn-laptop-cart|laptop cart shopping online shop buy ecommerce checkout|1753993|2176
+drawn-vr-shopping|vr shopping shopping virtual reality headset cart future|1756169|2393
+drawn-buy-button|buy button shopping click purchase order shop|1758562|2138
+drawn-online-store|online store shopping wi-fi shop ecommerce storefront|1760700|2638
+drawn-shopping-target|shopping target shopping bag customer marketing aim|1763338|2198
+drawn-mobile-cart|mobile cart shopping phone shopping buy checkout|1765536|2257
+drawn-mobile-store|mobile store shopping phone shopping basket app|1767793|2455
+drawn-duffel-bag|duffel bag shopping handbag travel gym luggage|1770248|2269
+drawn-handbag|handbag shopping purse fashion accessory clutch|1772517|2157
+drawn-shopping-gift|shopping gift shopping bag present holiday buy gift gift box|1774674|2324
+drawn-cash-register|cash register shopping checkout till store payment|1776998|1898
+drawn-receipt-check|receipt check shopping price search dollar expense|1778896|2068
+drawn-store-basket|store basket shopping shop buy groceries market|1780964|3019
+drawn-cashier|cashier shopping checkout worker store person|1783983|2716
+drawn-store-closed|store closed shopping shop sign hours unavailable|1786699|3023
+drawn-store-like|store like shopping shop thumbs up review recommend|1789722|2939
+drawn-store-open|store open shopping shop sign hours welcome|1792661|3317
+drawn-hanging-sign|hanging sign shopping shop board notice door|1795978|2240
+drawn-sidewalk-sign|sidewalk sign shopping menu board cafe street|1798218|1902
+drawn-bag-barcode|bag barcode shopping shopping product scan price|1800120|1927
+drawn-eco-bag|eco bag shopping reusable leaf green shopping|1802047|1866
+drawn-duty-free|duty free shopping airport shopping tax travel|1803913|2280
+drawn-no-plastic-bags|no plastic bags shopping ban eco environment recycle|1806193|2168
+drawn-sad-bag|sad bag shopping empty shopping returns abandoned|1808361|2284
+drawn-bag-target|bag target shopping shopping customer focus marketing|1810645|2492
+drawn-basket-in|basket in shopping add shopping arrow buy|1813137|1515
+drawn-basket-out|basket out shopping remove shopping arrow return|1814652|1482
+drawn-basket-favorite|basket favorite shopping star shopping wishlist save|1816134|2091
+drawn-basket-like|basket like shopping thumbs up shopping recommend review|1818225|2147
+drawn-basket-rating|basket rating shopping stars shopping review feedback|1820372|2730
+drawn-basket-search|basket search shopping find shopping product look|1823102|2162
+drawn-happy-basket|happy basket shopping smile shopping satisfied customer|1825264|1749
+drawn-cart-check|cart check shopping order confirmed shopping done|1827013|1848
+drawn-cart-add|cart add shopping shopping arrow buy insert|1828861|2227
+drawn-full-cart|full cart shopping groceries shopping supermarket buy|1831088|2774
+drawn-cart-return|cart return shopping shopping arrow remove back|1833862|2399
+drawn-hot-deal|hot deal shopping fire sale price popular|1836261|2052
+drawn-new-badge|new badge shopping label latest arrival sticker|1838313|1717
+drawn-wheelchair|wheelchair places accessibility access disability a11y|1840030|2280
+drawn-exit-door|exit door places logout leave sign out escape|1842310|1347
+drawn-stairs-up|stairs up places progress level up growth steps|1843657|1951
+drawn-service-dog|service dog places dog guide pet help|1845608|2681
+drawn-robot-vacuum|robot vacuum places clean automation robot home|1848289|2800
+drawn-walking-person|walking person places walk person move journey|1851089|1987
+drawn-no-bicycles|no bicycles places forbidden bike sign ban|1853076|2770
+drawn-no-food|no food places forbidden fork sign eating|1855846|2499
+drawn-no-photos|no photos places forbidden camera sign ban|1858345|2430
+drawn-no-smoking|no smoking places forbidden cigarette sign ban|1860775|2079
+drawn-quiet-please|quiet please places silence hush finger whisper|1862854|2647
+drawn-smoking-area|smoking area places cigarette smoke sign tobacco|1865501|2308
+drawn-cleaner|cleaner places person sweep mop janitor|1867809|2812
+drawn-wet-floor-sign|wet floor sign places cleaning caution slippery notice|1870621|1815
+drawn-audio-description|audio description places accessibility blind sound narration|1872436|2011
+drawn-braille-book|braille book places blind read accessibility touch|1874447|2478
+drawn-braille|braille places blind dots accessibility read|1876925|2188
+drawn-walking-cane|walking cane places elderly senior person support|1879113|2222
+drawn-awareness-ribbon|awareness ribbon places cause support charity campaign|1881335|1780
+drawn-sign-language|sign language places deaf hands accessibility communicate|1883115|2085
+drawn-hearing-loop|hearing loop places ear deaf accessibility hearing aid|1885200|2016
+drawn-low-vision|low vision places eye blind accessibility sight|1887216|1950
+drawn-closed-captions|closed captions places subtitles cc accessibility video|1889166|2055
+drawn-pregnant-seat|pregnant seat places pregnancy priority person sitting|1891221|2246
+drawn-walker-aid|walker aid places elderly mobility person support|1893467|2592
+drawn-wheelchair-ramp|wheelchair ramp places accessibility access disability slope|1896059|2645
+drawn-escalator-up|escalator up places ascend person mall stairs|1898704|2097
+drawn-escalator-down|escalator down places descend person mall stairs|1900801|2108
+drawn-baby-changing|baby changing places diaper parent family room|1902909|2985
+drawn-children-playing|children playing places caution kids ball sign|1905894|2821
+drawn-throw-away-trash|throw away trash places bin litter person garbage|1908715|2721
+drawn-question-mark|question mark places help faq ask unknown|1911436|1636
+drawn-information-desk|information desk places reception help staff concierge|1913072|5325
+drawn-hand-wash|hand wash places laundry water clothes care|1918397|2256
+drawn-washing-machine|washing machine places laundry clothes clean appliance|1920653|2539
+drawn-elevator|elevator places lift floor people building|1923192|1955
+drawn-changing-room|changing room places hanger woman clothes fitting|1925147|2325
+drawn-lost-and-found|lost and found places luggage umbrella suitcase question|1927472|2553
+drawn-wash-hands|wash hands places hygiene water clean drops|1930025|2520
+drawn-moving-walkway|moving walkway places airport luggage travel person|1932545|3022
+drawn-call-911|call 911 places emergency phone help police|1935567|2137
+drawn-call-firefighters|call firefighters places fire emergency phone help|1937704|2307
+drawn-mudslide|mudslide places landslide danger rocks disaster|1940011|2286
+drawn-drowning-hand|drowning hand places water help rescue danger|1942297|2819
+drawn-exit-sign|exit sign places leave way out emergency door|1945116|2069
+drawn-fire-escape|fire escape places run emergency evacuate exit|1947185|2691
+drawn-fire-extinguisher|fire extinguisher places safety emergency flame equipment|1949876|2437
+drawn-slippery-floor|slippery floor places caution falling danger sign|1952313|2586
+drawn-high-voltage|high voltage places electricity danger shock sign|1954899|1310
+drawn-biohazard|biohazard places danger toxic warning infection|1956209|2164
+drawn-vip-seat|vip seat places premium reserved person chair|1958373|2761
+drawn-stairs-down|stairs down places descend steps arrow decrease|1961134|2045
+drawn-swimmer|swimmer places pool sport water person|1963179|1991
+drawn-hand-dryer|hand dryer places toilet hot air restroom hygiene|1965170|2482
+drawn-no-trash-in-toilet|no trash in toilet places forbidden flush restroom sign|1967652|2856
+drawn-toilet-paper|toilet paper places bathroom roll tissue hygiene|1970508|2199
+drawn-restroom|restroom places toilet wc man woman|1972707|3174
+drawn-waiting-room|waiting room places clock sitting person patience|1975881|2701
+drawn-drinking-fountain|drinking fountain places water person thirsty drink|1978582|2812
+drawn-water-tap|water tap places sink faucet basin wash|1981394|2139
+drawn-light-bulb|light bulb work idea insight tip creative lightbulb bright idea|1983533|2308
+drawn-briefcase|briefcase work job career portfolio business|1985841|2129
+drawn-checklist|checklist work tasks todo done approved|1987970|1824
+drawn-folder|folder work files documents project organize|1989794|1268
+drawn-office-building|office building work company city enterprise headquarters|1991062|1736
+drawn-pinned-note|pinned note work note reminder sticky important|1992798|1615
+drawn-cat-coworker|cat coworker work remote cat work from home laptop|1994413|2928
+drawn-high-five|high five work team collaborate celebrate together|1997341|3073
+drawn-team-agreement|team agreement work consensus approved people decision|2000414|2270
+drawn-team-growth|team growth work promotion level up people arrow|2002684|2793
+drawn-team-file|team file work document share meeting people|2005477|2433
+drawn-team-chat|team chat work conversation discussion people messages|2007910|2919
+drawn-idea-strategy|idea strategy work light bulb plan shapes creative|2010829|2918
+drawn-lead-distribution|lead distribution work crm sales person arrows|2013747|2255
+drawn-standing-desk|standing desk work work computer person ergonomic|2016002|2622
+drawn-businessperson|businessperson work suit briefcase professional tie|2018624|2508
+drawn-employee-crown|employee crown work queen best leader award crown|2021132|2042
+drawn-org-chart|org chart work hierarchy manager team structure|2023174|2150
+drawn-employee-rating|employee rating work stars review performance person|2025324|2464
+drawn-candidate-target|candidate target work recruit hire person aim|2027788|2176
+drawn-pick-candidate|pick candidate work recruit hire choose hand|2029964|2796
+drawn-resume-search|résumé search work cv recruit profile job|2032760|2330
+drawn-person-search|person search work recruit find user talent|2035090|2271
+drawn-job-search|job search work briefcase career find work|2037361|1976
+drawn-coworking|coworking work laptop desk people office|2039337|3069
+drawn-meeting-room|meeting room work table people conference discussion|2042406|3137
+drawn-stressed-worker|stressed worker work burnout pressure overwhelmed headache|2045543|2620
+drawn-glass-building|glass building work office windows city company|2048163|1811
+drawn-business-card|business card work contact paperclip name details|2049974|2040
+drawn-office-desk|office desk work computer workspace clock plant|2052014|2497
+drawn-desk-lamp|desk lamp work workspace table light study|2054511|2114
+drawn-spreadsheet|spreadsheet work file table data cells|2056625|1753
+drawn-chart-file|chart file work report document pie analytics|2058378|1672
+drawn-text-file|text file work document page word letter|2060050|1394
+drawn-binder-clip|binder clip work paper office stationery attach|2061444|2332
+drawn-photocopier|photocopier work copy print office machine|2063776|1597
+drawn-paper-shredder|paper shredder work destroy document privacy office|2065373|2208
+drawn-stamped-document|stamped document work approved seal certificate official|2067581|2021
+drawn-stapler|stapler work office paper stationery attach|2069602|1995
+drawn-tape-dispenser|tape dispenser work sticky office stationery adhesive|2071597|2277
+drawn-water-cooler|water cooler work office drink break plant|2073874|2165
+drawn-wireless-work|wireless work work laptop person desk wi-fi|2076039|2305
+drawn-presenter|presenter work chart meeting person teach|2078344|2238
+drawn-public-speaker|public speaker work podium audience conference speech|2080582|2861
+drawn-flip-chart|flip chart work presentation board graph meeting|2083443|1717
+drawn-podium|podium work speech notes microphone stage|2085160|2549
+drawn-chart-screen|chart screen work presentation projector bars report|2087709|1984
+drawn-projector-screen|projector screen work presentation budget slides report|2089693|1952
+drawn-projector|projector work presentation cinema video slides|2091645|2784
+drawn-webinar|webinar work audience screen people online event|2094429|2617
+drawn-task-check|task check work clipboard done complete approved|2097046|1832
+drawn-task-deadline|task deadline work clipboard clock due time|2098878|2406
+drawn-task-favorite|task favorite work clipboard star priority important|2101284|2240
+drawn-task-share|task share work clipboard assign send collaborate|2103524|2115
+drawn-to-do-list|to-do list work tasks pen check plan|2105639|1898
+drawn-video-meeting|video meeting work call camera person conference|2107537|2623
+drawn-video-call|video call work webcam monitor person conference|2110160|2264
+drawn-remote-meeting|remote meeting work video call wave team colleague|2112424|2693
+drawn-hybrid-work|hybrid work work home office remote commute|2115117|2491
+drawn-laid-off|laid off work fired job loss person dismissed|2117608|2799
+drawn-heart|heart interface love like favorite romance valentine|2120407|1338
+drawn-star|star interface favorite rating review bookmark five-pointed star|2121745|1113
+drawn-sparkles|sparkles interface sparkle ai magic shine new generate|2122858|1640
+drawn-check-mark|check mark interface checkmark tick done yes correct|2124498|660
+drawn-circle-mark|circle mark interface circle highlight ring encircle emphasis oval|2125158|1290
+drawn-underline-mark|underline interface line emphasis highlight stroke swoosh|2126448|1748
+drawn-scribble|scribble interface scrawl squiggle doodle scratch zigzag line|2128196|1681
+drawn-arrow-line|straight arrow interface arrow right next forward pointer|2129877|662
+drawn-arrow-curved|curved arrow interface arrow bend right forward pointer|2130539|887
+drawn-arrow-swoop|swooping arrow interface arrow down curve look here scroll down|2131426|850
+drawn-arrow-loop|looped arrow interface arrow loop curly right detour|2132276|1316
+drawn-arrow-squiggle|squiggly arrow interface arrow wavy squiggle wiggly right|2133592|1264
+drawn-arrow-spiral|spiral arrow interface arrow spiral swirl curly right|2134856|1723
+drawn-sun|sun interface light mode day weather sunny summer|2136579|1766
+drawn-moon|moon interface dark mode night crescent sleep star|2138345|2341
+drawn-cloud|cloud network weather sky cloudy storage hosting|2140686|1873
+drawn-flower|flower places bloom blossom plant spring garden|2142559|2623
+drawn-tree|tree places nature forest plant park outdoors|2145182|2242
+drawn-leaf|leaf places nature eco green plant organic|2147424|1586
+drawn-snowflake|snowflake places winter snow cold frozen christmas|2149010|1684
+drawn-crown|crown business king queen premium royal best pro|2150694|2556
+drawn-coffee-cup|coffee cup work coffee tea break hot drink mug cafe|2153250|2705
+drawn-trophy|trophy business award winner prize cup achievement|2155955|2526
+drawn-gift-box|gift box shopping gift present birthday christmas surprise|2158481|2818
+drawn-location-pin|location pin places map pin marker place address gps|2161299|1949
+drawn-user|user interface person account profile avatar member|2163248|1981
+drawn-shield|shield interface security protection safe defense privacy|2165229|1665
+drawn-robot|robot code bot ai chatbot assistant automation|2166894|2637
+drawn-cake|birthday cake entertainment cake birthday candles party celebration|2169531|2523
+drawn-globe|globe network world earth language web international|2172054|2726

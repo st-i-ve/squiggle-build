@@ -1,0 +1,52 @@
+// What features outside app.slint share with it: see EXTENDING.md.
+
+export struct MenuCommand {
+    name: string,
+    label: string,
+    keys: string,
+    // A number in Icons.menu.
+    icon: int,
+}
+
+export global Host {
+    // The full-page view in place of the page, such as "calendar". "": the page.
+    in-out property <string> view;
+    // What the header shows while a view is open.
+    in-out property <string> view-title;
+    // The panel on the right, such as "outline". "": none.
+    in-out property <string> panel;
+    in-out property <length> panel-w: 320px;
+    // Something in overlays.slint is open: it gets the mouse and the keys.
+    in-out property <string> overlay;
+
+    // The rows that features add to the page menu and to the menu at the bottom of the sidebar.
+    in property <[MenuCommand]> page-commands;
+    in property <[MenuCommand]> app-commands;
+
+    // The menu of a page is about to open: sees to it that its rows fit the page.
+    callback menu-for(page: int);
+    // Runs a command from extend.rs. Page -1 is the open one.
+    callback command(name: string, page: int);
+    // Puts the keyboard back into the page. Call it after closing an overlay or a panel.
+    callback focus-page;
+    // Every text input and FocusScope asks here first and accepts the key if this says so.
+    callback key(text: string, control: bool, shift: bool, alt: bool) -> bool;
+
+    // Counts up when the open dialog gets the keyboard back, after a question over it.
+    in-out property <int> dialog-asked;
+
+    // Counts up when the keyboard belongs to the whiteboard.
+    in-out property <int> board-asked;
+
+    // Shows a panel, or hides it if it is there already.
+    // Panels are about the page: there are none while a list has its place.
+    public function toggle-panel(name: string) {
+        if root.view != "" && root.view-title != "" { return; }
+        root.panel = root.panel == name ? "" : name;
+        if root.panel == "" { root.focus-page(); }
+    }
+    public function close-overlay() {
+        root.overlay = "";
+        root.focus-page();
+    }
+}

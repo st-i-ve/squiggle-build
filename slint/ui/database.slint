@@ -1,0 +1,3614 @@
+// The database: one set of rows, as a table, board, calendar, gallery or list. Rust places everything
+// (src/database.rs); this draws it and reports what the user does.
+//
+// `rows`, `all` and `cards` have everything and are only asked for single entries. What is drawn
+// comes from `near`, which has the entries around the screen: see `ask("near")`.
+
+import { Motion, Theme } from "theme.slint";
+import { SoftInput } from "field.slint";
+import { Icon } from "icons.slint";
+import { PageIcon } from "page-icon.slint";
+import { IconPicker } from "pickers.slint";
+import { TableIcons } from "table-icons.slint";
+import { Grab, LiveInput, MenuCard, MenuItem, MenuLine, MenuList } from "menu.slint";
+import { CellFace, CheckMark, Chip, DateMenu, DatePicker, DbCell, DbEntry, DbLists, DbOption, DbProp, DbRun, DbTag, Kinds, OptionPicker, PagePicker, PictureList, SettingsList, SmallButton, Ticking } from "database-parts.slint";
+import { DbArrow, DbTick, TimelineView } from "database-timeline.slint";
+import { DbStage, StageEditor } from "database-stages.slint";
+import { FormView } from "database-form.slint";
+import { ChartBlock, ChartView } from "database-chart.slint";
+import { CalendarView, DbDay } from "database-calendar.slint";
+import { DbHead, DbLine, DbRow, DbTile, GalleryView, GroupLine, ListLine, Paint, Twist } from "database-gallery.slint";
+
+export { DbCell, DbDay, DbEntry, DbHead, DbLine, DbOption, DbProp, DbRow, DbRun, DbStage, DbTag, DbTile }
+
+export struct DbView {
+    name: string,
+    // 0 table, 1 board, 2 calendar, 3 gallery, 4 list, 5 chart.
+    kind: int,
+    // The icon the user chose, for PageIcon, or -1.
+    icon: int,
+}
+
+export struct DbCard {
+    id: int,
+    // Among the cards of its group.
+    place: int,
+    y: length,
+    h: length,
+    title: string,
+    title-h: length,
+    paint: int,
+    lines: [DbLine],
+}
+
+export struct DbGroup {
+    id: int,
+    name: string,
+    tint: int,
+    x: length,
+    count: int,
+    // Of a stage: the most cards it should have, or 0.
+    most: int,
+    add-y: length,
+    cards: [DbCard],
+    near: [DbCard],
+}
+
+// A line of the filter menu.
+export struct DbRule {
+    // Its place among the rules, or -1 for the line that adds one to a group.
+    at: int,
+    // The group it is in, or 0.
+    group: int,
+    lead: string,
+    // What a click on the word in front changes, "and" or "or": 0 all rules, or a group. -1: nothing.
+    joint: int,
+    prop: int,
+    name: string,
+    kind: int,
+    op: int,
+    ops: [string],
+    needs-value: bool,
+    value: string,
+    date: int,
+}
+
+export struct DbSort {
+    prop: int,
+    name: string,
+    down: bool,
+}
+
+export struct DatabaseView {
+    name: string,
+    // It shows the rows of another database, which may not be there.
+    linked: bool,
+    lost: bool,
+    // Only rows with this text are shown.
+    search: string,
+    // Some rows stand under others.
+    tree: bool,
+    // The property that gives the rows their colour, or 0.
+    paint: int,
+    // The form: what it says, and the id of the row it fills in.
+    intro: string,
+    draft: int,
+    // The timeline: weeks, months or quarters, and days counted from 1970.
+    scale: int,
+    // Long text in the table goes on over three lines.
+    wrap: bool,
+    ticks: [DbTick],
+    arrows: [DbArrow],
+    first-day: int,
+    today-day: int,
+    day-w: length,
+    views: [DbView],
+    // Of all their names, for how wide the tabs are.
+    tab-chars: int,
+    active: int,
+    // Of the open view.
+    kind: int,
+    // The types of the columns that are shown.
+    kinds: [int],
+    // The columns that are shown, and all of them.
+    props: [DbProp],
+    all-props: [DbProp],
+    // The rows of the table, those that are drawn, and all there are, with all their cells.
+    rows: [DbRow],
+    near: [DbRow],
+    all: [DbRow],
+    heads: [DbHead],
+    // The gallery.
+    tiles: [DbTile],
+    tile-columns: int,
+    tile-w: length,
+    tile-h: length,
+    cover-h: length,
+    // 0 small, 1 medium, 2 large.
+    size: int,
+    // A property, 0 for chosen by itself, -1 for none.
+    cover: int,
+    fit: bool,
+    chart: ChartView,
+    groups: [DbGroup],
+    rules: [DbRule],
+    rule-count: int,
+    sorts: [DbSort],
+    templates: [DbOption],
+    // The property with the stages of the tasks, or 0, and those with a line above each level.
+    stage-prop: int,
+    stage-name: string,
+    stages: [DbStage],
+    // Tasks that are done are not shown.
+    hides-done: bool,
+    // The id of the property that makes the groups.
+    group: int,
+    // What divides the groups once more, or 0.
+    then: int,
+    // Rows and cards can be dragged from one group to another.
+    can-drop: bool,
+    // The calendar.
+    date-prop: int,
+    can-plan: bool,
+    week: bool,
+    days: [DbDay],
+    loose: [DbEntry],
+    loose-count: int,
+    // The id of the row the user made last.
+    made: int,
+    today: int,
+    // Where the rows of the table end.
+    rows-h: length,
+    // Of the rows or the groups, without the toolbar.
+    w: length,
+    h: length,
+}
+
+// Beside the name of an entry: opens its page.
+component OpenButton inherits Rectangle {
+    callback clicked;
+    property <float> shown;
+    init => { root.shown = 1; }
+    opacity: root.shown;
+    animate shown { duration: Theme.hover-in; easing: ease-out; }
+    width: word.preferred-width + 32px;
+    height: 24px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    background: area.has-hover ? Theme.raised : Theme.popover;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    transform-scale: area.pressed && !Motion.still ? 0.97 : 1;
+    animate transform-scale { duration: Theme.press; easing: Theme.ease; }
+    accessible-role: button;
+    accessible-label: "Open as a page";
+    accessible-action-default => { root.clicked(); }
+    Icon {
+        x: 6px;
+        y: 5px;
+        size: 14px;
+        source: TableIcons.file-text;
+        tint: area.has-hover ? Theme.text : Theme.muted;
+    }
+    word := Text {
+        x: 24px;
+        height: parent.height;
+        vertical-alignment: center;
+        text: "Open";
+        font-size: 12px;
+        color: area.has-hover ? Theme.text : Theme.muted;
+        accessible-role: none;
+    }
+    area := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            Motion.pointer = true;
+            root.clicked();
+        }
+    }
+}
+
+component ToolButton inherits Rectangle {
+    in property <image> icon;
+    // An icon the user chose, instead of the other one.
+    in property <int> own-icon: -1;
+    in property <string> label;
+    in property <bool> on;
+    // Only the icon.
+    in property <bool> short;
+    callback clicked;
+    width: root.short ? 28px : 32px + text.preferred-width;
+    height: 26px;
+    border-radius: 6px;
+    background: area.pressed || root.on ? Theme.selected : area.has-hover ? Theme.hover : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    if root.own-icon >= 0: PageIcon {
+        x: 7px;
+        y: 6px;
+        size: 14px;
+        icon: root.own-icon;
+        tint: root.on || area.has-hover ? Theme.text : Theme.muted;
+    }
+    if root.own-icon < 0: Icon {
+        x: 7px;
+        y: 6px;
+        size: 14px;
+        source: root.icon;
+        transform-scale: area.pressed && !Motion.still ? 0.86 : 1;
+        animate transform-scale { duration: Theme.press; easing: Theme.ease; }
+        tint: root.on || area.has-hover ? Theme.text : Theme.muted;
+    }
+    text := Text {
+        visible: !root.short;
+        x: 25px;
+        height: parent.height;
+        vertical-alignment: center;
+        text: root.label;
+        font-size: 13px;
+        color: root.on || area.has-hover ? Theme.text : Theme.muted;
+        accessible-role: none;
+    }
+    area := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            Motion.pointer = true;
+            root.clicked();
+        }
+    }
+}
+
+component FilterButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> faint;
+    callback clicked;
+    height: 26px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    background: area.has-hover ? Theme.raised : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    transform-scale: area.pressed && !Motion.still ? 0.97 : 1;
+    animate transform-scale { duration: Theme.press; easing: Theme.ease; }
+    accessible-role: button;
+    accessible-label: root.text;
+    Text {
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        vertical-alignment: center;
+        overflow: elide;
+        text: root.text;
+        font-size: 13px;
+        color: root.faint ? Theme.faint : Theme.text;
+        accessible-role: none;
+    }
+    area := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The inside of a card, for the card and for the copy under the pointer.
+component CardFace inherits Rectangle {
+    in property <DbCard> card;
+    in property <[DbProp]> props;
+    in property <bool> lit;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    background: root.lit ? Theme.card-lit : Theme.card;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    if root.card.paint > 0: Paint {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        border-radius: 7px;
+        tint: root.card.paint;
+    }
+    Text {
+        x: 10px;
+        y: 10px;
+        width: parent.width - 20px;
+        height: root.card.title-h;
+        wrap: word-wrap;
+        overflow: clip;
+        text: root.card.title == "" ? "Untitled" : root.card.title;
+        font-size: 14px;
+        color: root.card.title == "" ? Theme.faint : Theme.text;
+    }
+    for line[i] in root.card.lines: Rectangle {
+        x: 10px;
+        y: 10px + root.card.title-h + i * 26px + 4px;
+        width: parent.width - 20px;
+        height: 22px;
+        Icon {
+            y: 4px;
+            x: 0px;
+            size: 14px;
+            source: Kinds.icons[line.kind];
+            tint: Theme.faint;
+        }
+        CellFace {
+            x: 20px;
+            y: 0px;
+            width: parent.width - 20px;
+            height: parent.height;
+            cell: line.cell;
+            kind: line.kind;
+        }
+    }
+}
+
+export component DatabaseBlock inherits Rectangle {
+    in property <DatabaseView> view;
+    // The part of this block that is on the screen.
+    in property <length> view-top: 0px;
+    in property <length> view-height: 100000px;
+
+    callback action(name: string, a: int, b: int, text: string);
+    callback ask(name: string, a: float, b: float, text: string) -> int;
+    callback common-key(event: KeyEvent) -> bool;
+    callback leave(direction: int);
+
+    // The same values as in database.rs.
+    property <length> top: 80px;
+    property <length> row-h: 34px;
+    // The same for a row of the table, which can have room for more lines of text.
+    property <length> line-h: root.table && root.view.wrap ? 72px : root.row-h;
+    property <length> group-w: 260px;
+    property <length> group-step: 272px;
+    property <length> pad-x: 10px;
+
+    // ---- the table: the selected cell, by its place on the screen, or -1 ----
+    property <int> at-r: -1;
+    property <int> at-c;
+    property <bool> editing;
+    property <int> at-kind: root.view.props[root.at-c].kind;
+    property <bool> table: root.view.kind == 0;
+    property <bool> board: root.view.kind == 1;
+    property <bool> gallery: root.view.kind == 3 || root.view.kind == 8;
+    property <bool> timeline: root.view.kind == 6;
+    property <bool> form: root.view.kind == 7;
+    // The form was sent, and says so.
+    property <bool> sent;
+    // Its row can be deleted from the card, too.
+    property <bool> no-draft: root.form && root.view.draft == 0;
+    changed no-draft => {
+        if root.no-draft {
+            root.action("form-start", 0, 0, "");
+        }
+    }
+    // The property that the card opens with, by place, or -1.
+    property <int> card-open: -1;
+    property <bool> list: root.view.kind == 4;
+    property <bool> chart: root.view.kind == 5;
+    // No room for words beside the icons.
+    property <bool> narrow: root.width < 720px;
+    // The selected row by its id. Typing can move the row, in a sorted view, and the selection
+    // goes with it.
+    property <int> anchor;
+    property <int> row-id: root.view.rows[root.at-r].id;
+    changed row-id => { root.follow(); }
+    property <int> prop-id: root.view.props[root.at-c].id;
+    property <string> at-text: root.view.rows[root.at-r].cells[root.at-c].raw;
+    property <int> hover-r: -1;
+    property <int> hover-c: -1;
+    // The row or column in hand, by its place, and where it would go.
+    property <int> row-drag: -1;
+    property <int> row-drop;
+    property <DbTile> drop-spot;
+    property <int> col-drag: -1;
+    property <int> col-drop;
+    property <int> sizing: -1;
+    property <length> sizing-x;
+
+    // ---- the board ----
+    property <int> card-g: -1;
+    property <int> card-i;
+    property <int> drag-id;
+    property <int> drag-from;
+    property <DbCard> drag-card;
+    property <bool> dragging;
+    property <length> drag-x;
+    property <length> drag-y;
+    property <int> drop-g;
+    property <int> drop-i;
+    // The column in hand, by its place, and before which one it would go.
+    property <int> group-drag: -1;
+    property <int> group-drop;
+    property <bool> staged: root.board && root.view.stage-prop > 0 && root.view.stage-prop == root.view.group;
+    function open-stages(x: length) {
+        root.menu-x = x;
+        stages-menu.show();
+    }
+
+    // ---- shared by the menus ----
+    // The row or property a menu is about, by id, and where the menu opens.
+    property <int> menu-row;
+    property <int> menu-prop;
+    property <length> menu-x;
+    property <length> menu-y;
+    // The calendar's day. 0: today.
+    property <int> day;
+    property <int> list-day;
+    property <bool> searching: false;
+    // A row is being made: it is opened as soon as it is here.
+    property <bool> awaited;
+
+    property <bool> menu-shown: cell-menu.is-open || prop-menu.is-open || add-menu.is-open || filter-menu.is-open || sort-menu.is-open || group-menu.is-open || row-menu.is-open || card-menu.is-open || view-menu.is-open || new-view-menu.is-open || more-menu.is-open || paint-menu.is-open || columns-menu.is-open || template-menu.is-open || day-menu.is-open || totals-menu.is-open || settings-menu.is-open || layout-menu.is-open || chart-menu.is-open || icon-menu.is-open || stages-menu.is-open;
+    property <bool> focused: keys.has-focus || input.has-focus || root.menu-shown;
+
+    property <length> slide;
+    property <length> full-w: root.view.w + (root.table ? 44px : 0px);
+    property <length> max-slide: max(0px, root.full-w - root.width);
+    changed max-slide => { root.slide = min(root.slide, root.max-slide); }
+
+    // The first column stays in sight while the others go past it, unless it takes up most of the
+    // room.
+    property <length> first-w: root.view.props[0].w;
+    property <bool> frozen: root.table && root.slide > 0px && root.first-w < root.width * 0.6;
+    pure function x-at(x: length) -> length {
+        return root.frozen && x < root.first-w ? x : x + root.slide;
+    }
+
+    // Nothing of the page shines through: neither its drawings nor a line of it.
+    Rectangle {
+        x: -8px;
+        y: -4px;
+        width: parent.width + 16px;
+        height: parent.height + 8px;
+        border-radius: 8px;
+        background: Theme.page;
+    }
+
+    // Rust keeps drawn what is around the part that can be seen.
+    function look() {
+        root.ask("near", root.view-top / 1px, root.view-height / 1px, "");
+    }
+    init => { root.look(); }
+    changed view-top => { root.look(); }
+    changed view-height => { root.look(); }
+
+    changed at-text => {
+        if root.editing && !Kinds.is-number(root.at-kind) && input.text != root.at-text {
+            input.text = root.at-text;
+        }
+    }
+    property <int> made: root.view.made;
+    changed made => {
+        if root.awaited && root.made > 0 {
+            root.awaited = false;
+            root.menu-row = root.made;
+            if !root.table {
+                card-menu.show();
+            } else {
+                let place = root.ask("row-at", 0, 0, root.made);
+                if place >= 0 {
+                    root.select(place, 0);
+                    root.open-cell("", false);
+                }
+            }
+        }
+    }
+    property <int> row-count: root.view.rows.length;
+    changed row-count => { root.follow(); }
+    property <int> prop-count: root.view.props.length;
+    changed prop-count => {
+        root.editing = false;
+        root.at-c = min(root.at-c, root.prop-count - 1);
+    }
+    property <int> open-view: root.view.active;
+    changed open-view => {
+        root.editing = false;
+        root.at-r = -1;
+        root.card-g = -1;
+        root.slide = 0px;
+    }
+
+    public function enter(from: int) {
+        if root.board {
+            root.card-g = 0;
+            root.card-i = 0;
+        } else if (root.gallery || root.list) && root.view.rows.length > 0 {
+            root.pick-row(from > 0 ? 0 : root.view.rows.length - 1);
+        } else if root.table && root.view.rows.length > 0 {
+            root.select(from > 0 ? 0 : root.view.rows.length - 1, 0);
+        }
+        root.editing = false;
+        keys.focus();
+    }
+
+    // The gallery and the list: the keyboard goes to this row.
+    function pick-row(r: int) {
+        root.anchor = root.view.rows[r].id;
+        root.at-r = r;
+        root.editing = false;
+        keys.focus();
+        if !Motion.pointer {
+            root.ask("reveal", (root.top + root.view.rows[r].y) / 1px, (root.gallery ? root.view.tile-h : root.line-h) / 1px, "");
+        }
+    }
+
+    // Every entry is a page, as in Notion: it gets one when it is first opened. The right mouse
+    // button and the space bar show its properties here.
+    function open-row(id: int) {
+        root.action("row-open", id, 0, "");
+    }
+
+    function line-key(event: KeyEvent) -> EventResult {
+        let count = root.view.rows.length;
+        if event.text == Key.Escape {
+            root.stop(0);
+        } else if root.at-r < 0 {
+            if event.text == Key.UpArrow {
+                root.stop(-1);
+            } else if event.text == Key.DownArrow {
+                root.stop(1);
+            } else {
+                return EventResult.reject;
+            }
+        } else if event.text == Key.UpArrow || event.text == Key.DownArrow {
+            let by = event.text == Key.UpArrow ? -1 : 1;
+            let next = root.gallery ? root.ask("tile-step", root.at-r, by, "") : root.at-r + by;
+            if next >= 0 && next < count {
+                root.pick-row(next);
+            } else {
+                root.stop(by);
+            }
+        } else if root.gallery && event.text == Key.LeftArrow {
+            if root.at-r > 0 { root.pick-row(root.at-r - 1); }
+        } else if root.gallery && event.text == Key.RightArrow {
+            if root.at-r + 1 < count { root.pick-row(root.at-r + 1); }
+        } else if event.text == Key.Return {
+            if event.modifiers.control {
+                root.action("row-open", root.anchor, 0, "");
+            } else {
+                root.open-row(root.anchor);
+            }
+        } else if event.text == Key.Space {
+            root.open-card(root.anchor, 40px, root.top + root.view.rows[root.at-r].y + 40px);
+        } else {
+            return EventResult.reject;
+        }
+        return EventResult.accept;
+    }
+
+    function follow() {
+        if root.at-r >= 0 && root.row-id != root.anchor {
+            root.at-r = root.ask("row-at", 0, 0, root.anchor);
+            if root.at-r < 0 && root.editing {
+                // The filter hides it now.
+                root.stop(0);
+            }
+        }
+    }
+
+    function select(r: int, c: int) {
+        root.anchor = root.view.rows[r].id;
+        root.at-r = r;
+        root.at-c = c;
+        root.editing = false;
+        keys.focus();
+        if !Motion.pointer {
+            root.ask("reveal", (root.top + root.view.rows[r].y) / 1px, root.line-h / 1px, "");
+        }
+        if root.frozen && c == 0 {
+            return;
+        }
+        if root.view.props[c].x < root.slide + (root.frozen ? root.first-w : 0px) {
+            root.slide = max(0px, root.view.props[c].x - (root.frozen ? root.first-w : 0px));
+        } else if root.view.props[c].x + root.view.props[c].w > root.slide + root.width {
+            root.slide = min(root.max-slide, root.view.props[c].x + root.view.props[c].w - root.width);
+        }
+    }
+
+    // Starts editing the selected cell. `first` replaces the text; it is the key that was typed.
+    function open-cell(first: string, by-mouse: bool) {
+        if Kinds.is-fixed(root.at-kind) {
+            return;
+        }
+        if root.at-kind == 23 {
+            root.action("press", root.anchor, root.prop-id, "");
+            return;
+        }
+        if Kinds.typed(root.at-kind) {
+            root.editing = true;
+            input.text = first == "" ? root.at-text : first;
+            input.focus();
+            input.set-selection-offsets(1000000, 1000000);
+            if first != "" {
+                root.action("text", root.anchor, root.prop-id, first);
+            }
+        } else if root.at-kind == 6 {
+            root.tick(root.anchor, root.prop-id);
+        } else {
+            root.menu-row = root.anchor;
+            cell-menu.show();
+        }
+    }
+
+    function tick(row: int, prop: int) {
+        Ticking.now = true;
+        ticked.start();
+        root.action("check", row, prop, "");
+    }
+    ticked := Timer {
+        interval: 150ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            Ticking.now = false;
+        }
+    }
+
+    function stop(direction: int) {
+        root.at-r = -1;
+        root.card-g = -1;
+        root.editing = false;
+        root.leave(direction);
+    }
+
+    function step(by: int) {
+        if root.at-c + by >= 0 && root.at-c + by < root.view.props.length {
+            root.select(root.at-r, root.at-c + by);
+        } else if by > 0 && root.at-r + 1 < root.view.rows.length {
+            root.select(root.at-r + 1, 0);
+        } else if by < 0 && root.at-r > 0 {
+            root.select(root.at-r - 1, root.view.props.length - 1);
+        }
+    }
+
+    function up-down(by: int) {
+        if root.at-r + by >= 0 && root.at-r + by < root.view.rows.length {
+            root.select(root.at-r + by, root.at-c);
+        } else {
+            root.stop(by);
+        }
+    }
+
+    // Inserts a row, from a template if that is not 0.
+    function add-row(after: int, group: int, template: int) {
+        root.awaited = true;
+        root.action("row-add", after, group, template > 0 ? template : "");
+    }
+
+    function paste() {
+        clipboard.text = "";
+        clipboard.paste();
+        if root.ask("is-grid", 0, 0, clipboard.text) == 1 {
+            root.action("paste", root.anchor, root.prop-id, clipboard.text);
+        } else {
+            root.action("text", root.anchor, root.prop-id, clipboard.text);
+        }
+    }
+
+    function table-key(event: KeyEvent) -> EventResult {
+        if event.modifiers.control {
+            if event.text == "c" {
+                clipboard.text = root.at-text;
+                clipboard.select-all();
+                clipboard.copy();
+                return EventResult.accept;
+            }
+            if event.text == "v" {
+                root.paste();
+                return EventResult.accept;
+            }
+            if event.text == Key.Return && root.at-r >= 0 {
+                root.action("row-open", root.anchor, 0, "");
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+        if root.at-r < 0 {
+            if event.text == Key.UpArrow {
+                root.stop(-1);
+            } else if event.text == Key.DownArrow {
+                root.stop(1);
+            } else if event.text == Key.Escape {
+                root.stop(0);
+            } else {
+                return EventResult.reject;
+            }
+            return EventResult.accept;
+        }
+        if event.text == Key.LeftArrow {
+            if root.at-c > 0 { root.select(root.at-r, root.at-c - 1); }
+        } else if event.text == Key.RightArrow {
+            if root.at-c + 1 < root.view.props.length { root.select(root.at-r, root.at-c + 1); }
+        } else if event.text == Key.UpArrow {
+            root.up-down(-1);
+        } else if event.text == Key.DownArrow {
+            root.up-down(1);
+        } else if event.text == Key.Tab {
+            root.step(1);
+        } else if event.text == Key.Backtab {
+            root.step(-1);
+        } else if event.text == Key.Return || event.text == Key.F2 || (event.text == Key.Space && root.at-kind == 6) {
+            root.open-cell("", false);
+        } else if event.text == Key.Delete || event.text == Key.Backspace {
+            root.action("clear", root.anchor, root.prop-id, "");
+        } else if event.text == Key.Escape {
+            root.stop(0);
+        } else if Kinds.typed(root.at-kind) && !event.modifiers.alt && root.ask("printable", 0, 0, event.text) == 1 {
+            root.open-cell(event.text, false);
+        } else {
+            return EventResult.reject;
+        }
+        return EventResult.accept;
+    }
+
+    function pick-card(g: int, i: int) {
+        root.card-g = g;
+        root.card-i = max(0, min(i, root.view.groups[g].cards.length - 1));
+        if !Motion.pointer && root.view.groups[g].cards.length > 0 {
+            root.ask("reveal", (root.top + root.view.groups[g].cards[root.card-i].y) / 1px, root.view.groups[g].cards[root.card-i].h / 1px, "");
+        }
+        if root.view.groups[g].x < root.slide {
+            root.slide = root.view.groups[g].x;
+        } else if root.view.groups[g].x + root.group-w > root.slide + root.width {
+            root.slide = min(root.max-slide, root.view.groups[g].x + root.group-w - root.width);
+        }
+    }
+
+    function open-card(id: int, x: length, y: length) {
+        root.menu-row = id;
+        root.menu-x = x;
+        root.menu-y = y;
+        card-menu.show();
+    }
+
+    function board-key(event: KeyEvent) -> EventResult {
+        if event.text == Key.LeftArrow && root.card-g > 0 {
+            root.pick-card(root.card-g - 1, root.card-i);
+        } else if event.text == Key.RightArrow && root.card-g + 1 < root.view.groups.length {
+            root.pick-card(root.card-g + 1, root.card-i);
+        } else if event.text == Key.UpArrow {
+            if root.card-i > 0 { root.pick-card(root.card-g, root.card-i - 1); } else { root.stop(-1); }
+        } else if event.text == Key.DownArrow {
+            if root.card-i + 1 < root.view.groups[root.card-g].cards.length { root.pick-card(root.card-g, root.card-i + 1); } else { root.stop(1); }
+        } else if event.text == Key.Escape {
+            root.stop(0);
+        } else if event.text == Key.Return {
+            if root.view.groups[root.card-g].cards.length > 0 {
+                root.open-row(root.view.groups[root.card-g].cards[root.card-i].id);
+            }
+        } else if event.text == Key.Space {
+            if root.view.groups[root.card-g].cards.length > 0 {
+                root.open-card(root.view.groups[root.card-g].cards[root.card-i].id, root.view.groups[root.card-g].x - root.slide, root.top + root.view.groups[root.card-g].cards[root.card-i].y);
+            }
+        } else {
+            return EventResult.reject;
+        }
+        return EventResult.accept;
+    }
+
+    function go-to(date: int) {
+        root.day = date;
+        root.ask("calendar", 0, 0, date);
+    }
+
+    function open-day(date: int, x: length, y: length) {
+        root.list-day = date;
+        root.menu-x = x;
+        root.menu-y = y;
+        root.ask("day", 0, 0, date);
+        day-menu.show();
+    }
+
+    function calendar-key(event: KeyEvent) -> EventResult {
+        let at = root.day > 0 ? root.day : root.view.today;
+        if event.text == Key.LeftArrow {
+            root.go-to(root.ask("add-days", -1, 0, at));
+        } else if event.text == Key.RightArrow {
+            root.go-to(root.ask("add-days", 1, 0, at));
+        } else if event.text == Key.UpArrow {
+            root.go-to(root.ask("add-days", -7, 0, at));
+        } else if event.text == Key.DownArrow {
+            root.go-to(root.ask("add-days", 7, 0, at));
+        } else if event.text == Key.PageUp {
+            root.go-to(root.ask("turn", -1, 0, at));
+        } else if event.text == Key.PageDown {
+            root.go-to(root.ask("turn", 1, 0, at));
+        } else if event.text == Key.Home {
+            root.go-to(0);
+        } else if event.text == Key.Return {
+            root.open-day(at, 40px, root.top + 40px);
+        } else if event.text == Key.Escape {
+            root.stop(0);
+        } else {
+            return EventResult.reject;
+        }
+        return EventResult.accept;
+    }
+
+    function drop-row(place: int) {
+        let count = root.view.rows.length;
+        let from = root.view.rows[place];
+        let before = root.row-drop < count && root.view.rows[root.row-drop].id == from.id ? root.row-drop + 1 : root.row-drop;
+        if root.view.heads.length == 0 {
+            root.action("row-move", from.id, before < count ? root.view.rows[before].id : 0, "");
+        } else {
+            let to = root.ask("head-at", root.drag-y / 1px, 0, "");
+            root.action("card-drop", from.id, before < count && root.view.rows[before].group == to ? root.view.rows[before].id : 0, from.group + " " + to);
+        }
+    }
+
+    function drop-card() {
+        // Letting go just above itself is the same place.
+        let cards = root.view.groups[root.drop-g].cards;
+        let before = cards[root.drop-i].id == root.drag-id && root.drop-i < cards.length ? root.drop-i + 1 : root.drop-i;
+        root.action("card-drop", root.drag-id, before < cards.length ? cards[before].id : 0, root.drag-from + " " + root.view.groups[root.drop-g].id);
+    }
+
+    accessible-role: groupbox;
+    accessible-label: root.view.name == "" ? "Database" : root.view.name;
+
+    clipboard := TextInput {
+        visible: false;
+        width: 0px;
+        height: 0px;
+        single-line: false;
+    }
+
+    keys := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if root.common-key(event) {
+                return EventResult.accept;
+            }
+            Motion.pointer = false;
+            return root.board ? root.board-key(event) : root.table ? root.table-key(event) : root.view.kind == 2 ? root.calendar-key(event) : root.line-key(event);
+        }
+        changed has-focus => {
+            if !root.focused {
+                root.at-r = -1;
+                root.card-g = -1;
+            }
+        }
+    }
+
+    // ---- name ----
+    LiveInput {
+        x: 0px;
+        y: 4px;
+        width: parent.width;
+        height: 32px;
+        value: root.view.name;
+        placeholder: "Untitled database";
+        font-size: 18px;
+        font-weight: 700;
+        edited(text) => { root.action("name", 0, 0, text); }
+        accepted => { root.enter(1); }
+        key(event) => {
+            if root.common-key(event) {
+                return EventResult.accept;
+            }
+            if event.text == Key.Escape {
+                root.stop(0);
+                return EventResult.accept;
+            }
+            if event.text == Key.UpArrow {
+                root.stop(-1);
+                return EventResult.accept;
+            }
+            if event.text == Key.DownArrow {
+                root.enter(1);
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+    }
+
+    if root.view.linked && !root.view.lost: SmallButton {
+        x: parent.width - 26px;
+        y: 8px;
+        icon: TableIcons.external-link;
+        label: "Open the original database";
+        clicked => { root.action("source-open", 0, 0, ""); }
+    }
+
+    // ---- toolbar ----
+    // Tabs that do not fit show only their icon, and beyond that they scroll.
+    property <bool> short-tabs: root.view.tab-chars * 7px + root.view.views.length * 34px + 40px > root.width - tools.preferred-width;
+    Flickable {
+        x: 0px;
+        y: 42px;
+        width: min(tabs.preferred-width, root.width - tools.preferred-width - 8px);
+        height: 26px;
+        content-width: tabs.preferred-width;
+        content-height: self.height;
+        tabs := HorizontalLayout {
+            x: 0px;
+            y: 0px;
+            width: self.preferred-width;
+            height: 26px;
+            spacing: 2px;
+            for tab[i] in root.view.views: ToolButton {
+                icon: tab.kind == 0 ? TableIcons.table-2 : tab.kind == 1 ? TableIcons.square-kanban : tab.kind == 2 ? TableIcons.calendar-days : tab.kind == 3 ? TableIcons.gallery : tab.kind == 6 ? TableIcons.timeline : tab.kind == 7 ? TableIcons.form : tab.kind == 8 ? TableIcons.feed : tab.kind == 5 ? TableIcons.chart-column : TableIcons.list;
+                own-icon: tab.icon;
+                label: tab.name;
+                on: i == root.view.active;
+                short: root.narrow || (root.short-tabs && i != root.view.active);
+                clicked => {
+                    if i == root.view.active {
+                        root.menu-x = self.absolute-position.x - root.absolute-position.x;
+                        view-menu.show();
+                    } else {
+                        root.action("view", i, 0, "");
+                    }
+                }
+            }
+            ToolButton {
+                icon: TableIcons.plus;
+                label: "Add a view";
+                short: true;
+                clicked => {
+                    root.menu-x = self.absolute-position.x - root.absolute-position.x;
+                    new-view-menu.show();
+                }
+            }
+        }
+    }
+    tools := HorizontalLayout {
+        x: parent.width - self.width;
+        y: 42px;
+        width: self.preferred-width;
+        height: 26px;
+        spacing: 2px;
+        if root.timeline: ToolButton {
+            icon: TableIcons.calendar;
+            label: "Today";
+            short: root.narrow;
+            clicked => { root.see-today(); }
+        }
+        if root.timeline: ToolButton {
+            icon: TableIcons.timeline;
+            label: root.view.scale == 0 ? "Weeks" : root.view.scale == 1 ? "Months" : "Quarters";
+            short: root.narrow;
+            clicked => {
+                root.action("scale", mod(root.view.scale + 1, 3), 0, "");
+                root.see-today();
+            }
+        }
+        if root.gallery: ToolButton {
+            icon: TableIcons.layout-template;
+            label: "Layout";
+            short: root.narrow;
+            clicked => { layout-menu.show(); }
+        }
+        if root.chart: ToolButton {
+            icon: root.view.chart.shape == 1 ? TableIcons.chart-bar : root.view.chart.shape == 2 ? TableIcons.chart-line : root.view.chart.shape == 3 ? TableIcons.chart-pie : root.view.chart.shape == 4 ? TableIcons.hash : TableIcons.chart-column;
+            label: "Chart";
+            short: root.narrow;
+            clicked => { chart-menu.show(); }
+        }
+        if root.staged || (root.list && root.view.stage-prop > 0): ToolButton {
+            icon: TableIcons.workflow;
+            label: "Stages";
+            short: root.narrow;
+            clicked => { root.open-stages(self.absolute-position.x - root.absolute-position.x + self.width - 340px); }
+        }
+        if root.view.kind != 2 && !root.form && !(root.chart && root.view.chart.shape == 4): ToolButton {
+            icon: TableIcons.rows-3;
+            label: "Group";
+            on: !root.board && !root.chart && root.view.group > 0;
+            short: root.narrow;
+            clicked => { group-menu.show(); }
+        }
+        if !root.form && !root.searching && root.view.search == "": ToolButton {
+            icon: TableIcons.search;
+            label: "Search";
+            short: true;
+            clicked => { root.searching = true; }
+        }
+        if root.searching || root.view.search != "": Rectangle {
+            width: root.narrow ? 120px : 190px;
+            height: 26px;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: find.has-focus ? Theme.accent : Theme.border-strong;
+            animate border-color { duration: Theme.tick; easing: Theme.ease; }
+            Icon {
+                x: 7px;
+                y: 6px;
+                size: 14px;
+                source: TableIcons.search;
+                tint: Theme.faint;
+            }
+            find := LiveInput {
+                x: 27px;
+                y: 0px;
+                width: parent.width - 53px;
+                height: parent.height;
+                value: root.view.search;
+                placeholder: "Search";
+                font-size: 13px;
+                grab: root.searching;
+                edited(text) => { root.action("search", 0, 0, text); }
+                key(event) => {
+                    if event.text == Key.Escape {
+                        root.stop-search();
+                        return EventResult.accept;
+                    }
+                    return EventResult.reject;
+                }
+            }
+            SmallButton {
+                x: parent.width - 25px;
+                y: 1px;
+                icon: TableIcons.close;
+                label: "Stop searching";
+                clicked => { root.stop-search(); }
+            }
+        }
+        if !root.form: ToolButton {
+            icon: TableIcons.list-filter;
+            label: root.view.rule-count > 0 ? "Filter (" + root.view.rule-count + ")" : "Filter";
+            on: root.view.rule-count > 0;
+            short: root.narrow;
+            clicked => { filter-menu.show(); }
+        }
+        if !root.form: ToolButton {
+            icon: TableIcons.arrow-up-down;
+            label: root.view.sorts.length > 0 ? "Sort (" + root.view.sorts.length + ")" : "Sort";
+            on: root.view.sorts.length > 0;
+            short: root.narrow;
+            clicked => { sort-menu.show(); }
+        }
+        ToolButton {
+            icon: TableIcons.ellipsis;
+            label: "More";
+            short: true;
+            clicked => { more-menu.show(); }
+        }
+        if !root.form: ToolButton {
+            icon: TableIcons.plus;
+            label: "New";
+            clicked => {
+                root.menu-x = 0px;
+                root.menu-y = root.top;
+                if root.view.templates.length > 0 {
+                    template-menu.show();
+                } else {
+                    root.new-row(0);
+                }
+            }
+        }
+    }
+
+    // A quarter from the left, so that more of what comes is shown than of what was.
+    function see-today() {
+        root.slide = clamp((root.view.today-day - root.view.first-day) * root.view.day-w - root.width / 4, 0px, root.max-slide);
+    }
+
+    // `searching` goes last: it takes the field away that this may come from.
+    function stop-search() {
+        root.action("search", 0, 0, "");
+        root.searching = false;
+    }
+
+    // From the button in the toolbar.
+    function new-row(template: int) {
+        root.menu-x = 0px;
+        root.menu-y = root.top;
+        root.add-row(0, root.board ? root.view.groups[0].id : 0, template);
+    }
+
+    // ---- the content, with room for the row handle on the left ----
+    area := TouchArea {
+        x: -14px;
+        y: root.top;
+        width: parent.width + 14px;
+        height: parent.height - root.top;
+        changed mouse-x => {
+            root.hover-c = root.ask("col-at", root.x-at(self.mouse-x - 14px) / 1px, 0, "");
+        }
+        changed mouse-y => { root.hover-r = root.ask("y-at", self.mouse-y / 1px, 0, ""); }
+        pointer-event(event) => {
+            if event.kind != PointerEventKind.down || !root.table || self.mouse-x < 14px || self.mouse-x - 14px + root.slide > root.view.w {
+                return;
+            }
+            let row = root.ask("y-at", self.mouse-y / 1px, 0, "");
+            if row < 0 {
+                return;
+            }
+            Motion.pointer = true;
+            root.select(row, root.ask("col-at", root.x-at(self.mouse-x - 14px) / 1px, 0, ""));
+        }
+        // On release, so that a popup does not take the same click as "clicked outside".
+        clicked => {
+            if root.table && self.pressed-x >= 14px && root.at-r >= 0 && root.at-r == root.ask("y-at", self.pressed-y / 1px, 0, "") && self.pressed-x - 14px + root.slide <= root.view.w {
+                root.open-cell("", true);
+            }
+        }
+        scroll-event(event) => {
+            if root.max-slide == 0px {
+                return EventResult.reject;
+            }
+            if event.delta-x != 0px {
+                root.slide = clamp(root.slide - event.delta-x, 0px, root.max-slide);
+                return EventResult.accept;
+            }
+            if event.modifiers.shift {
+                root.slide = clamp(root.slide - event.delta-y, 0px, root.max-slide);
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+
+        frame := Rectangle {
+            x: 14px;
+            y: 0px;
+            width: root.width;
+            height: parent.height;
+            clip: true;
+
+            // ---- table ----
+            if root.table: Rectangle {
+                property <bool> here;
+                init => { self.here = true; }
+                opacity: self.here || !Motion.pointer ? 1 : 0;
+                animate opacity { duration: Theme.fade-in; easing: Theme.ease; }
+                x: -root.slide;
+                y: 0px;
+                width: root.full-w;
+                height: root.view.h;
+
+                for prop[c] in root.view.props: Rectangle {
+                    x: prop.x;
+                    y: 0px;
+                    width: prop.w;
+                    height: root.row-h;
+                    background: head.has-hover ? Theme.hover : transparent;
+                    animate background { duration: Theme.hover-in; easing: ease-out; }
+                    accessible-role: button;
+                    accessible-label: prop.name;
+                    Icon {
+                        x: root.pad-x;
+                        y: 10px;
+                        size: 14px;
+                        source: Kinds.icons[prop.kind];
+                        tint: Theme.faint;
+                    }
+                    Text {
+                        x: root.pad-x + 21px;
+                        width: parent.width - self.x - (prop.sort != 0 ? 26px : 6px);
+                        height: parent.height;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        text: prop.name == "" ? "Untitled" : prop.name;
+                        font-size: 12px;
+                        color: Theme.muted;
+                        accessible-role: none;
+                    }
+                    opacity: root.col-drag == c ? 0.4 : 1;
+                    if prop.sort != 0: Icon {
+                        x: parent.width - 22px;
+                        y: 10px;
+                        size: 14px;
+                        source: prop.sort > 0 ? TableIcons.arrow-up : TableIcons.arrow-down;
+                    }
+                    head := TouchArea {
+                        mouse-cursor: root.col-drag >= 0 ? MouseCursor.grabbing : MouseCursor.pointer;
+                        moved => {
+                            // The title stays the first.
+                            if c > 0 && abs((self.mouse-x - self.pressed-x) / 1px) > 5 {
+                                root.col-drag = c;
+                            }
+                            if root.col-drag >= 0 {
+                                let x = prop.x + self.mouse-x;
+                                let under = root.ask("col-at", x / 1px, 0, "");
+                                root.col-drop = max(1, x > root.view.props[under].x + root.view.props[under].w / 2 ? under + 1 : under);
+                                if x - root.slide > root.width - 24px {
+                                    root.slide = min(root.max-slide, root.slide + 12px);
+                                } else if x - root.slide < 24px {
+                                    root.slide = max(0px, root.slide - 12px);
+                                }
+                            }
+                        }
+                        clicked => {
+                            if root.col-drag < 0 {
+                                Motion.pointer = true;
+                                root.menu-prop = c;
+                                root.menu-x = prop.x - root.slide;
+                                prop-menu.show();
+                            }
+                        }
+                        pointer-event(event) => {
+                            if event.kind == PointerEventKind.up && root.col-drag >= 0 {
+                                root.col-drag = -1;
+                                if root.col-drop != c && root.col-drop != c + 1 {
+                                    root.action("property-move", prop.id, root.col-drop < root.view.props.length ? root.view.props[root.col-drop].id : 0, "");
+                                }
+                            } else if event.kind == PointerEventKind.cancel {
+                                root.col-drag = -1;
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    x: root.view.w + 4px;
+                    y: 3px;
+                    width: 28px;
+                    height: 28px;
+                    border-radius: 6px;
+                    background: add-prop.has-hover ? Theme.raised : transparent;
+                    animate background { duration: Theme.hover-in; easing: ease-out; }
+                    accessible-role: button;
+                    accessible-label: "Add a property";
+                    accessible-action-default => { add-prop.clicked(); }
+                    Icon {
+                        x: 6px;
+                        y: 6px;
+                        source: TableIcons.plus;
+                    }
+                    add-prop := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => {
+                            Motion.pointer = true;
+                            root.menu-x = root.view.w - root.slide + 4px;
+                            add-menu.show();
+                        }
+                    }
+                }
+                Rectangle {
+                    y: root.row-h - 1px;
+                    x: 0px;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border-strong;
+                }
+
+                for line in root.view.near: Rectangle {
+                    property <int> r: line.place;
+                    x: 0px;
+                    y: line.y;
+                    width: root.view.w;
+                    height: root.line-h;
+                    opacity: root.row-drag == self.r ? 0.4 : 1;
+                    animate y { duration: Theme.move; easing: Theme.ease-in-out; }
+                    if root.top + line.y < root.view-top + root.view-height && root.top + root.line-h + line.y > root.view-top: Rectangle {
+                        background: root.hover-r == r && area.has-hover ? Theme.surface1 : transparent;
+                        animate background { duration: Theme.hover-in; easing: ease-out; }
+                        if line.paint > 0: Paint { tint: line.paint; }
+                        if line.parent: Twist {
+                            x: 4px + line.depth * 20px;
+                            y: (parent.height - self.height) / 2;
+                            closed: line.closed;
+                            clicked => { root.action("sub-fold", line.id, 0, ""); }
+                        }
+                        for cell[c] in line.cells: CellFace {
+                            property <length> indent: c == 0 && root.view.tree ? 16px + line.depth * 20px : 0px;
+                            visible: !(root.editing && r == root.at-r && c == root.at-c);
+                            x: root.view.props[c].x + root.pad-x + self.indent;
+                            y: 0px;
+                            width: max(0px, root.view.props[c].w - 2 * root.pad-x - self.indent);
+                            height: root.line-h;
+                            wrap: root.view.wrap;
+                            cell: cell;
+                            kind: root.view.props[c].kind;
+                        }
+                        // It opens the row's page, a link or a linked page.
+                        if root.hover-r == r && area.has-hover && !root.editing && root.row-drag < 0 && (root.hover-c == 0 || ((Kinds.is-link(root.view.props[root.hover-c].kind) || root.view.props[root.hover-c].kind == 13 || root.view.props[root.hover-c].kind == 20) && line.cells[root.hover-c].text != "")): SmallButton {
+                            property <DbProp> prop: root.view.props[root.hover-c];
+                            x: self.prop.x + self.prop.w - 29px;
+                            y: 5px;
+                            under: Theme.popover;
+                            icon: root.hover-c == 0 ? TableIcons.file-text : TableIcons.external-link;
+                            label: root.hover-c == 0 ? "Open as a page" : "Open";
+                            clicked => { root.action(Kinds.is-link(self.prop.kind) ? "link-open" : self.prop.kind == 13 ? "page-open" : self.prop.kind == 20 ? "relation-open" : "row-open", line.id, self.prop.id, Kinds.is-link(self.prop.kind) ? line.cells[root.hover-c].raw : "0"); }
+                        }
+                        Rectangle {
+                            x: 0px;
+                            y: parent.height - 1px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Theme.border;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    x: 0px;
+                    y: root.view.rows-h;
+                    width: root.view.w;
+                    height: root.row-h;
+                    background: new-row.has-hover ? Theme.hover : transparent;
+                    animate background { duration: Theme.hover-in; easing: ease-out; }
+                    accessible-role: button;
+                    accessible-label: "New row";
+                    accessible-action-default => { root.add-row(0, 0, 0); }
+                    Icon {
+                        x: root.pad-x;
+                        y: 10px;
+                        size: 14px;
+                        source: TableIcons.plus;
+                        tint: Theme.faint;
+                    }
+                    Text {
+                        x: root.pad-x + 21px;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        text: "New";
+                        font-size: 14px;
+                        color: Theme.faint;
+                        accessible-role: none;
+                    }
+                    new-row := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => {
+                            Motion.pointer = true;
+                            root.add-row(0, 0, 0);
+                        }
+                    }
+                }
+
+                for prop[c] in root.view.props: Rectangle {
+                    x: prop.x + prop.w - 4px;
+                    y: 0px;
+                    width: 9px;
+                    height: root.view.rows-h;
+                    Rectangle {
+                        x: 3px;
+                        y: 0px;
+                        width: 1px;
+                        height: parent.height;
+                        background: Theme.border;
+                    }
+                    Rectangle {
+                        x: 3px;
+                        y: 0px;
+                        width: 2px;
+                        height: root.row-h;
+                        background: Theme.accent;
+                        visible: grip.has-hover && root.sizing < 0;
+                    }
+                    grip := TouchArea {
+                        height: root.row-h;
+                        y: 0px;
+                        mouse-cursor: MouseCursor.ew-resize;
+                        moved => {
+                            root.sizing = c;
+                            root.sizing-x = clamp(prop.w + self.mouse-x - self.pressed-x, 80px, 800px);
+                        }
+                        pointer-event(event) => {
+                            if event.kind == PointerEventKind.up && root.sizing == c {
+                                root.action("property-width", prop.id, round(root.sizing-x / 1px), "");
+                            }
+                            if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                                root.sizing = -1;
+                            }
+                        }
+                    }
+                }
+                // ---- groups ----
+                for head in root.view.heads: Rectangle {
+                    x: 0px;
+                    y: head.y;
+                    width: root.view.w + 1px;
+                    height: root.row-h;
+                    animate y { duration: Theme.move; easing: Theme.ease-in-out; }
+                    if root.top + head.y < root.view-top + root.view-height && root.top + root.row-h + head.y > root.view-top: GroupLine {
+                        head: head;
+                        can-add: root.view.can-drop;
+                        fold => { root.action("fold", head.id, 0, ""); }
+                        add => { root.add-row(0, head.id, 0); }
+                    }
+                }
+
+                // ---- totals ----
+                for prop[c] in root.view.props: Rectangle {
+                    x: prop.x;
+                    y: root.view.rows-h + root.row-h;
+                    width: prop.w;
+                    height: root.row-h;
+                    background: sum.has-hover ? Theme.hover : transparent;
+                    animate background { duration: Theme.hover-in; easing: ease-out; }
+                    accessible-role: button;
+                    accessible-label: prop.total == "" ? "Calculate " + prop.name : prop.total + " of " + prop.name + ": " + prop.total-value;
+                    Text {
+                        x: root.pad-x;
+                        width: parent.width - 2 * root.pad-x;
+                        height: parent.height;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        text: prop.total == "" ? (sum.has-hover ? "Calculate" : "") : prop.total + "  " + (prop.total-value == "" ? "-" : prop.total-value);
+                        font-size: 12px;
+                        color: prop.total == "" ? Theme.faint : Theme.muted;
+                        accessible-role: none;
+                    }
+                    sum := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => {
+                            Motion.pointer = true;
+                            root.menu-prop = c;
+                            root.menu-x = prop.x - root.slide;
+                            totals-menu.show();
+                        }
+                    }
+                }
+
+                // Where the row or column in hand will land.
+                if root.row-drag >= 0 && root.view.sorts.length == 0: Rectangle {
+                    x: 0px;
+                    y: (root.row-drop > 0 ? root.view.rows[root.row-drop - 1].y + root.line-h : root.view.rows[0].y) - 1px;
+                    width: root.view.w;
+                    height: 2px;
+                    background: Theme.accent;
+                }
+                if root.col-drag >= 0: Rectangle {
+                    x: (root.col-drop < root.view.props.length ? root.view.props[root.col-drop].x : root.view.w) - 1px;
+                    y: 0px;
+                    width: 2px;
+                    height: root.view.rows-h;
+                    background: Theme.accent;
+                }
+                if root.sizing >= 0: Rectangle {
+                    x: root.view.props[root.sizing].x + root.sizing-x - 1px;
+                    y: 0px;
+                    width: 2px;
+                    height: root.view.rows-h;
+                    background: Theme.accent;
+                }
+                if root.at-r >= 0 && root.focused: Rectangle {
+                    x: root.view.props[root.at-c].x;
+                    y: root.view.rows[root.at-r].y;
+                    width: root.view.props[root.at-c].w;
+                    height: root.line-h;
+                    border-width: 2px;
+                    border-color: Theme.accent;
+                    border-radius: 2px;
+                }
+            }
+
+            // ---- the first column over the others ----
+            if root.frozen: Rectangle {
+                x: 0px;
+                y: 0px;
+                width: root.first-w;
+                height: parent.height;
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: root.row-h;
+                    background: Theme.page;
+                    Icon {
+                        x: root.pad-x;
+                        y: 10px;
+                        size: 14px;
+                        source: Kinds.icons[0];
+                        tint: Theme.faint;
+                    }
+                    Text {
+                        x: root.pad-x + 21px;
+                        width: parent.width - self.x - 6px;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        text: root.view.props[0].name;
+                        font-size: 12px;
+                        color: Theme.muted;
+                    }
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        background: Theme.border-strong;
+                    }
+                    TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => {
+                            Motion.pointer = true;
+                            root.menu-prop = 0;
+                            root.menu-x = 0px;
+                            prop-menu.show();
+                        }
+                    }
+                }
+                for line in root.view.near: Rectangle {
+                    x: 0px;
+                    y: line.y;
+                    width: parent.width;
+                    height: root.line-h;
+                    background: Theme.page;
+                    opacity: root.row-drag == line.place ? 0.4 : 1;
+                    animate y { duration: Theme.move; easing: Theme.ease-in-out; }
+                    Rectangle {
+                        background: root.hover-r == line.place && area.has-hover ? Theme.surface1 : transparent;
+                        animate background { duration: Theme.hover-in; easing: ease-out; }
+                    }
+                    if line.paint > 0: Paint { tint: line.paint; }
+                    CellFace {
+                        visible: !(root.editing && line.place == root.at-r && root.at-c == 0);
+                        x: root.pad-x + (root.view.tree ? 16px + line.depth * 20px : 0px);
+                        y: 0px;
+                        width: max(0px, parent.width - self.x - root.pad-x);
+                        height: root.line-h;
+                        wrap: root.view.wrap;
+                        cell: line.cells[0];
+                        kind: 0;
+                    }
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        background: Theme.border;
+                    }
+                    if line.parent: Twist {
+                        x: 4px + line.depth * 20px;
+                        y: (parent.height - self.height) / 2;
+                        closed: line.closed;
+                        clicked => { root.action("sub-fold", line.id, 0, ""); }
+                    }
+                    if root.hover-r == line.place && root.hover-c == 0 && area.has-hover && !root.editing && root.row-drag < 0: OpenButton {
+                        x: parent.width - self.width - 5px;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.action("row-open", line.id, 0, ""); }
+                    }
+                    if root.at-r == line.place && root.at-c == 0 && root.focused: Rectangle {
+                        border-width: 2px;
+                        border-color: Theme.accent;
+                        border-radius: 2px;
+                    }
+                }
+                Rectangle {
+                    x: parent.width;
+                    y: 0px;
+                    width: 8px;
+                    height: root.view.rows-h;
+                    background: @linear-gradient(90deg, Theme.shadow.with-alpha(0.12) 0%, Theme.shadow.with-alpha(0) 100%);
+                }
+            }
+
+            // Lives as long as the block, so that it keeps the focus while the view changes.
+            input := SoftInput {
+                behind: Theme.page;
+                property <length> indent: root.at-c == 0 && root.view.tree ? 16px + root.view.rows[root.at-r].depth * 20px : 0px;
+                visible: root.editing;
+                x: root.view.props[root.at-c].x + root.pad-x - (root.at-c == 0 && root.frozen ? 0px : root.slide) + self.indent;
+                y: root.view.rows[root.at-r].y;
+                width: max(20px, root.view.props[root.at-c].w - 2 * root.pad-x - self.indent);
+                height: root.line-h;
+                vertical-alignment: center;
+                font-size: 14px;
+                ink: Theme.text;
+                label: root.view.props[root.at-c].name;
+                edited => { root.action("text", root.anchor, root.prop-id, self.text); }
+                key-pressed(event) => {
+                    if root.common-key(event) {
+                        return EventResult.accept;
+                    }
+                    Motion.pointer = false;
+                    if event.modifiers.control {
+                        if root.at-kind == 12 && (event.text == "b" || event.text == "i" || event.text == "u") {
+                            root.action("format", root.anchor, root.prop-id, event.text + " " + root.ask("chars", min(self.cursor-position-byte-offset, self.anchor-position-byte-offset), 0, self.text) + " " + root.ask("chars", max(self.cursor-position-byte-offset, self.anchor-position-byte-offset), 0, self.text));
+                            return EventResult.accept;
+                        }
+                        if event.text != "v" {
+                            return EventResult.reject;
+                        }
+                        clipboard.text = "";
+                        clipboard.paste();
+                        if root.ask("is-grid", 0, 0, clipboard.text) == 0 {
+                            return EventResult.reject;
+                        }
+                        root.action("paste", root.anchor, root.prop-id, clipboard.text);
+                        return EventResult.accept;
+                    }
+                    if event.text == Key.Escape {
+                        root.select(root.at-r, root.at-c);
+                    } else if event.text == Key.Tab {
+                        root.step(1);
+                    } else if event.text == Key.Backtab {
+                        root.step(-1);
+                    } else if event.text == Key.UpArrow {
+                        root.up-down(-1);
+                    } else if event.text == Key.DownArrow {
+                        root.up-down(1);
+                    } else if event.text == Key.Return {
+                        if root.at-r + 1 < root.view.rows.length {
+                            root.select(root.at-r + 1, root.at-c);
+                        } else {
+                            root.select(root.at-r, root.at-c);
+                        }
+                    } else {
+                        return EventResult.reject;
+                    }
+                    return EventResult.accept;
+                }
+                changed has-focus => {
+                    if !self.has-focus {
+                        root.editing = false;
+                        if !root.focused {
+                            root.at-r = -1;
+                        }
+                    }
+                }
+            }
+
+            // ---- board ----
+            if root.board: Rectangle {
+                property <bool> here;
+                init => { self.here = true; }
+                opacity: self.here || !Motion.pointer ? 1 : 0;
+                animate opacity { duration: Theme.fade-in; easing: Theme.ease; }
+                x: -root.slide;
+                y: 0px;
+                width: root.view.w;
+                height: root.view.h;
+
+                for group[g] in root.view.groups: Rectangle {
+                    x: group.x;
+                    y: 0px;
+                    width: root.group-w;
+                    height: root.view.h;
+                    border-radius: 8px;
+                    background: root.dragging && root.drop-g == g ? Theme.surface1 : transparent;
+                    opacity: root.group-drag == g ? 0.45 : 1;
+                    if root.staged && group.id > 0: Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: 32px;
+                        border-radius: 8px;
+                        background: head-area.has-hover && !root.dragging ? Theme.hover : transparent;
+                        animate background { duration: Theme.hover-in; easing: ease-out; }
+                        accessible-role: button;
+                        accessible-label: "Stage " + group.name;
+                        accessible-action-default => { root.open-stages(group.x - root.slide); }
+                        head-area := TouchArea {
+                            mouse-cursor: root.group-drag >= 0 ? MouseCursor.grabbing : MouseCursor.pointer;
+                            moved => {
+                                if root.group-drag < 0 && abs((self.mouse-x - self.pressed-x) / 1px) > 5 {
+                                    root.group-drag = g;
+                                }
+                                if root.group-drag >= 0 {
+                                    // The nearest gap between two columns. "No status" stays the first.
+                                    let first = root.view.groups[0].id == 0 ? 1 : 0;
+                                    root.group-drop = clamp(round((group.x + self.mouse-x) / root.group-step), first, root.view.groups.length);
+                                }
+                            }
+                            clicked => {
+                                if root.group-drag < 0 {
+                                    Motion.pointer = true;
+                                    root.open-stages(group.x - root.slide);
+                                }
+                            }
+                            pointer-event(event) => {
+                                if event.kind == PointerEventKind.up && root.group-drag >= 0 {
+                                    let to = root.group-drop;
+                                    let from = root.group-drag;
+                                    root.group-drag = -1;
+                                    if to != from && to != from + 1 {
+                                        root.action("stage-before", group.id, root.view.stage-prop, to < root.view.groups.length ? root.view.groups[to].id : "0");
+                                    }
+                                } else if event.kind == PointerEventKind.cancel {
+                                    root.group-drag = -1;
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        x: 2px;
+                        y: 6px;
+                        height: 20px;
+                        alignment: start;
+                        spacing: 8px;
+                        Chip {
+                            text: group.name == "" ? "Untitled" : group.name;
+                            tint: group.tint;
+                            max-width: 180px;
+                        }
+                        Text {
+                            vertical-alignment: center;
+                            text: group.most > 0 ? group.count + " of " + group.most : group.count;
+                            font-size: 12px;
+                            // More than there should be at a time.
+                            color: group.most > 0 && group.count > group.most ? Theme.tints[1] : Theme.faint;
+                        }
+                    }
+
+                    for card in group.near: Rectangle {
+                        property <int> i: card.place;
+                        x: 0px;
+                        y: card.y;
+                        width: parent.width;
+                        height: card.h;
+                        animate y { duration: Theme.move; easing: Theme.ease-in-out; }
+                        if root.top + card.y < root.view-top + root.view-height && root.top + card.y + card.h > root.view-top: Rectangle {
+                            opacity: root.dragging && root.drag-id == card.id && root.drag-from == group.id ? 0.35 : 1;
+                            accessible-role: button;
+                            accessible-label: card.title;
+                            CardFace {
+                                card: card;
+                                props: root.view.props;
+                                lit: card-area.has-hover && !root.dragging;
+                                border-color: root.card-g == g && root.card-i == i && root.focused ? Theme.accent : Theme.border-strong;
+                            }
+                            card-area := TouchArea {
+                                mouse-cursor: root.dragging ? MouseCursor.grabbing : MouseCursor.pointer;
+                                moved => {
+                                    if !root.dragging && abs((self.mouse-x - self.pressed-x) / 1px) + abs((self.mouse-y - self.pressed-y) / 1px) > 4 {
+                                        root.drag-id = card.id;
+                                        root.drag-from = group.id;
+                                        root.drag-card = card;
+                                        root.dragging = true;
+                                    }
+                                    if root.dragging {
+                                        // Near an edge, the board moves along.
+                                        if group.x + self.mouse-x - root.slide > root.width - 24px {
+                                            root.slide = min(root.max-slide, root.slide + 12px);
+                                        } else if group.x + self.mouse-x - root.slide < 24px {
+                                            root.slide = max(0px, root.slide - 12px);
+                                        }
+                                        root.drag-x = group.x + self.mouse-x - self.pressed-x;
+                                        root.drag-y = card.y + self.mouse-y - self.pressed-y;
+                                        root.drop-g = clamp(floor((group.x + self.mouse-x) / root.group-step), 0, root.view.groups.length - 1);
+                                        root.drop-i = root.ask("card-at", root.drop-g, (card.y + self.mouse-y) / 1px, "");
+                                    }
+                                }
+                                clicked => {
+                                    if !root.dragging {
+                                        Motion.pointer = true;
+                                        keys.focus();
+                                        root.card-g = g;
+                                        root.card-i = i;
+                                        root.open-row(card.id);
+                                    }
+                                }
+                                pointer-event(event) => {
+                                    if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                                        Motion.pointer = true;
+                                        keys.focus();
+                                        root.card-g = g;
+                                        root.card-i = i;
+                                        root.open-card(card.id, group.x - root.slide, root.top + card.y);
+                                    }
+                                    if event.kind == PointerEventKind.up && root.dragging {
+                                        Motion.pointer = true;
+                                        root.dragging = false;
+                                        root.drop-card();
+                                    } else if event.kind == PointerEventKind.cancel {
+                                        root.dragging = false;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        x: 0px;
+                        y: group.add-y;
+                        width: parent.width;
+                        height: 30px;
+                        border-radius: 8px;
+                        background: add-card.has-hover ? Theme.hover : transparent;
+                        animate background { duration: Theme.hover-in; easing: ease-out; }
+                        accessible-role: button;
+                        accessible-label: "New card in " + group.name;
+                        accessible-action-default => { add-card.clicked(); }
+                        animate y { duration: Theme.move; easing: Theme.ease-in-out; }
+                        Icon {
+                            x: 10px;
+                            y: 8px;
+                            size: 14px;
+                            source: TableIcons.plus;
+                            tint: Theme.faint;
+                        }
+                        Text {
+                            x: 31px;
+                            height: parent.height;
+                            vertical-alignment: center;
+                            text: "New";
+                            font-size: 14px;
+                            color: Theme.faint;
+                            accessible-role: none;
+                        }
+                        add-card := TouchArea {
+                            mouse-cursor: MouseCursor.pointer;
+                            clicked => {
+                                Motion.pointer = true;
+                                root.menu-x = group.x - root.slide;
+                                root.menu-y = root.top + group.add-y;
+                                root.add-row(0, group.id, 0);
+                            }
+                        }
+                    }
+                }
+
+                // Where the column will land.
+                if root.group-drag >= 0: Rectangle {
+                    x: root.group-drop * root.group-step - 7px;
+                    y: 0px;
+                    width: 2px;
+                    height: root.view.h;
+                    border-radius: 1px;
+                    background: Theme.accent;
+                }
+                // Where the card will land.
+                if root.dragging && root.view.sorts.length == 0: Rectangle {
+                    property <DbGroup> group: root.view.groups[root.drop-g];
+                    x: self.group.x;
+                    y: (root.drop-i < self.group.cards.length ? self.group.cards[root.drop-i].y : self.group.add-y) - 5px;
+                    width: root.group-w;
+                    height: 2px;
+                    border-radius: 1px;
+                    background: Theme.accent;
+                }
+                if root.dragging: CardFace {
+                    x: root.drag-x;
+                    y: root.drag-y;
+                    width: root.group-w;
+                    height: root.drag-card.h;
+                    card: root.drag-card;
+                    props: root.view.props;
+                    lit: true;
+                    transform-scale: Motion.still ? 1 : 1.02;
+                    drop-shadow-color: Theme.shadow-strong;
+                    drop-shadow-blur: 24px;
+                    drop-shadow-offset-y: 8px;
+                }
+            }
+
+            // ---- gallery ----
+            if root.gallery: GalleryView {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: root.view.h;
+                tiles: root.view.tiles;
+                heads: root.view.heads;
+                count: root.view.rows.length;
+                columns: max(1, root.view.tile-columns);
+                tile-w: root.view.tile-w;
+                tile-h: root.view.tile-h;
+                cover-h: root.view.cover-h;
+                fit: root.view.fit;
+                at: root.focused ? root.at-r : -1;
+                can-drop: root.view.can-drop;
+                sorted: root.view.sorts.length > 0;
+                drop: root.row-drop;
+                drop-tile: root.drop-spot;
+                open(tile) => {
+                    root.pick-row(tile.place);
+                    root.open-row(tile.id);
+                }
+                more(tile) => {
+                    root.pick-row(tile.place);
+                    root.open-card(tile.id, tile.x, root.top + tile.y + 40px);
+                }
+                fold(group) => { root.action("fold", group, 0, ""); }
+                add(group, x, y) => {
+                    root.menu-x = x;
+                    root.menu-y = root.top + y;
+                    root.add-row(0, group, 0);
+                }
+                drag(x, y) => {
+                    root.drag-y = y;
+                    root.row-drop = root.ask("tile-drop", x / 1px, y / 1px, "");
+                    let near = min(root.row-drop, root.view.rows.length - 1);
+                    root.drop-spot = {
+                        x: root.ask("tile-x", near, 0, "") * 1px,
+                        y: root.view.rows[near].y,
+                    };
+                }
+                let-go(place) => { root.drop-row(place); }
+            }
+
+            // ---- list ----
+            if root.list: Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: root.view.h;
+                for head in root.view.heads: GroupLine {
+                    x: 0px;
+                    y: head.y;
+                    width: parent.width;
+                    head: head;
+                    can-add: root.view.can-drop;
+                    fold => { root.action("fold", head.id, 0, ""); }
+                    add => { root.add-row(0, head.id, 0); }
+                }
+                for line in root.view.near: ListLine {
+                    x: 0px;
+                    y: line.y;
+                    width: parent.width;
+                    height: root.row-h;
+                    opacity: root.row-drag == line.place ? 0.4 : 1;
+                    animate y { duration: Theme.move; easing: Theme.ease-in-out; }
+                    line: line;
+                    kinds: root.view.kinds;
+                    picked: root.focused && root.at-r == line.place;
+                    tree: root.view.tree;
+                    fold => { root.action("sub-fold", line.id, 0, ""); }
+                    open => {
+                        root.pick-row(line.place);
+                        root.open-row(line.id);
+                    }
+                    more => {
+                        root.pick-row(line.place);
+                        root.open-card(line.id, 40px, root.top + line.y + 36px);
+                    }
+                }
+                MenuLine {
+                    x: 0px;
+                    y: root.view.rows-h + 3px;
+                    width: parent.width;
+                    icon: TableIcons.plus;
+                    label: "New";
+                    clicked => {
+                        root.menu-x = 40px;
+                        root.menu-y = root.top + root.view.rows-h;
+                        root.add-row(0, 0, 0);
+                    }
+                }
+                if root.row-drag >= 0 && root.view.sorts.length == 0: Rectangle {
+                    x: 0px;
+                    y: (root.row-drop > 0 ? root.view.rows[root.row-drop - 1].y + root.row-h : root.view.rows[0].y) - 1px;
+                    width: parent.width;
+                    height: 2px;
+                    background: Theme.accent;
+                }
+            }
+
+            if root.chart: ChartBlock {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: root.view.h;
+                view: root.view.chart;
+            }
+
+            // ---- timeline ----
+            if root.timeline: TimelineView {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: root.view.h;
+                rows: root.view.near;
+                heads: root.view.heads;
+                ticks: root.view.ticks;
+                arrows: root.view.arrows;
+                can-tie: true;
+                tie(before, y) => {
+                    let at = root.ask("y-at", y / 1px, 0, "");
+                    if at >= 0 { root.action("row-after", root.view.rows[at].id, before, ""); }
+                }
+                untie(row, before) => { root.action("row-after", row, before, ""); }
+                rows-h: root.view.rows-h;
+                first: root.view.first-day;
+                day-w: root.view.day-w;
+                slide: root.slide;
+                today: root.view.today-day;
+                tree: root.view.tree;
+                can-plan: root.view.can-plan;
+                can-drop: root.view.can-drop;
+                has-date: root.view.date-prop > 0;
+                at: root.focused ? root.at-r : -1;
+                go-today => { root.see-today(); }
+                look(from, to) => { root.ask("days", from, to, ""); }
+                plan(row, from, to) => { root.action("plan", row, from, to); }
+                open(line) => { root.open-row(line.id); }
+                fields(line, x) => {
+                    root.pick-row(line.place);
+                    root.open-card(line.id, x, root.top + line.y + 36px);
+                }
+                fold(group) => { root.action("fold", group, 0, ""); }
+                twist(row) => { root.action("sub-fold", row, 0, ""); }
+                add(group) => {
+                    root.menu-x = 40px;
+                    root.menu-y = root.top + 44px;
+                    root.add-row(0, group, 0);
+                }
+                MenuLine {
+                    x: 0px;
+                    y: root.view.rows-h + 3px;
+                    width: parent.width;
+                    icon: TableIcons.plus;
+                    label: "New";
+                    clicked => {
+                        root.menu-x = 40px;
+                        root.menu-y = root.top + root.view.rows-h;
+                        root.add-row(0, 0, 0);
+                    }
+                }
+            }
+
+            // ---- form ----
+            if root.form: FormView {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: root.view.h;
+                title: root.view.views[root.view.active].name == "Form" ? root.view.name : root.view.views[root.view.active].name;
+                intro: root.view.intro;
+                line: root.view.rows[0];
+                props: root.view.props;
+                sent: root.sent;
+                Grab {
+                    now => {
+                        if root.view.draft == 0 {
+                            root.action("form-start", 0, 0, "");
+                        }
+                    }
+                }
+                intro-edited(text) => { root.action("form-intro", 0, 0, text); }
+                edited(prop, text) => { root.action("text", root.view.draft, prop, text); }
+                check(prop) => { root.tick(root.view.draft, prop); }
+                choose(c, x, y) => {
+                    root.card-open = root.ask("prop-at", 0, 0, root.view.props[c].id);
+                    root.open-card(root.view.draft, x, root.top + y);
+                    root.card-open = -1;
+                }
+                hide(prop) => { root.action("hide", prop, 0, ""); }
+                send => {
+                    root.action("form-send", 0, 0, "");
+                    root.sent = true;
+                }
+                again => { root.sent = false; }
+            }
+
+            // ---- calendar ----
+            if root.view.kind == 2: CalendarView {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: root.view.h;
+                days: root.view.days;
+                loose: root.view.loose;
+                loose-count: root.view.loose-count;
+                week: root.view.week;
+                can-plan: root.view.can-plan;
+                has-date: root.view.date-prop > 0;
+                today: root.view.today;
+                day: root.day;
+                focused: root.focused;
+                open(id) => { root.open-row(id); }
+                fields(id, x, y) => {
+                    keys.focus();
+                    root.open-card(id, x, root.top + y);
+                }
+                drop(id, date) => { root.action("day-drop", id, date, ""); }
+                add(date, x, y) => {
+                    root.menu-x = x;
+                    root.menu-y = root.top + y;
+                    root.awaited = true;
+                    root.action("row-on", 0, date, "");
+                }
+                more(date, x, y) => { root.open-day(date, x, root.top + y); }
+                turn(by) => { root.go-to(root.ask("turn", by, 0, root.day)); }
+                go(date) => { root.go-to(date); }
+                set-week(on) => { root.action("calendar-week", on ? 1 : 0, 0, ""); }
+            }
+        }
+
+        // ---- row handle, on the edge ----
+        Rectangle {
+            visible: (root.table || root.list) && (area.has-hover || handle.pressed || row-menu.is-open) && self.r >= 0 && self.r < root.view.rows.length;
+            property <int> r: root.row-drag >= 0 ? root.row-drag : row-menu.is-open ? root.menu-row : root.hover-r;
+            x: 8px;
+            y: root.view.rows[self.r].y + 6px;
+            width: 12px;
+            height: 22px;
+            border-radius: 4px;
+            background: handle.has-hover || row-menu.is-open ? Theme.raised : Theme.popover;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            accessible-role: button;
+            accessible-label: "Row menu";
+            Icon {
+                x: -1px;
+                y: 4px;
+                size: 14px;
+                source: TableIcons.grip-vertical;
+            }
+            handle := TouchArea {
+                mouse-cursor: root.row-drag >= 0 ? MouseCursor.grabbing : MouseCursor.grab;
+                moved => {
+                    if root.row-drag < 0 && abs((self.mouse-y - self.pressed-y) / 1px) > 4 {
+                        root.row-drag = root.hover-r;
+                    }
+                    if root.row-drag >= 0 {
+                        root.drag-y = root.view.rows[root.row-drag].y + 6px + self.mouse-y;
+                        root.row-drop = root.ask("drop-at", root.drag-y / 1px, 0, "");
+                    }
+                }
+                clicked => {
+                    if root.row-drag < 0 {
+                        Motion.pointer = true;
+                        root.menu-row = root.hover-r;
+                        row-menu.show();
+                    }
+                }
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.up && root.row-drag >= 0 {
+                        Motion.pointer = true;
+                        root.drop-row(root.row-drag);
+                        root.row-drag = -1;
+                    } else if event.kind == PointerEventKind.cancel {
+                        root.row-drag = -1;
+                    }
+                }
+            }
+        }
+
+        thumb := Rectangle {
+            visible: root.max-slide > 0px && (area.has-hover || thumb-touch.pressed);
+            property <length> track: root.width - self.width;
+            x: 14px + self.track * (root.slide / max(1px, root.max-slide));
+            y: parent.height - 6px;
+            width: max(28px, root.width * (root.width / max(1px, root.full-w)));
+            height: 5px;
+            border-radius: 2.5px;
+            background: thumb-touch.has-hover || thumb-touch.pressed ? Theme.faint : Theme.raised;
+            thumb-touch := TouchArea {
+                moved => {
+                    root.slide = clamp(root.slide + (self.mouse-x - self.pressed-x) * (root.max-slide / max(1px, thumb.track)), 0px, root.max-slide);
+                }
+            }
+        }
+    }
+
+    // ---- a linked database that has nothing to show yet ----
+    if root.view.lost: Rectangle {
+        background: Theme.page;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        TouchArea { }
+        Icon {
+            x: 20px;
+            y: 20px;
+            source: TableIcons.table-2;
+            tint: Theme.muted;
+        }
+        Text {
+            x: 46px;
+            y: 18px;
+            text: "Pick the database to show here";
+            font-size: 14px;
+            font-weight: 600;
+            color: Theme.text;
+        }
+        PagePicker {
+            x: 10px;
+            y: 44px;
+            width: min(360px, parent.width - 20px);
+            icon: TableIcons.table-2;
+            hint: "Find a database";
+            nothing: "No database with this name";
+            find(text) => { root.ask("databases", 0, 0, text); }
+            pick(place) => { root.action("source-set", place, 0, ""); }
+        }
+    }
+
+    // ---- menus ----
+    // `close` always comes last: it takes the menu away, and with it the rest of the handler.
+    // Options or a date for the selected cell of the table.
+    cell-menu := PopupWindow {
+        property <DbProp> prop: root.view.props[root.at-c];
+        property <DbCell> cell: root.view.rows[root.at-r].cells[root.at-c];
+        x: root.view.props[root.at-c].x - root.slide;
+        y: root.top + root.view.rows[root.at-r].y + root.line-h + 2px;
+        width: 240px;
+        height: 380px;
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        if cell-menu.prop.kind == 5: MenuCard {
+            x: 0px;
+            y: 0px;
+            width: 240px;
+            height: dates.height;
+            dates := DateMenu {
+                cell: cell-menu.cell;
+                today: root.view.today;
+                act(name, text) => { root.action(name, root.anchor, root.prop-id, text); }
+                done => { cell-menu.close(); }
+            }
+        }
+        if cell-menu.prop.kind == 11 || cell-menu.prop.kind == 17: MenuCard {
+            x: 0px;
+            y: 0px;
+            width: 240px;
+            height: pictures.height;
+            pictures := PictureList {
+                cell: cell-menu.cell;
+                any-file: cell-menu.prop.kind == 17;
+                open(file) => { root.action("picture-open", 0, 0, file); }
+                remove(place) => { root.action("picture-remove", root.anchor, root.prop-id, place); }
+                add => {
+                    root.action("picture-choose", root.anchor, root.prop-id, "");
+                    cell-menu.close();
+                }
+            }
+        }
+        if cell-menu.prop.kind == 13: MenuCard {
+            x: 0px;
+            y: 0px;
+            width: 240px;
+            height: links.height;
+            links := PagePicker {
+                chosen: cell-menu.cell.tags;
+                find(text) => { root.ask("pages", 0, 0, text); }
+                pick(page) => { root.action("page-pick", root.anchor, root.prop-id, page); }
+                open(place) => {
+                    root.action("page-open", root.anchor, root.prop-id, place);
+                    cell-menu.close();
+                }
+            }
+        }
+        if cell-menu.prop.kind == 20: MenuCard {
+            x: 0px;
+            y: 0px;
+            width: 240px;
+            height: rows.height;
+            rows := PagePicker {
+                chosen: cell-menu.cell.tags;
+                hint: "Find a row";
+                nothing: cell-menu.prop.fixed ? "Rows are chosen on the other side" : "No row with this name";
+                icon: TableIcons.workflow;
+                marks: true;
+                find(text) => {
+                    root.ask("relatable", 0, 0, root.anchor + " " + root.prop-id + " " + text);
+                }
+                pick(row) => {
+                    root.action("relate", root.anchor, root.prop-id, row);
+                    cell-menu.close();
+                }
+                open(place) => {
+                    root.action("relation-open", root.anchor, root.prop-id, place);
+                    cell-menu.close();
+                }
+            }
+        }
+        if Kinds.has-options(cell-menu.prop.kind): MenuCard {
+            x: 0px;
+            y: 0px;
+            width: 240px;
+            height: choices.height;
+            choices := OptionPicker {
+                prop: cell-menu.prop;
+                marks: cell-menu.cell.marks;
+                named(name) => { return root.ask("option-named", root.ask("prop-at", 0, 0, root.prop-id), 0, name); }
+                pick(option) => {
+                    root.action("pick", root.anchor, root.prop-id, option);
+                    if Kinds.one-option(cell-menu.prop.kind) { cell-menu.close(); }
+                }
+                create(name) => {
+                    root.action("option-new", root.anchor, root.prop-id, name);
+                    if Kinds.one-option(cell-menu.prop.kind) { cell-menu.close(); }
+                }
+                rename(option, name) => { root.action("option-name", option, root.prop-id, name); }
+                paint(option, tint) => { root.action("option-tint", option, root.prop-id, tint); }
+                remove(option) => { root.action("option-delete", option, root.prop-id, ""); }
+            }
+        }
+    }
+
+    prop-menu := PopupWindow {
+        property <DbProp> prop: root.view.props[root.menu-prop];
+        property <bool> types;
+        property <bool> title: self.prop.kind == 0;
+        x: root.menu-x;
+        y: root.top + root.row-h + 2px;
+        width: 372px;
+        height: 400px;
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        function pick(name: string) {
+            if name == "type" {
+                prop-menu.types = true;
+                return;
+            }
+            if name == "filter" {
+                root.action("filter-add", prop-menu.prop.id, 0, "");
+                // Closes this menu too.
+                filter-menu.show();
+                return;
+            }
+            if name == "total" {
+                totals-menu.show();
+                return;
+            }
+            if name == "settings" {
+                settings-menu.show();
+                return;
+            }
+            if name == "up" {
+                root.action("sort", prop-menu.prop.id, prop-menu.prop.sort > 0 ? 0 : 1, "");
+            } else if name == "down" {
+                root.action("sort", prop-menu.prop.id, prop-menu.prop.sort < 0 ? 0 : -1, "");
+            } else if name == "group" {
+                root.action("group", prop-menu.prop.id == root.view.group ? 0 : prop-menu.prop.id, 0, "");
+            } else if name == "left" {
+                if root.menu-prop > 1 {
+                    root.action("property-move", prop-menu.prop.id, root.view.props[root.menu-prop - 1].id, "");
+                }
+            } else if name == "right" {
+                if root.menu-prop + 1 < root.view.props.length {
+                    root.action("property-move", prop-menu.prop.id, root.menu-prop + 2 < root.view.props.length ? root.view.props[root.menu-prop + 2].id : 0, "");
+                }
+            } else {
+                root.action(name, prop-menu.prop.id, 0, "");
+            }
+            prop-menu.close();
+        }
+        MenuCard {
+            x: 0px;
+            y: 0px;
+            width: prop-menu.types ? 372px : 220px;
+            height: prop-menu.types ? 12 * 28px + 8px : 44px + lines.count * 28px + (lines.more ? 28px : 0px);
+            if !prop-menu.types: LiveInput {
+                x: 13px;
+                y: 4px;
+                width: parent.width - 26px;
+                height: 32px;
+                value: prop-menu.prop.name;
+                placeholder: "Name";
+                grab: true;
+                edited(text) => { root.action("property-name", prop-menu.prop.id, 0, text); }
+                accepted => { prop-menu.close(); }
+            }
+            lines := Rectangle {
+                property <int> count: prop-menu.title ? 4 : 11;
+                property <bool> more: prop-menu.prop.settings.length > 0;
+                property <[MenuItem]> items: [
+                    { icon: TableIcons.arrow-up, label: "Sort ascending", name: "up", on: prop-menu.prop.sort > 0 },
+                    { icon: TableIcons.arrow-down, label: "Sort descending", name: "down", on: prop-menu.prop.sort < 0 },
+                    { icon: TableIcons.list-filter, label: "Filter", name: "filter" },
+                    { icon: TableIcons.sigma, label: "Calculate", name: "total" },
+                    { icon: TableIcons.rows-3, label: "Group by this", name: "group", on: prop-menu.prop.id == root.view.group },
+                    { icon: Kinds.icons[prop-menu.prop.kind], label: "Change type", name: "type" },
+                    { icon: TableIcons.arrow-left, label: "Move left", name: "left" },
+                    { icon: TableIcons.arrow-right, label: "Move right", name: "right" },
+                    { icon: TableIcons.eye, label: "Hide", name: "hide" },
+                    { icon: TableIcons.copy, label: "Duplicate", name: "property-copy" },
+                    { icon: TableIcons.trash-2, label: "Delete property", name: "property-delete", danger: true },
+                ];
+                x: 0px;
+                y: 40px;
+                width: parent.width;
+                height: (self.count + (self.more ? 1 : 0)) * 28px;
+                visible: !prop-menu.types;
+                if lines.more: MenuLine {
+                    x: 4px;
+                    y: 0px;
+                    width: parent.width - 8px;
+                    icon: TableIcons.settings;
+                    label: "Settings of this column";
+                    clicked => { prop-menu.pick("settings"); }
+                }
+                for item[i] in self.items: MenuLine {
+                    visible: i < lines.count;
+                    x: 4px;
+                    y: (i + (lines.more ? 1 : 0)) * 28px;
+                    width: parent.width - 8px;
+                    icon: item.icon;
+                    label: item.label;
+                    on: item.on;
+                    danger: item.danger;
+                    clicked => { prop-menu.pick(item.name); }
+                }
+            }
+            for kind[i] in prop-menu.types ? Kinds.menu : []: MenuLine {
+                x: 4px + floor(i / 12) * 184px;
+                y: 4px + mod(i, 12) * 28px;
+                width: 180px;
+                icon: Kinds.icons[kind];
+                label: Kinds.names[kind];
+                on: prop-menu.prop.kind == kind;
+                clicked => {
+                    root.action("property-type", prop-menu.prop.id, kind, "");
+                    if kind > 18 && kind != 22 {
+                        settings-menu.show();
+                    } else {
+                        prop-menu.close();
+                    }
+                }
+            }
+        }
+    }
+
+    totals-menu := PopupWindow {
+        property <DbProp> prop: root.view.props[root.menu-prop];
+        x: root.menu-x;
+        y: root.top + max(root.row-h, min(root.view.rows-h + root.row-h - self.height, root.view-top + root.view-height - root.top - self.height)) + 2px;
+        width: 180px;
+        height: (self.prop.totals.length + 1) * 28px + 8px;
+        MenuCard {
+            MenuLine {
+                x: 4px;
+                y: 4px;
+                width: parent.width - 8px;
+                icon: TableIcons.close;
+                label: "Nothing";
+                on: totals-menu.prop.total == "";
+                clicked => {
+                    root.action("total", totals-menu.prop.id, -1, "");
+                    totals-menu.close();
+                }
+            }
+            for total[i] in totals-menu.prop.totals: MenuLine {
+                x: 4px;
+                y: 32px + i * 28px;
+                width: parent.width - 8px;
+                icon: TableIcons.sigma;
+                label: total;
+                on: total == totals-menu.prop.total;
+                clicked => {
+                    root.action("total", totals-menu.prop.id, i, "");
+                    totals-menu.close();
+                }
+            }
+        }
+    }
+
+    settings-menu := PopupWindow {
+        x: root.menu-x;
+        y: root.top + root.row-h + 2px;
+        width: 320px;
+        height: 330px;
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        MenuCard {
+            x: 0px;
+            y: 0px;
+            width: 320px;
+            height: settings.height;
+            settings := SettingsList {
+                prop: root.view.props[root.menu-prop];
+                ask-choices(line) => { root.ask("choices", line, 0, self.prop.id); }
+                set(key, value) => { root.action("property-set", self.prop.id, 0, key + "\u{9}" + value); }
+                done => { settings-menu.close(); }
+            }
+        }
+    }
+
+    add-menu := PopupWindow {
+        x: root.menu-x;
+        y: root.top + root.row-h + 2px;
+        width: 372px;
+        height: 12 * 28px + 8px;
+        MenuCard {
+            for kind[i] in Kinds.menu: MenuLine {
+                x: 4px + floor(i / 12) * 184px;
+                y: 4px + mod(i, 12) * 28px;
+                width: 180px;
+                icon: Kinds.icons[kind];
+                label: Kinds.names[kind];
+                clicked => {
+                    root.action("property-add", kind, 0, "");
+                    root.slide = root.max-slide;
+                    if kind > 18 && kind != 22 {
+                        // It does nothing before it is told what.
+                        root.menu-prop = root.view.props.length - 1;
+                        settings-menu.show();
+                    } else {
+                        add-menu.close();
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- views ----
+    view-menu := PopupWindow {
+        property <DbView> tab: root.view.views[root.view.active];
+        x: max(0px, min(root.menu-x, root.width - self.width));
+        y: 72px;
+        width: 232px;
+        height: 220px;
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        MenuCard {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: 216px;
+            LiveInput {
+                x: 13px;
+                y: 4px;
+                width: parent.width - 26px;
+                height: 32px;
+                value: view-menu.tab.name;
+                placeholder: "Name of this view";
+                grab: true;
+                edited(text) => { root.action("view-name", 0, 0, text); }
+                accepted => { view-menu.close(); }
+            }
+            Rectangle {
+                x: 0px;
+                y: 38px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.border-strong;
+            }
+            for item[i] in [
+                { icon: TableIcons.image, label: "Change icon", name: "icon" },
+                { icon: TableIcons.arrow-left, label: "Move left", name: "left" },
+                { icon: TableIcons.arrow-right, label: "Move right", name: "right" },
+                { icon: TableIcons.copy, label: "Duplicate view", name: "view-copy" },
+                { icon: TableIcons.eye, label: "Show or hide properties", name: "columns" },
+                { icon: TableIcons.trash-2, label: "Delete view", name: "view-delete", danger: true },
+            ]: MenuLine {
+                property <bool> off: root.view.views.length < 2 && (i == 1 || i == 2 || i == 5);
+                x: 4px;
+                y: 43px + i * 28px;
+                width: parent.width - 8px;
+                opacity: self.off ? 0.4 : 1;
+                icon: item.icon;
+                label: item.label;
+                danger: item.danger;
+                clicked => {
+                    if self.off {
+                        return;
+                    }
+                    if item.name == "columns" {
+                        columns-menu.show();
+                        return;
+                    }
+                    if item.name == "icon" {
+                        icon-menu.show();
+                        view-menu.close();
+                        return;
+                    }
+                    if item.name == "left" {
+                        root.action("view-move", root.view.active, max(0, root.view.active - 1), "");
+                    } else if item.name == "right" {
+                        root.action("view-move", root.view.active, min(root.view.active + 1, root.view.views.length - 1), "");
+                    } else {
+                        root.action(item.name, 0, 0, "");
+                    }
+                    view-menu.close();
+                }
+            }
+        }
+    }
+
+    new-view-menu := PopupWindow {
+        x: max(0px, min(root.menu-x, root.width - self.width));
+        y: 72px;
+        width: 208px;
+        height: 288px;
+        MenuList {
+            label: "New view";
+            items: [
+                { icon: TableIcons.table-2, label: "Table", name: "0" },
+                { icon: TableIcons.square-kanban, label: "Board", name: "1" },
+                { icon: TableIcons.gallery, label: "Gallery", name: "3" },
+                { icon: TableIcons.list, label: "List", name: "4" },
+                { icon: TableIcons.calendar-days, label: "Calendar", name: "2" },
+                { icon: TableIcons.timeline, label: "Timeline", name: "6" },
+                { icon: TableIcons.chart-column, label: "Chart", name: "5" },
+                { icon: TableIcons.feed, label: "Feed", name: "8" },
+                { icon: TableIcons.form, label: "Form", name: "7" },
+                { icon: TableIcons.circle-check, label: "All task views", name: "tasks" },
+            ];
+            picked(name) => {
+                if name == "tasks" {
+                    root.action("task-views", 0, 0, "");
+                    new-view-menu.close();
+                    return;
+                }
+                root.action("view-add", name.to-float(), 0, "");
+                new-view-menu.close();
+            }
+        }
+    }
+
+    icon-menu := PopupWindow {
+        x: max(0px, min(root.menu-x, root.width - self.width));
+        y: 72px;
+        width: 340px;
+        height: 372px;
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        IconPicker {
+            x: 0px;
+            y: 0px;
+            icon: max(0, root.view.views[root.view.active].icon);
+            picked(icon) => {
+                root.action("view-icon", icon, 0, "");
+                icon-menu.close();
+            }
+            painted(icon) => { root.action("view-icon", icon, 0, ""); }
+            closed => { icon-menu.close(); }
+        }
+    }
+
+    // How the cards of a gallery look.
+    layout-menu := PopupWindow {
+        x: root.width - self.width;
+        y: 72px;
+        width: 228px;
+        height: 232px + 28px * root.view.all-props.length;
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        MenuCard {
+            from-right: true;
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: choices-of-layout.preferred-height;
+            choices-of-layout := VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                padding: 4px;
+                for name[i] in ["Small cards", "Medium cards", "Large cards"]: MenuLine {
+                    icon: TableIcons.gallery;
+                    label: name;
+                    on: root.view.size == i;
+                    clicked => { root.action("card-size", i, 0, ""); }
+                }
+                Rectangle {
+                    height: 26px;
+                    Text {
+                        x: 9px;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        text: "Cover";
+                        font-size: 12px;
+                        color: Theme.faint;
+                    }
+                }
+                MenuLine {
+                    icon: TableIcons.file-text;
+                    label: "Page cover or picture";
+                    on: root.view.cover == 0;
+                    clicked => { root.action("card-cover", 0, 0, ""); }
+                }
+                for prop in root.view.all-props: Rectangle {
+                    height: prop.kind == 11 ? 28px : 0px;
+                    if prop.kind == 11: MenuLine {
+                        icon: TableIcons.image;
+                        label: prop.name;
+                        on: root.view.cover == prop.id;
+                        clicked => { root.action("card-cover", prop.id, 0, ""); }
+                    }
+                }
+                MenuLine {
+                    icon: TableIcons.close;
+                    label: "No cover";
+                    on: root.view.cover < 0;
+                    clicked => { root.action("card-cover", -1, 0, ""); }
+                }
+                Rectangle {
+                    height: 9px;
+                    Rectangle {
+                        y: 4px;
+                        height: 1px;
+                        background: Theme.border-strong;
+                    }
+                }
+                MenuLine {
+                    icon: TableIcons.eye;
+                    label: "Show whole pictures";
+                    on: root.view.fit;
+                    clicked => { root.action("card-fit", 0, 0, ""); }
+                }
+            }
+        }
+    }
+
+    // The shape of a chart and the number it shows.
+    chart-menu := PopupWindow {
+        x: root.width - self.width;
+        y: 72px;
+        width: 228px;
+        height: choices-of-chart.preferred-height + 12px;
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        MenuCard {
+            from-right: true;
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: choices-of-chart.preferred-height;
+            choices-of-chart := VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                padding: 4px;
+                for line[i] in [
+                    { icon: TableIcons.chart-column, label: "Columns" },
+                    { icon: TableIcons.chart-bar, label: "Bars" },
+                    { icon: TableIcons.chart-line, label: "Line" },
+                    { icon: TableIcons.chart-pie, label: "Donut" },
+                    { icon: TableIcons.hash, label: "One number" },
+                ]: MenuLine {
+                    icon: line.icon;
+                    label: line.label;
+                    on: root.view.chart.shape == i;
+                    clicked => { root.action("chart-shape", i, 0, ""); }
+                }
+                Rectangle {
+                    height: 26px;
+                    Text {
+                        x: 9px;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        text: "Shows";
+                        font-size: 12px;
+                        color: Theme.faint;
+                    }
+                }
+                MenuLine {
+                    icon: TableIcons.rows-3;
+                    label: "Number of rows";
+                    on: root.view.chart.of == 0;
+                    clicked => { root.action("chart-of", 0, 0, ""); }
+                }
+                for prop in root.view.all-props: Rectangle {
+                    height: prop.kind == 2 || prop.kind == 7 ? 28px : 0px;
+                    if prop.kind == 2 || prop.kind == 7: MenuLine {
+                        icon: Kinds.icons[prop.kind];
+                        label: prop.name;
+                        on: root.view.chart.of == prop.id;
+                        clicked => { root.action("chart-of", prop.id, 0, ""); }
+                    }
+                }
+                if root.view.chart.of > 0: Rectangle {
+                    height: 9px;
+                    Rectangle {
+                        y: 4px;
+                        height: 1px;
+                        background: Theme.border-strong;
+                    }
+                }
+                for line in root.view.chart.of > 0 ? [
+                    { label: "Sum", name: "sum" },
+                    { label: "Average", name: "average" },
+                    { label: "Median", name: "median" },
+                    { label: "Smallest", name: "min" },
+                    { label: "Largest", name: "max" },
+                ] : []: MenuLine {
+                    icon: TableIcons.sigma;
+                    label: line.label;
+                    on: root.view.chart.total == line.name;
+                    clicked => { root.action("chart-total", 0, 0, line.name); }
+                }
+            }
+        }
+    }
+
+    more-menu := PopupWindow {
+        x: root.width - self.width;
+        y: 72px;
+        width: 208px;
+        height: ((root.table ? 5 : 4) + (root.view.stage-prop > 0 ? 1 : 0)) * 28px + 8px;
+        MenuList {
+            label: "More";
+            items: root.table ? [
+                { icon: TableIcons.palette, label: "Colour rows by", name: "paint" },
+                { icon: TableIcons.rows-3, label: "Wrap long text", name: "wrap", on: root.view.wrap },
+                { icon: TableIcons.eye, label: "Show or hide columns", name: "columns" },
+                { icon: TableIcons.download, label: "Save as CSV", name: "csv-save" },
+                { icon: TableIcons.upload, label: "Add rows from CSV", name: "csv-read" },
+                { icon: TableIcons.circle-check, label: "Hide finished tasks", name: "hide-done", on: root.view.hides-done },
+            ] : [
+                { icon: TableIcons.palette, label: "Colour rows by", name: "paint" },
+                { icon: TableIcons.eye, label: "Show or hide columns", name: "columns" },
+                { icon: TableIcons.download, label: "Save as CSV", name: "csv-save" },
+                { icon: TableIcons.upload, label: "Add rows from CSV", name: "csv-read" },
+                { icon: TableIcons.circle-check, label: "Hide finished tasks", name: "hide-done", on: root.view.hides-done },
+            ];
+            picked(name) => {
+                if name == "columns" {
+                    columns-menu.show();
+                } else if name == "paint" {
+                    paint-menu.show();
+                } else {
+                    root.action(name, 0, 0, "");
+                    more-menu.close();
+                }
+            }
+        }
+    }
+
+    // The stages of this project.
+    stages-menu := PopupWindow {
+        x: max(0px, min(root.menu-x, root.width - self.width));
+        y: 72px;
+        width: 340px;
+        height: 476px;
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        StageEditor {
+            x: 0px;
+            y: 0px;
+            name: root.view.stage-name;
+            stages: root.view.stages;
+            act(name, a, text) => { root.action(name, a, root.view.stage-prop, text); }
+            done => { stages-menu.close(); }
+        }
+    }
+
+    paint-menu := PopupWindow {
+        x: root.width - self.width;
+        y: 72px;
+        width: 208px;
+        height: (root.view.all-props.length + 1) * 28px + 8px;
+        MenuCard {
+            from-right: true;
+            MenuLine {
+                x: 4px;
+                y: 4px;
+                width: parent.width - 8px;
+                icon: TableIcons.close;
+                label: "No colour";
+                on: root.view.paint == 0;
+                clicked => {
+                    root.action("paint", 0, 0, "");
+                    paint-menu.close();
+                }
+            }
+            // Only choices and boxes have a colour to give.
+            for prop[i] in root.view.all-props: MenuLine {
+                x: 4px;
+                y: 32px + i * 28px;
+                width: parent.width - 8px;
+                icon: Kinds.icons[prop.kind];
+                label: prop.name;
+                on: prop.id == root.view.paint;
+                opacity: Kinds.has-options(prop.kind) || prop.kind == 6 ? 1 : 0.4;
+                clicked => {
+                    if Kinds.has-options(prop.kind) || prop.kind == 6 {
+                        root.action("paint", prop.id, 0, "");
+                        paint-menu.close();
+                    }
+                }
+            }
+        }
+    }
+
+    columns-menu := PopupWindow {
+        x: root.width - self.width;
+        y: 72px;
+        width: 208px;
+        height: root.view.all-props.length * 28px + 8px;
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        MenuCard {
+            from-right: true;
+            for prop[i] in root.view.all-props: MenuLine {
+                x: 4px;
+                y: 4px + i * 28px;
+                width: parent.width - 8px;
+                icon: Kinds.icons[prop.kind];
+                label: prop.name;
+                on: !prop.hidden;
+                opacity: prop.kind == 0 ? 0.4 : 1;
+                clicked => { root.action("hide", prop.id, 0, ""); }
+            }
+        }
+    }
+
+    template-menu := PopupWindow {
+        x: root.width - self.width;
+        y: 72px;
+        width: 260px;
+        height: (root.view.templates.length + 1) * 28px + 8px;
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        MenuCard {
+            from-right: true;
+            MenuLine {
+                x: 4px;
+                y: 4px;
+                width: parent.width - 8px;
+                icon: TableIcons.plus;
+                label: "Empty row";
+                // `awaited` opens the new row, which closes this menu too.
+                clicked => { root.new-row(0); }
+            }
+            for template[i] in root.view.templates: Rectangle {
+                x: 4px;
+                y: 32px + i * 28px;
+                width: parent.width - 8px;
+                height: 28px;
+                MenuLine {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width - 28px - every.width;
+                    icon: TableIcons.layout-template;
+                    label: template.name == "" ? "Untitled" : template.name;
+                    clicked => { root.new-row(template.id); }
+                }
+                // A click goes on to the next: never, every day, week, month.
+                every := Rectangle {
+                    x: parent.width - 28px - self.width;
+                    y: 2px;
+                    width: 30px + (template.tint > 0 ? often.preferred-width : 0px);
+                    height: 24px;
+                    border-radius: 5px;
+                    background: every-area.has-hover ? Theme.raised : transparent;
+                    animate background { duration: Theme.hover-in; easing: ease-out; }
+                    accessible-role: button;
+                    accessible-label: template.tint > 0 ? "Makes a row every " + often.text : "Repeat this template";
+                    accessible-action-default => { root.action("template-every", template.id, mod(template.tint + 1, 4), root.view.today); }
+                    Icon {
+                        x: 6px;
+                        y: 5px;
+                        size: 14px;
+                        source: TableIcons.repeat;
+                        tint: template.tint > 0 ? Theme.accent : Theme.faint;
+                    }
+                    often := Text {
+                        x: 24px;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        visible: template.tint > 0;
+                        text: template.tint == 1 ? "day" : template.tint == 2 ? "week" : "month";
+                        font-size: 12px;
+                        color: Theme.accent;
+                        accessible-role: none;
+                    }
+                    every-area := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => { root.action("template-every", template.id, mod(template.tint + 1, 4), root.view.today); }
+                    }
+                }
+                SmallButton {
+                    x: parent.width - 26px;
+                    y: 2px;
+                    icon: TableIcons.close;
+                    label: "Delete this template";
+                    clicked => { root.action("template-delete", template.id, 0, ""); }
+                }
+            }
+        }
+    }
+
+    // All entries of one day.
+    day-menu := PopupWindow {
+        property <int> current: -1;
+        x: min(root.menu-x, root.width - self.width);
+        y: root.menu-y;
+        width: 260px;
+        height: 8px + min(10, DbLists.day.length) * 28px + 60px;
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        function open(id: int) {
+            root.open-row(id);
+        }
+        function add() {
+            root.awaited = true;
+            root.action("row-on", 0, root.list-day, "");
+        }
+        MenuCard {
+            FocusScope {
+                init => { self.focus(); }
+                key-pressed(event) => {
+                    if event.text == Key.DownArrow {
+                        day-menu.current = min(day-menu.current + 1, DbLists.day.length - 1);
+                    } else if event.text == Key.UpArrow {
+                        day-menu.current = max(day-menu.current - 1, 0);
+                    } else if event.text == Key.Return {
+                        if day-menu.current >= 0 {
+                            day-menu.open(DbLists.day[day-menu.current].id);
+                        } else if root.view.can-plan {
+                            day-menu.add();
+                        }
+                    } else {
+                        return EventResult.reject;
+                    }
+                    return EventResult.accept;
+                }
+            }
+            Text {
+                x: 13px;
+                y: 4px;
+                height: 28px;
+                vertical-alignment: center;
+                text: mod(root.list-day, 100) + " " + Kinds.months[mod(floor(root.list-day / 100), 100) - 1];
+                font-size: 13px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            Flickable {
+                x: 0px;
+                y: 32px;
+                width: parent.width;
+                height: min(10, DbLists.day.length) * 28px;
+                content-width: self.width;
+                content-height: DbLists.day.length * 28px;
+                mouse-drag-pan-enabled: false;
+                for entry[i] in DbLists.day: MenuLine {
+                    x: 4px;
+                    y: i * 28px;
+                    width: 252px;
+                    icon: TableIcons.file-text;
+                    label: entry.title == "" ? "Untitled" : entry.title;
+                    lit: self.has-hover || i == day-menu.current;
+                    clicked => { day-menu.open(entry.id); }
+                }
+            }
+            if root.view.can-plan: MenuLine {
+                x: 4px;
+                y: parent.height - 32px;
+                width: parent.width - 8px;
+                icon: TableIcons.plus;
+                label: "New on this day";
+                clicked => { day-menu.add(); }
+            }
+        }
+    }
+
+    group-menu := PopupWindow {
+        // Choosing what divides the groups once more.
+        property <bool> then;
+        property <bool> can-then: root.table && root.view.group != 0;
+        x: root.width - self.width;
+        y: 72px;
+        width: 208px;
+        height: (root.view.all-props.length + (root.table ? 1 : 0) + (self.can-then ? 1 : 0)) * 28px + 8px;
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        MenuCard {
+            from-right: true;
+            if root.table: MenuLine {
+                x: 4px;
+                y: 4px;
+                width: parent.width - 8px;
+                icon: TableIcons.close;
+                label: group-menu.then ? "No groups inside" : "No groups";
+                on: (group-menu.then ? root.view.then : root.view.group) == 0;
+                clicked => {
+                    root.action(group-menu.then ? "group-then" : "group", 0, 0, "");
+                    group-menu.close();
+                }
+            }
+            // Properties that cannot make groups are dimmed.
+            for prop[i] in root.view.all-props: MenuLine {
+                property <bool> can: group-menu.then ? prop.id != root.view.group && prop.kind != 4 && prop.kind != 11 && prop.kind != 22 : prop.can-group;
+                x: 4px;
+                y: 4px + (root.table ? i + 1 : i) * 28px;
+                width: parent.width - 8px;
+                icon: Kinds.icons[prop.kind];
+                label: prop.name;
+                on: prop.id == (group-menu.then ? root.view.then : root.view.group);
+                opacity: self.can ? 1 : 0.4;
+                clicked => {
+                    if self.can {
+                        root.action(group-menu.then ? "group-then" : "group", prop.id, 0, "");
+                        group-menu.close();
+                    }
+                }
+            }
+            if group-menu.can-then: MenuLine {
+                x: 4px;
+                y: parent.height - 32px;
+                width: parent.width - 8px;
+                icon: group-menu.then ? TableIcons.arrow-left : TableIcons.arrow-right;
+                label: group-menu.then ? "Back to the groups" : "Groups inside these";
+                clicked => { group-menu.then = !group-menu.then; }
+            }
+        }
+    }
+
+    sort-menu := PopupWindow {
+        x: root.width - self.width;
+        y: 72px;
+        width: 240px;
+        height: root.view.all-props.length * 28px + 8px;
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        MenuCard {
+            from-right: true;
+            // Each click goes on: up, down, off.
+            for prop[i] in root.view.all-props: Rectangle {
+                x: 4px;
+                y: 4px + i * 28px;
+                width: parent.width - 8px;
+                height: 28px;
+                MenuLine {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    icon: Kinds.icons[prop.kind];
+                    label: prop.name;
+                    clicked => { root.action("sort", prop.id, prop.sort == 0 ? 1 : prop.sort > 0 ? -1 : 0, ""); }
+                }
+                Text {
+                    x: parent.width - self.width - 9px;
+                    height: parent.height;
+                    vertical-alignment: center;
+                    text: prop.sort > 0 ? "Ascending" : prop.sort < 0 ? "Descending" : "";
+                    font-size: 12px;
+                    color: Theme.muted;
+                }
+            }
+        }
+    }
+
+    filter-menu := PopupWindow {
+        // 0 the rules; 1 a property for a new rule; for one rule: 2 its property, 3 its
+        // comparison, 4 its option, 5 its date.
+        property <int> page: root.view.rules.length == 0 ? 1 : 0;
+        // Its line, and the group a new rule goes into: -1 is a new one.
+        property <int> at;
+        property <int> group;
+        property <DbRule> rule: root.view.rules[self.at];
+        // The place of the rule's property.
+        property <int> prop-at;
+        property <length> list-h: self.page == 0 ? root.view.rules.length * 34px + 64px : self.page == 3 ? self.rule.ops.length * 28px : root.view.all-props.length * 28px;
+        x: root.width - self.width;
+        y: 72px;
+        width: min(480px, root.width);
+        height: max(320px, self.list-h + 8px);
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        MenuCard {
+            from-right: true;
+            x: parent.width - self.width;
+            y: 0px;
+            width: filter-menu.page == 0 ? parent.width : 240px;
+            height: filter-menu.page == 4 ? options.height : filter-menu.page == 5 ? 268px : filter-menu.list-h + 8px;
+
+            if filter-menu.page == 0: Rectangle {
+                for rule[i] in root.view.rules: Rectangle {
+                    x: 4px;
+                    y: 4px + i * 34px;
+                    width: parent.width - 8px;
+                    height: 34px;
+                    // Beside the rules of a group.
+                    if rule.group > 0: Rectangle {
+                        x: 1px;
+                        y: 0px;
+                        width: 2px;
+                        height: parent.height;
+                        background: Theme.faint;
+                    }
+                    if rule.at < 0: MenuLine {
+                        x: 58px;
+                        y: 3px;
+                        width: 200px;
+                        icon: TableIcons.plus;
+                        label: "Add to this group";
+                        clicked => {
+                            filter-menu.group = rule.group;
+                            filter-menu.page = 1;
+                        }
+                    }
+                    if rule.joint < 0: Text {
+                        x: 9px;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        text: rule.lead;
+                        font-size: 13px;
+                        color: Theme.muted;
+                    }
+                    // The second rule decides how all of them are joined.
+                    if rule.joint >= 0: ToolButton {
+                        x: 4px;
+                        y: 4px;
+                        width: 52px;
+                        icon: TableIcons.arrow-up-down;
+                        label: rule.lead;
+                        clicked => { root.action("filter-any", rule.joint, 0, ""); }
+                    }
+                    if rule.at >= 0: FilterButton {
+                        x: 58px;
+                        y: 4px;
+                        width: 110px;
+                        text: rule.name;
+                        clicked => {
+                            filter-menu.at = i;
+                            filter-menu.page = 2;
+                        }
+                    }
+                    if rule.at >= 0: FilterButton {
+                        x: 172px;
+                        y: 4px;
+                        width: 116px;
+                        text: rule.ops[rule.op];
+                        clicked => {
+                            filter-menu.at = i;
+                            filter-menu.page = 3;
+                        }
+                    }
+                    if rule.needs-value && !Kinds.has-options(rule.kind) && !Kinds.is-date(rule.kind): Rectangle {
+                        x: 292px;
+                        y: 4px;
+                        width: parent.width - 292px - 32px;
+                        height: 26px;
+                        border-radius: 6px;
+                        border-width: 1px;
+                        border-color: Theme.border-strong;
+                        LiveInput {
+                            x: 8px;
+                            y: 0px;
+                            width: parent.width - 16px;
+                            height: parent.height;
+                            value: rule.value;
+                            is-number: Kinds.is-number(rule.kind);
+                            placeholder: "Value";
+                            font-size: 13px;
+                            grab: rule.value == "";
+                            edited(text) => { root.action("filter-value", rule.at, 0, text); }
+                            accepted => { filter-menu.close(); }
+                        }
+                    }
+                    if rule.needs-value && (Kinds.has-options(rule.kind) || Kinds.is-date(rule.kind)): FilterButton {
+                        x: 292px;
+                        y: 4px;
+                        width: parent.width - 292px - 32px;
+                        text: rule.value == "" ? "Choose" : rule.value;
+                        faint: rule.value == "";
+                        clicked => {
+                            filter-menu.at = i;
+                            filter-menu.prop-at = root.ask("prop-at", 0, 0, rule.prop);
+                            filter-menu.page = Kinds.is-date(rule.kind) ? 5 : 4;
+                        }
+                    }
+                    if rule.at >= 0: Rectangle {
+                        x: parent.width - 28px;
+                        y: 4px;
+                        width: 26px;
+                        height: 26px;
+                        border-radius: 6px;
+                        background: drop-rule.has-hover ? Theme.raised : transparent;
+                        animate background { duration: Theme.hover-in; easing: ease-out; }
+                        accessible-role: button;
+                        accessible-label: "Remove this rule";
+                        Icon {
+                            x: 6px;
+                            y: 6px;
+                            size: 14px;
+                            source: TableIcons.close;
+                        }
+                        drop-rule := TouchArea {
+                            mouse-cursor: MouseCursor.pointer;
+                            clicked => { root.action("filter-remove", rule.at, 0, ""); }
+                        }
+                    }
+                }
+                MenuLine {
+                    x: 4px;
+                    y: 8px + root.view.rules.length * 34px;
+                    width: parent.width - 8px;
+                    icon: TableIcons.plus;
+                    label: "Add a rule";
+                    clicked => {
+                        filter-menu.group = 0;
+                        filter-menu.page = 1;
+                    }
+                }
+                MenuLine {
+                    x: 4px;
+                    y: 36px + root.view.rules.length * 34px;
+                    width: parent.width - 8px;
+                    icon: TableIcons.list-filter;
+                    label: "Add a group of rules";
+                    clicked => {
+                        filter-menu.group = -1;
+                        filter-menu.page = 1;
+                    }
+                }
+            }
+            for prop[i] in filter-menu.page == 1 || filter-menu.page == 2 ? root.view.all-props : []: MenuLine {
+                x: 4px;
+                y: 4px + i * 28px;
+                width: parent.width - 8px;
+                icon: Kinds.icons[prop.kind];
+                label: prop.name;
+                on: filter-menu.page == 2 && prop.id == filter-menu.rule.prop;
+                clicked => {
+                    if filter-menu.page == 1 {
+                        root.action("filter-add", prop.id, filter-menu.group, "");
+                    } else if prop.id != filter-menu.rule.prop {
+                        root.action("filter-property", filter-menu.rule.at, prop.id, "");
+                    }
+                    filter-menu.page = 0;
+                }
+            }
+            for op[i] in filter-menu.page == 3 ? filter-menu.rule.ops : []: MenuLine {
+                x: 4px;
+                y: 4px + i * 28px;
+                width: parent.width - 8px;
+                icon: TableIcons.list-filter;
+                label: op;
+                on: i == filter-menu.rule.op;
+                clicked => {
+                    root.action("filter-op", filter-menu.rule.at, i, "");
+                    filter-menu.page = 0;
+                }
+            }
+            options := OptionPicker {
+                visible: filter-menu.page == 4;
+                x: 0px;
+                y: 0px;
+                can-edit: false;
+                prop: root.view.all-props[filter-menu.prop-at];
+                pick(option) => {
+                    root.action("filter-value", filter-menu.rule.at, 0, option);
+                    filter-menu.page = 0;
+                }
+            }
+            if filter-menu.page == 5: DatePicker {
+                x: 0px;
+                y: 0px;
+                value: filter-menu.rule.date;
+                today: root.view.today;
+                picked(date) => {
+                    root.action("filter-value", filter-menu.rule.at, 0, date > 0 ? date : "");
+                    filter-menu.page = 0;
+                }
+            }
+        }
+    }
+
+    row-menu := PopupWindow {
+        // By place, not by id: "up" and "down" need the neighbours.
+        property <int> at;
+        init => { self.at = root.menu-row; }
+        x: 10px;
+        y: root.top + root.view.rows[self.at].y + root.line-h - 4px;
+        width: 208px;
+        height: 10 * 28px + 8px;
+        MenuList {
+            label: "Row menu";
+            items: [
+                { icon: TableIcons.plus, label: "Insert below", name: "add" },
+                { icon: TableIcons.list-tree, label: "Add a sub-item", name: "row-sub" },
+                { icon: TableIcons.arrow-right, label: "Put under the row above", name: "row-in" },
+                { icon: TableIcons.arrow-left, label: "Take out one level", name: "row-out" },
+                { icon: TableIcons.file-text, label: "Open as a page", name: "row-open" },
+                { icon: TableIcons.arrow-up, label: "Move up", name: "up" },
+                { icon: TableIcons.arrow-down, label: "Move down", name: "down" },
+                { icon: TableIcons.copy, label: "Duplicate", name: "row-copy" },
+                { icon: TableIcons.layout-template, label: "Save as a template", name: "template-add" },
+                { icon: TableIcons.trash-2, label: "Delete", name: "row-delete", danger: true },
+            ];
+            picked(name) => {
+                if name == "add" {
+                    root.add-row(root.view.rows[row-menu.at].id, root.view.can-drop ? root.view.rows[row-menu.at].group : 0, 0);
+                } else if name == "row-sub" {
+                    root.awaited = true;
+                    root.action(name, root.view.rows[row-menu.at].id, 0, "");
+                } else if root.view.tree && (name == "up" || name == "down") {
+                    root.action("row-shift", root.view.rows[row-menu.at].id, name == "up" ? -1 : 1, "");
+                } else if name == "up" {
+                    if row-menu.at > 0 {
+                        root.action("row-move", root.view.rows[row-menu.at].id, root.view.rows[row-menu.at - 1].id, "");
+                    }
+                } else if name == "down" {
+                    if row-menu.at + 1 < root.view.rows.length {
+                        root.action("row-move", root.view.rows[row-menu.at + 1].id, root.view.rows[row-menu.at].id, "");
+                    }
+                } else {
+                    root.action(name, root.view.rows[row-menu.at].id, 0, "");
+                }
+                row-menu.close();
+            }
+        }
+    }
+
+    // One card with all its properties.
+    card-menu := PopupWindow {
+        property <int> at: 0;
+        property <DbRow> line: root.view.all[self.at];
+        // The property whose options or date are open, by place, or -1.
+        property <int> open: -1;
+        property <int> kind: self.open < 0 ? -1 : root.view.all-props[self.open].kind;
+        init => {
+            self.at = max(0, root.ask("any-at", 0, 0, root.menu-row));
+            self.open = root.card-open;
+        }
+        x: max(0px, min(root.menu-x, root.width - self.width));
+        y: root.menu-y;
+        width: 360px;
+        height: max(420px, 60px + root.view.all-props.length * 34px + 72px);
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        MenuCard {
+            x: 0px;
+            y: 0px;
+            width: 360px;
+            height: card-menu.open < 0 ? 56px + (root.view.all-props.length - 1) * 34px + 72px : 38px + (card-menu.kind == 5 ? 373px : card-menu.kind == 11 || card-menu.kind == 17 ? 40px + card-menu.line.cells[card-menu.open].tags.length * 30px + (card-menu.line.cells[card-menu.open].has-picture ? 124px : 0px) : card-menu.kind == 13 || card-menu.kind == 20 ? 276px + card-menu.line.cells[card-menu.open].tags.length * 28px : max(128px, card-options.height + 36px));
+
+            if card-menu.open < 0: LiveInput {
+                x: 16px;
+                y: 10px;
+                width: parent.width - 32px;
+                height: 36px;
+                value: card-menu.line.cells[0].raw;
+                placeholder: "Untitled";
+                font-size: 18px;
+                font-weight: 600;
+                grab: true;
+                edited(text) => { root.action("text", root.menu-row, root.view.all-props[0].id, text); }
+                accepted => { card-menu.close(); }
+            }
+            for prop[c] in card-menu.open < 0 ? root.view.all-props : []: Rectangle {
+                visible: c > 0;
+                x: 8px;
+                y: 52px + (c - 1) * 34px;
+                width: parent.width - 16px;
+                height: 34px;
+                Icon {
+                    x: 8px;
+                    y: 10px;
+                    size: 14px;
+                    source: Kinds.icons[prop.kind];
+                    tint: Theme.faint;
+                }
+                Text {
+                    x: 29px;
+                    width: 90px;
+                    height: parent.height;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    text: prop.name;
+                    font-size: 12px;
+                    color: Theme.muted;
+                }
+                if c > 0 && Kinds.typed(prop.kind): LiveInput {
+                    x: 128px;
+                    y: 0px;
+                    width: parent.width - 138px - (Kinds.is-link(prop.kind) ? 26px : 0px);
+                    height: parent.height;
+                    value: card-menu.line.cells[c].raw;
+                    is-number: Kinds.is-number(prop.kind);
+                    placeholder: "Empty";
+                    label: prop.name;
+                    edited(text) => { root.action("text", root.menu-row, prop.id, text); }
+                    accepted => { card-menu.close(); }
+                }
+                if Kinds.is-link(prop.kind) && card-menu.line.cells[c].text != "": SmallButton {
+                    x: parent.width - 28px;
+                    y: 5px;
+                    icon: TableIcons.external-link;
+                    label: "Open the link";
+                    clicked => { root.action("link-open", root.menu-row, prop.id, card-menu.line.cells[c].raw); }
+                }
+                if !Kinds.typed(prop.kind): Rectangle {
+                    x: 120px;
+                    y: 3px;
+                    width: parent.width - 122px;
+                    height: 28px;
+                    border-radius: 6px;
+                    background: value.has-hover && !Kinds.is-fixed(prop.kind) ? Theme.raised : transparent;
+                    animate background { duration: Theme.hover-in; easing: ease-out; }
+                    accessible-role: button;
+                    accessible-label: prop.name;
+                    Text {
+                        visible: card-menu.line.cells[c].text == "" && prop.kind != 6;
+                        x: 8px;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        text: "Empty";
+                        font-size: 14px;
+                        color: Theme.faint;
+                    }
+                    CellFace {
+                        x: 8px;
+                        y: 0px;
+                        width: parent.width - 16px;
+                        height: parent.height;
+                        cell: card-menu.line.cells[c];
+                        kind: prop.kind;
+                    }
+                    value := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => {
+                            Motion.pointer = true;
+                            if prop.kind == 6 {
+                                root.tick(root.menu-row, prop.id);
+                            } else if prop.kind == 23 {
+                                root.action("press", root.menu-row, prop.id, "");
+                            } else if !Kinds.is-fixed(prop.kind) {
+                                card-menu.open = c;
+                            }
+                        }
+                    }
+                }
+            }
+            if card-menu.open < 0: MenuLine {
+                x: 4px;
+                y: parent.height - 62px;
+                width: parent.width - 8px;
+                icon: TableIcons.file-text;
+                label: card-menu.line.has-page ? "Open its page" : "Open as a page";
+                clicked => {
+                    root.action("row-open", root.menu-row, 0, "");
+                    card-menu.close();
+                }
+            }
+            if card-menu.open < 0: MenuLine {
+                x: 4px;
+                y: parent.height - 34px;
+                width: parent.width - 8px;
+                icon: TableIcons.trash-2;
+                label: "Delete";
+                danger: true;
+                clicked => {
+                    root.action("row-delete", root.menu-row, 0, "");
+                    card-menu.close();
+                }
+            }
+
+            if card-menu.open >= 0: MenuLine {
+                x: 4px;
+                y: 4px;
+                width: parent.width - 8px;
+                icon: TableIcons.chevron-left;
+                label: root.view.all-props[card-menu.open].name;
+                clicked => { card-menu.open = -1; }
+            }
+            // Only for its height, which the card needs before the real one is there.
+            card-options := OptionPicker {
+                visible: false;
+                can-edit: false;
+                prop: root.view.all-props[max(0, card-menu.open)];
+            }
+            if card-menu.kind == 11 || card-menu.kind == 17: PictureList {
+                any-file: card-menu.kind == 17;
+                x: 0px;
+                y: 34px;
+                width: parent.width;
+                cell: card-menu.line.cells[card-menu.open];
+                open(file) => { root.action("picture-open", 0, 0, file); }
+                remove(place) => { root.action("picture-remove", root.menu-row, root.view.all-props[card-menu.open].id, place); }
+                add => {
+                    root.action("picture-choose", root.menu-row, root.view.all-props[card-menu.open].id, "");
+                    card-menu.close();
+                }
+            }
+            if card-menu.kind == 13: PagePicker {
+                x: 0px;
+                y: 34px;
+                width: parent.width;
+                chosen: card-menu.line.cells[card-menu.open].tags;
+                find(text) => { root.ask("pages", 0, 0, text); }
+                pick(page) => { root.action("page-pick", root.menu-row, root.view.all-props[card-menu.open].id, page); }
+                open(place) => {
+                    root.action("page-open", root.menu-row, root.view.all-props[card-menu.open].id, place);
+                    card-menu.close();
+                }
+            }
+            if card-menu.kind == 20: PagePicker {
+                x: 0px;
+                y: 34px;
+                width: parent.width;
+                chosen: card-menu.line.cells[card-menu.open].tags;
+                hint: "Find a row";
+                nothing: root.view.all-props[card-menu.open].fixed ? "Rows are chosen on the other side" : "No row with this name";
+                icon: TableIcons.workflow;
+                marks: true;
+                find(text) => { root.ask("relatable", 0, 0, root.menu-row + " " + root.view.all-props[card-menu.open].id + " " + text); }
+                pick(row) => {
+                    root.action("relate", root.menu-row, root.view.all-props[card-menu.open].id, row);
+                    card-menu.open = -1;
+                }
+                open(place) => {
+                    root.action("relation-open", root.menu-row, root.view.all-props[card-menu.open].id, place);
+                    card-menu.close();
+                }
+            }
+            if Kinds.has-options(card-menu.kind): OptionPicker {
+                x: 0px;
+                y: 34px;
+                width: parent.width;
+                prop: root.view.all-props[card-menu.open];
+                marks: card-menu.line.cells[card-menu.open].marks;
+                named(name) => { return root.ask("option-named", card-menu.open, 0, name); }
+                pick(option) => {
+                    root.action("pick", root.menu-row, self.prop.id, option);
+                    if Kinds.one-option(self.prop.kind) { card-menu.open = -1; }
+                }
+                create(name) => {
+                    root.action("option-new", root.menu-row, self.prop.id, name);
+                    if Kinds.one-option(self.prop.kind) { card-menu.open = -1; }
+                }
+                rename(option, name) => { root.action("option-name", option, self.prop.id, name); }
+                paint(option, tint) => { root.action("option-tint", option, self.prop.id, tint); }
+                remove(option) => { root.action("option-delete", option, self.prop.id, ""); }
+            }
+            if card-menu.kind == 5: DateMenu {
+                x: 0px;
+                y: 34px;
+                cell: card-menu.line.cells[card-menu.open];
+                today: root.view.today;
+                act(name, text) => { root.action(name, root.menu-row, root.view.all-props[card-menu.open].id, text); }
+                done => { card-menu.open = -1; }
+            }
+        }
+    }
+}

@@ -1,0 +1,1367 @@
+// The whiteboard. Rust paints the items into pictures ("tiles") and decides what the mouse does;
+// this shows them, with the selection, the text field and the tools on top.
+
+import { Motion, Theme } from "theme.slint";
+import { SoftInput } from "field.slint";
+import { Icon, Icons } from "icons.slint";
+import { IconButton, MenuRow, Popover } from "parts.slint";
+import { Host } from "host.slint";
+import { BoardIcons } from "board-icons.slint";
+import { BoardMore, MiniMap } from "board-more.slint";
+import { BoardOffer, OfferList } from "board-nodes.slint";
+
+export struct BoardTile {
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    picture: image,
+}
+
+export struct BoardPath {
+    commands: string,
+    stroke: color,
+    fill: color,
+    width: length,
+}
+
+// What the selection is, for the bar above it. Colours are numbers: 0 none, 1 to 8 the tints,
+// 9 the colour of text, 10 the colour of cards.
+export struct BoardPick {
+    count: int,
+    // Only shapes.
+    form: bool,
+    fill: bool,
+    line: bool,
+    text: bool,
+    group: bool,
+    connector: bool,
+    // A mind map or one of its nodes.
+    map: bool,
+    // The colour of the whole map, or 11 if each branch has another one.
+    map-color: int,
+    // Dragging a box leaves what hangs on it where it is.
+    map-alone: bool,
+    // At least one node.
+    node: bool,
+    // One note, whose lists can become a mind map.
+    note: bool,
+    locked: bool,
+    fill-color: int,
+    line-color: int,
+    text-color: int,
+    line-width: float,
+    dashed: bool,
+}
+
+export struct BoardField {
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    turn: angle,
+    size: length,
+    ink: color,
+    // 0 left, 1 centre, 2 right
+    align: int,
+    // Shapes have their text in the middle.
+    middle: bool,
+    wraps: bool,
+}
+
+// A small round thing over the board: a dot to pull a line from, or a place where lines cross.
+export struct BoardMark {
+    x: length,
+    y: length,
+    // The mouse would take it.
+    hot: bool,
+    // For a dot 0 to 3: top, right, bottom, left. For a crossing, how many lines.
+    side: int,
+}
+
+export global Whiteboard {
+    // The dots behind the board, a little larger than the window.
+    in property <image> dots;
+    in property <length> dots-x;
+    in property <length> dots-y;
+    in property <length> dots-w;
+    in property <length> dots-h;
+    in property <[BoardMark]> ports;
+    in property <bool> ports-shown;
+    in property <[BoardMark]> crossings;
+    in property <bool> crossings-shown;
+    // Puts a box where lines cross.
+    callback join(index: int);
+
+    // The list that is open: nodes to add, or the options of a line in a node.
+    in property <bool> offers-shown;
+    in property <bool> offers-search;
+    in property <int> offers-count;
+    in property <[BoardOffer]> offers;
+    // The corner of what it belongs to, and how high that is.
+    in property <length> offers-x;
+    in property <length> offers-y;
+    in property <length> offers-under;
+    callback offer(name: string);
+    callback seek-offer(text: string);
+
+    in property <[BoardTile]> tiles;
+    in property <length> tiles-x;
+    in property <length> tiles-y;
+    in property <float> tiles-scale: 1;
+    // What is being moved.
+    in property <[BoardTile]> lifted;
+    in property <[BoardPath]> paths;
+
+    in property <bool> frame-shown;
+    in property <length> frame-x;
+    in property <length> frame-y;
+    in property <length> frame-w;
+    in property <length> frame-h;
+    in property <angle> frame-turn;
+    in property <bool> corners;
+    in property <bool> sides;
+    // The bar above the selection.
+    in property <bool> bar-shown;
+    in property <length> bar-x;
+    in property <length> bar-y;
+    in property <BoardPick> pick;
+
+    in property <string> tool: "select";
+    in property <string> cursor;
+    in property <int> zoom: 100;
+    in property <bool> empty;
+    // What the pen will draw.
+    in property <int> pen-color;
+    in property <float> pen-width;
+
+    in property <bool> writing;
+    in property <BoardField> field;
+    // Set once when the writing starts.
+    in property <string> field-text;
+    // Goes up each time that happens.
+    in-out property <int> field-count;
+
+    callback resized(w: length, h: length);
+    callback press(x: length, y: length, shift: bool, control: bool, alt: bool, middle: bool);
+    callback moved(x: length, y: length, shift: bool, control: bool, alt: bool);
+    callback released;
+    callback double-press(x: length, y: length);
+    callback wheel(dx: length, dy: length, x: length, y: length, control: bool, shift: bool);
+    callback key(text: string, control: bool, shift: bool, alt: bool) -> bool;
+    callback space(down: bool);
+    callback typed(text: string);
+    // Enter or Tab while writing. True: the key is used up.
+    callback field-key(name: string, shift: bool) -> bool;
+    callback finish-text;
+    // "group", "front", "zoom-in" and so on: see `Board::command` in notes-model.
+    callback command(name: string);
+    callback look(name: string, value: string);
+    callback set-tool(name: string);
+    callback add-picture;
+    callback cut-copy-paste(name: string);
+}
+
+global Names {
+    out property <[string]> forms: ["rect", "rounded", "ellipse", "diamond", "triangle"];
+    out property <[string]> form-labels: ["Rectangle", "Rounded rectangle", "Ellipse", "Diamond", "Triangle"];
+    out property <[string]> aligns: ["align-left", "align-center", "align-right", "align-top", "align-middle", "align-bottom", "distribute-across", "distribute-down"];
+    out property <[string]> align-labels: ["Align left", "Align centres", "Align right", "Align top", "Align middles", "Align bottom", "Same space across", "Same space down"];
+    out property <[string]> colors: ["none", "gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "ink", "paper"];
+    out property <[string]> color-labels: ["None", "Gray", "Red", "Orange", "Yellow", "Green", "Teal", "Blue", "Purple", "Text colour", "Card colour"];
+    pure public function color(i: int) -> color {
+        return i <= 0 ? transparent : i <= 8 ? Theme.tints[i - 1] : i == 9 ? Theme.text : Theme.popover;
+    }
+}
+
+component Bar inherits Rectangle {
+    background: Theme.popover;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    drop-shadow-color: Theme.shadow;
+    drop-shadow-blur: 16px;
+    drop-shadow-offset-y: 6px;
+    // Clicks between the buttons do not reach the board.
+    TouchArea { }
+}
+
+component Divider inherits Rectangle {
+    width: 9px;
+    Rectangle {
+        x: 4px;
+        y: (parent.height - self.height) / 2;
+        width: 1px;
+        height: 18px;
+        background: Theme.border-strong;
+    }
+}
+
+component Swatch inherits Rectangle {
+    in property <int> index;
+    in property <bool> chosen;
+    // A ring instead of a full circle, for lines.
+    in property <bool> ring;
+    in property <string> label;
+    callback clicked;
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    background: area.has-hover || root.chosen ? Theme.raised : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    if root.index <= 0: Icon {
+        x: 5px;
+        y: 5px;
+        source: BoardIcons.none;
+        tint: Theme.muted;
+    }
+    if root.index > 0: Rectangle {
+        x: 5px;
+        y: 5px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: root.ring ? transparent : Names.color(root.index);
+        border-width: root.ring ? 3px : 1px;
+        border-color: root.ring ? Names.color(root.index) : Theme.border-strong;
+    }
+    area := TouchArea {
+        clicked => {
+            Motion.pointer = true;
+            root.clicked();
+        }
+    }
+}
+
+// Every colour in turn.
+component AnySwatch inherits IconButton {
+    label: "Random colours";
+    tip: true;
+    Rectangle {
+        x: 5px;
+        y: 5px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: @conic-gradient(Theme.tint-2 0deg, Theme.tint-3 51deg, Theme.tint-4 103deg, Theme.tint-5 154deg, Theme.tint-6 206deg, Theme.tint-7 257deg, Theme.tint-8 309deg, Theme.tint-2 360deg);
+    }
+}
+
+// A row of colours. `first` leaves "none" out where it makes no sense.
+component Colors inherits HorizontalLayout {
+    in property <int> first;
+    // Offers another colour each time, as number 11.
+    in property <bool> any;
+    in property <int> current;
+    in property <bool> ring;
+    callback pick(name: string);
+    if root.any: AnySwatch {
+        on: root.current == 11;
+        clicked => { root.pick("random"); }
+    }
+    for name[i] in Names.colors: Rectangle {
+        visible: i >= root.first && (i != 10 || root.first == 0);
+        width: self.visible ? 26px : 0px;
+        height: 26px;
+        Swatch {
+            index: i;
+            chosen: i == root.current;
+            ring: root.ring;
+            label: Names.color-labels[i];
+            clicked => { root.pick(name); }
+        }
+    }
+}
+
+component Widths inherits HorizontalLayout {
+    in property <float> current;
+    in property <[float]> widths;
+    callback pick(value: string);
+    for value in root.widths: Rectangle {
+        width: 26px;
+        height: 26px;
+        border-radius: 6px;
+        background: width-area.has-hover || abs(value - root.current) < 0.1 ? Theme.raised : transparent;
+        animate background { duration: Theme.hover-in; easing: ease-out; }
+        accessible-role: button;
+        accessible-label: "Line " + value;
+        accessible-action-default => { root.pick(value); }
+        Rectangle {
+            width: 16px;
+            height: clamp(value * 0.75, 1, 14) * 1px;
+            border-radius: self.height / 2;
+            background: Theme.text;
+        }
+        width-area := TouchArea {
+            clicked => {
+                Motion.pointer = true;
+                root.pick(value);
+            }
+        }
+    }
+}
+
+// A choice that no picture says as well.
+component Word inherits Rectangle {
+    in property <string> label;
+    callback clicked;
+    width: word.preferred-width + 14px;
+    height: 26px;
+    border-radius: 6px;
+    background: area.has-hover ? Theme.raised : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    word := Text {
+        text: root.label;
+        font-size: 12px;
+        color: Theme.text;
+        accessible-role: none;
+    }
+    area := TouchArea {
+        clicked => {
+            Motion.pointer = true;
+            root.clicked();
+        }
+    }
+}
+
+// The bar above the selection. One of its rows of choices is open at a time.
+component PickBar inherits Rectangle {
+    // The width of the board.
+    in property <length> room;
+    in property <BoardPick> pick: Whiteboard.pick;
+    property <string> open;
+    property <bool> above: Whiteboard.bar-y > 90px;
+    // Another thing was selected.
+    changed visible => { root.open = ""; }
+
+    function toggle(name: string) {
+        root.open = root.open == name ? "" : name;
+    }
+
+    width: main.width;
+    height: 34px;
+
+    main := Bar {
+        x: 0px;
+        y: 0px;
+        width: buttons.preferred-width + 8px;
+        height: 34px;
+        buttons := HorizontalLayout {
+            x: 4px;
+            y: 4px;
+            width: self.preferred-width;
+            height: 26px;
+            if root.pick.form && !root.pick.locked: IconButton {
+                icon: BoardIcons.shapes;
+                tip: true;
+                label: "Another shape";
+                on: root.open == "form";
+                clicked => { root.toggle("form"); }
+            }
+            if root.pick.fill && !root.pick.locked: Swatch {
+                index: root.pick.fill-color;
+                chosen: root.open == "fill";
+                label: "Fill";
+                clicked => { root.toggle("fill"); }
+            }
+            if root.pick.line && !root.pick.locked: Swatch {
+                index: root.pick.line-color;
+                ring: true;
+                chosen: root.open == "line";
+                label: "Line";
+                clicked => { root.toggle("line"); }
+            }
+            if root.pick.text && !root.pick.locked: IconButton {
+                icon: BoardIcons.letters;
+                tip: true;
+                label: "Text";
+                on: root.open == "text";
+                clicked => { root.toggle("text"); }
+            }
+            if (root.pick.form || root.pick.fill || root.pick.line || root.pick.text) && !root.pick.locked: Divider { }
+            if root.pick.connector && !root.pick.locked: IconButton {
+                icon: BoardIcons.connector;
+                tip: true;
+                label: "Way and ends";
+                on: root.open == "route";
+                clicked => { root.toggle("route"); }
+            }
+            if root.pick.map && !root.pick.locked: IconButton {
+                icon: BoardIcons.mindmap;
+                tip: true;
+                label: "Mind map";
+                on: root.open == "map";
+                clicked => { root.toggle("map"); }
+            }
+            if root.pick.map && !root.pick.locked: IconButton {
+                icon: BoardIcons.colors;
+                tip: true;
+                label: "Colours of the map";
+                on: root.open == "map-colors";
+                clicked => { root.toggle("map-colors"); }
+            }
+            if root.pick.node && !root.pick.locked: IconButton {
+                icon: BoardIcons.fold;
+                tip: true;
+                label: "Fold  H";
+                clicked => { Whiteboard.command("fold"); }
+            }
+            if root.pick.node && !root.pick.locked: IconButton {
+                icon: BoardIcons.mute;
+                tip: true;
+                label: "Turn off or on  M";
+                clicked => { Whiteboard.command("mute"); }
+            }
+            if root.pick.node && !root.pick.locked: IconButton {
+                icon: BoardIcons.take-out;
+                tip: true;
+                label: "Take out of its lines";
+                clicked => { Whiteboard.command("take-out"); }
+            }
+            if root.pick.node && root.pick.count > 1 && !root.pick.locked: IconButton {
+                icon: BoardIcons.connector;
+                tip: true;
+                label: "Join from left to right  F";
+                clicked => { Whiteboard.command("chain"); }
+            }
+            if root.pick.node && root.pick.count > 1 && !root.pick.locked: IconButton {
+                icon: BoardIcons.tidy;
+                tip: true;
+                label: "Put in columns";
+                clicked => { Whiteboard.command("tidy"); }
+            }
+            if root.pick.count > 1 && !root.pick.locked: IconButton {
+                icon: BoardIcons.aligns[0];
+                tip: true;
+                label: "Align";
+                on: root.open == "align";
+                clicked => { root.toggle("align"); }
+            }
+            if root.pick.count > 1 && !root.pick.locked: IconButton {
+                icon: BoardIcons.group;
+                tip: true;
+                label: "Group  Ctrl+G";
+                clicked => { Whiteboard.command("group"); }
+            }
+            if root.pick.group && !root.pick.locked: IconButton {
+                icon: BoardIcons.ungroup;
+                tip: true;
+                label: "Ungroup  Ctrl+Shift+G";
+                clicked => { Whiteboard.command("ungroup"); }
+            }
+            if !root.pick.locked: IconButton {
+                icon: BoardIcons.layers;
+                tip: true;
+                label: "Layers";
+                on: root.open == "layers";
+                clicked => { root.toggle("layers"); }
+            }
+            IconButton {
+                icon: root.pick.locked ? BoardIcons.unlock : BoardIcons.lock;
+                tip: true;
+                label: root.pick.locked ? "Unlock  Ctrl+Shift+L" : "Lock  Ctrl+Shift+L";
+                clicked => { Whiteboard.command("lock"); }
+            }
+            if !root.pick.locked: IconButton {
+                icon: Icons.copy;
+                tip: true;
+                label: "Duplicate  Ctrl+D";
+                clicked => { Whiteboard.command("duplicate"); }
+            }
+            if !root.pick.locked: IconButton {
+                icon: Icons.trash-2;
+                tip: true;
+                label: "Delete";
+                clicked => { Whiteboard.command("delete"); }
+            }
+        }
+    }
+
+    if root.open != "" && !root.pick.locked: Bar {
+        // Beside the edge of the board it moves aside.
+        x: max(8px - root.x, min(0px, root.room - root.x - self.width - 8px));
+        y: root.above ? -40px : 40px;
+        width: choices.preferred-width + 8px;
+        height: 34px;
+        choices := HorizontalLayout {
+            x: 4px;
+            y: 4px;
+            width: self.preferred-width;
+            height: 26px;
+            if root.open == "form": HorizontalLayout {
+                for form[i] in Names.forms: IconButton {
+                    icon: BoardIcons.forms[i];
+                    label: Names.form-labels[i];
+                    tip: true;
+                    clicked => { Whiteboard.look("form", form); }
+                }
+            }
+            if root.open == "fill": Colors {
+                current: root.pick.fill-color;
+                pick(name) => { Whiteboard.look("fill", name); }
+            }
+            if root.open == "line": HorizontalLayout {
+                Colors {
+                    first: 1;
+                    ring: true;
+                    current: root.pick.line-color;
+                    pick(name) => { Whiteboard.look("stroke", name); }
+                }
+                Divider { }
+                Widths {
+                    widths: [2, 4, 8, 14];
+                    current: root.pick.line-width;
+                    pick(value) => { Whiteboard.look("stroke-width", value); }
+                }
+                Divider { }
+                IconButton {
+                    icon: Icons.minus;
+                    label: "Solid line";
+                    tip: true;
+                    clicked => { Whiteboard.look("dash", "solid"); }
+                }
+                IconButton {
+                    icon: Icons.ellipsis;
+                    label: "Dashed line";
+                    tip: true;
+                    on: root.pick.dashed;
+                    clicked => { Whiteboard.look("dash", "dashed"); }
+                }
+                IconButton {
+                    icon: Icons.close;
+                    label: "No line";
+                    tip: true;
+                    clicked => { Whiteboard.look("dash", "none"); }
+                }
+            }
+            if root.open == "text": HorizontalLayout {
+                Colors {
+                    first: 1;
+                    current: root.pick.text-color;
+                    pick(name) => { Whiteboard.look("color", name); }
+                }
+                Divider { }
+                IconButton {
+                    icon: Icons.bold;
+                    label: "Bold";
+                    tip: true;
+                    clicked => { Whiteboard.look("bold", ""); }
+                }
+                for size in [16, 20, 24, 32, 48, 64]: Rectangle {
+                    width: 28px;
+                    height: 26px;
+                    border-radius: 6px;
+                    background: size-area.has-hover ? Theme.raised : transparent;
+                    animate background { duration: Theme.hover-in; easing: ease-out; }
+                    accessible-role: button;
+                    accessible-label: "Size " + size;
+                    accessible-action-default => { Whiteboard.look("font-size", size); }
+                    Text {
+                        text: size;
+                        font-size: 12px;
+                        color: Theme.text;
+                        accessible-role: none;
+                    }
+                    size-area := TouchArea {
+                        clicked => {
+                            Motion.pointer = true;
+                            Whiteboard.look("font-size", size);
+                        }
+                    }
+                }
+            }
+            if root.open == "route": HorizontalLayout {
+                spacing: 2px;
+                for name[i] in ["straight", "elbow", "curve"]: Word {
+                    label: ["Straight", "Elbow", "Curve"][i];
+                    clicked => { Whiteboard.look("route", name); }
+                }
+                Divider { }
+                Word { label: "Start: none"; clicked => { Whiteboard.look("start", "none"); } }
+                Word { label: "arrow"; clicked => { Whiteboard.look("start", "arrow"); } }
+                Word { label: "dot"; clicked => { Whiteboard.look("start", "circle"); } }
+                Divider { }
+                Word { label: "End: none"; clicked => { Whiteboard.look("end", "none"); } }
+                Word { label: "arrow"; clicked => { Whiteboard.look("end", "arrow"); } }
+                Word { label: "triangle"; clicked => { Whiteboard.look("end", "triangle"); } }
+                Word { label: "dot"; clicked => { Whiteboard.look("end", "circle"); } }
+            }
+            if root.open == "map-colors": Colors {
+                first: 1;
+                any: true;
+                current: root.pick.map-color;
+                pick(name) => { Whiteboard.look("colors", name); }
+            }
+            if root.open == "map": HorizontalLayout {
+                spacing: 2px;
+                for name[i] in ["right", "left", "balanced"]: Word {
+                    label: ["Right", "Left", "Both sides"][i];
+                    clicked => { Whiteboard.look("layout", name); }
+                }
+                Divider { }
+                for name[i] in ["branches", "blocks", "filled", "lines"]: Word {
+                    label: ["Branches", "Blocks", "Filled", "Lines"][i];
+                    clicked => { Whiteboard.look("style", name); }
+                }
+                Divider { }
+                Word {
+                    label: root.pick.map-alone ? "Drag moves only this box" : "Drag moves the whole branch";
+                    clicked => { Whiteboard.command("move-alone"); }
+                }
+                Word { label: "Put in order"; clicked => { Whiteboard.command("straighten"); } }
+                Divider { }
+                Word { label: "Make nodes"; clicked => { Whiteboard.command("to-nodes"); } }
+                Word { label: "Add below"; clicked => { Whiteboard.command("add-child"); } }
+                Word { label: "Fold"; clicked => { Whiteboard.command("fold"); } }
+            }
+            if root.open == "align": HorizontalLayout {
+                for name[i] in Names.aligns: IconButton {
+                    visible: i < 6 || root.pick.count > 2;
+                    icon: BoardIcons.aligns[i];
+                    label: Names.align-labels[i];
+                    tip: true;
+                    clicked => { Whiteboard.command(name); }
+                }
+            }
+            if root.open == "layers": HorizontalLayout {
+                IconButton {
+                    icon: @image-url("icons/bring-to-front.svg");
+                    label: "To the front  Ctrl+Shift+]";
+                    tip: true;
+                    clicked => { Whiteboard.command("front"); }
+                }
+                IconButton {
+                    icon: @image-url("icons/arrow-up.svg");
+                    label: "One up  Ctrl+]";
+                    tip: true;
+                    clicked => { Whiteboard.command("forward"); }
+                }
+                IconButton {
+                    icon: @image-url("icons/arrow-down.svg");
+                    label: "One down  Ctrl+[";
+                    tip: true;
+                    clicked => { Whiteboard.command("backward"); }
+                }
+                IconButton {
+                    icon: @image-url("icons/send-to-back.svg");
+                    label: "To the back  Ctrl+Shift+[";
+                    tip: true;
+                    clicked => { Whiteboard.command("back"); }
+                }
+            }
+        }
+    }
+}
+
+component Tools inherits Rectangle {
+    property <bool> shapes;
+    property <bool> draws: Whiteboard.tool == "pen" || Whiteboard.tool == "marker";
+
+    function choose(name: string) {
+        root.shapes = false;
+        Whiteboard.set-tool(name);
+    }
+
+    width: main.width;
+    height: 42px;
+
+    main := Bar {
+        x: 0px;
+        y: 0px;
+        width: row.preferred-width + 10px;
+        height: 42px;
+        row := HorizontalLayout {
+            x: 5px;
+            y: 5px;
+            width: self.preferred-width;
+            height: 32px;
+            spacing: 2px;
+            IconButton {
+                size: 32px;
+                icon: BoardIcons.pointer;
+                tip: true;
+                label: "Select  V";
+                on: Whiteboard.tool == "select";
+                clicked => { root.choose("select"); }
+            }
+            IconButton {
+                size: 32px;
+                icon: BoardIcons.hand;
+                tip: true;
+                label: "Move the view  H, or hold Space";
+                on: Whiteboard.tool == "hand";
+                clicked => { root.choose("hand"); }
+            }
+            Divider { }
+            IconButton {
+                size: 32px;
+                icon: BoardIcons.note;
+                tip: true;
+                label: "Note  N";
+                on: Whiteboard.tool == "note";
+                clicked => { root.choose("note"); }
+            }
+            IconButton {
+                size: 32px;
+                icon: BoardIcons.text;
+                tip: true;
+                label: "Text  T, or double-click";
+                on: Whiteboard.tool == "text";
+                clicked => { root.choose("text"); }
+            }
+            IconButton {
+                size: 32px;
+                icon: BoardIcons.shapes;
+                tip: true;
+                label: "Shapes  S";
+                on: root.shapes || Whiteboard.tool == "rect" || Whiteboard.tool == "rounded" || Whiteboard.tool == "ellipse" || Whiteboard.tool == "diamond" || Whiteboard.tool == "triangle";
+                clicked => { root.shapes = !root.shapes; }
+            }
+            IconButton {
+                size: 32px;
+                icon: BoardIcons.picture;
+                tip: true;
+                label: "Picture";
+                clicked => {
+                    root.shapes = false;
+                    Whiteboard.add-picture();
+                }
+            }
+            // ---- board ----
+            IconButton {
+                size: 32px;
+                icon: BoardIcons.connector;
+                tip: true;
+                label: "Connector  C";
+                on: Whiteboard.tool == "connector";
+                clicked => { root.choose("connector"); }
+            }
+            IconButton {
+                size: 32px;
+                icon: BoardIcons.frame;
+                tip: true;
+                label: "Frame  F";
+                on: Whiteboard.tool == "frame";
+                clicked => { root.choose("frame"); }
+            }
+            IconButton {
+                size: 32px;
+                icon: BoardIcons.mindmap;
+                tip: true;
+                label: "Mind map  M";
+                on: Whiteboard.tool == "mindmap";
+                clicked => { root.choose("mindmap"); }
+            }
+            IconButton {
+                size: 32px;
+                icon: BoardIcons.node;
+                tip: true;
+                label: "Node  A";
+                on: Whiteboard.offers-shown && Whiteboard.offers-search;
+                clicked => {
+                    root.choose("select");
+                    Whiteboard.command("add-node-middle");
+                }
+            }
+            IconButton {
+                size: 32px;
+                icon: BoardIcons.template;
+                tip: true;
+                label: "Templates";
+                clicked => { root.shapes = false; Host.command("board-templates", -1); }
+            }
+            IconButton {
+                size: 32px;
+                icon: BoardIcons.present;
+                tip: true;
+                label: "Present the frames";
+                clicked => { root.shapes = false; Host.command("board-present", -1); }
+            }
+            Divider { }
+            IconButton {
+                size: 32px;
+                icon: BoardIcons.pen;
+                tip: true;
+                label: "Pen  P";
+                on: Whiteboard.tool == "pen";
+                clicked => { root.choose("pen"); }
+            }
+            IconButton {
+                size: 32px;
+                icon: BoardIcons.marker;
+                tip: true;
+                label: "Highlighter  Shift+P";
+                on: Whiteboard.tool == "marker";
+                clicked => { root.choose("marker"); }
+            }
+            IconButton {
+                size: 32px;
+                icon: BoardIcons.eraser;
+                tip: true;
+                label: "Eraser  E";
+                on: Whiteboard.tool == "eraser";
+                clicked => { root.choose("eraser"); }
+            }
+            Divider { }
+            IconButton {
+                size: 32px;
+                icon: BoardIcons.undo;
+                tip: true;
+                label: "Undo  Ctrl+Z";
+                clicked => { Whiteboard.command("undo"); }
+            }
+            IconButton {
+                size: 32px;
+                icon: BoardIcons.redo;
+                tip: true;
+                label: "Redo  Ctrl+Y";
+                clicked => { Whiteboard.command("redo"); }
+            }
+        }
+    }
+    if root.shapes || root.draws: Bar {
+        x: (parent.width - self.width) / 2;
+        y: -40px;
+        width: extra.preferred-width + 8px;
+        height: 34px;
+        extra := HorizontalLayout {
+            x: 4px;
+            y: 4px;
+            width: self.preferred-width;
+            height: 26px;
+            if root.shapes: HorizontalLayout {
+                for form[i] in Names.forms: IconButton {
+                    icon: BoardIcons.forms[i];
+                    label: Names.form-labels[i];
+                    tip: true;
+                    on: Whiteboard.tool == form;
+                    clicked => { root.choose(form); }
+                }
+            }
+            if root.draws && !root.shapes: HorizontalLayout {
+                Colors {
+                    first: 1;
+                    any: true;
+                    current: Whiteboard.pen-color;
+                    pick(name) => { Whiteboard.look("stroke", name); }
+                }
+                Divider { }
+                Widths {
+                    widths: Whiteboard.tool == "marker" ? [12, 16, 22, 32] : [2, 4, 8, 14];
+                    current: Whiteboard.pen-width;
+                    pick(value) => { Whiteboard.look("stroke-width", value); }
+                }
+            }
+        }
+    }
+}
+
+component Handle inherits Rectangle {
+    in property <length> at-x;
+    in property <length> at-y;
+    x: root.at-x - 5px;
+    y: root.at-y - 5px;
+    width: 10px;
+    height: 10px;
+    border-radius: 5px;
+    background: Theme.page;
+    border-width: 2px;
+    border-color: Theme.point;
+}
+
+export component BoardView inherits Rectangle {
+    background: Theme.page;
+    clip: true;
+
+    property <bool> menu-open;
+    property <length> menu-x;
+    property <length> menu-y;
+
+    function menu-do(name: string) {
+        root.menu-open = false;
+        keys.focus();
+        Whiteboard.command(name);
+    }
+
+    function menu-clip(name: string) {
+        root.menu-open = false;
+        keys.focus();
+        Whiteboard.cut-copy-paste(name);
+    }
+
+    // The items are painted again in the new colours.
+    property <bool> dark: Theme.dark;
+    changed dark => { Whiteboard.resized(self.width, self.height); }
+    init => {
+        Whiteboard.resized(self.width, self.height);
+        keys.focus();
+    }
+    changed width => { Whiteboard.resized(self.width, self.height); }
+    changed height => { Whiteboard.resized(self.width, self.height); }
+
+    keys := FocusScope {
+        accessible-role: text;
+        accessible-label: "Whiteboard";
+        key-pressed(event) => {
+            Motion.pointer = false;
+            if root.menu-open && event.text == Key.Escape {
+                root.menu-open = false;
+                return EventResult.accept;
+            }
+            if Host.key(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt) {
+                return EventResult.accept;
+            }
+            if event.text == " " && !event.modifiers.control {
+                Whiteboard.space(true);
+                return EventResult.accept;
+            }
+            if Whiteboard.key(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt) {
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+        key-released(event) => {
+            if event.text == " " {
+                Whiteboard.space(false);
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+    }
+
+    Image {
+        x: Whiteboard.dots-x;
+        y: Whiteboard.dots-y;
+        width: Whiteboard.dots-w;
+        height: Whiteboard.dots-h;
+        source: Whiteboard.dots;
+        image-fit: fill;
+        accessible-role: none;
+    }
+    for tile in Whiteboard.tiles: Image {
+        x: Whiteboard.tiles-x + tile.x * Whiteboard.tiles-scale;
+        y: Whiteboard.tiles-y + tile.y * Whiteboard.tiles-scale;
+        width: tile.w * Whiteboard.tiles-scale;
+        height: tile.h * Whiteboard.tiles-scale;
+        source: tile.picture;
+        image-fit: fill;
+        accessible-role: none;
+    }
+    for layer in Whiteboard.lifted: Image {
+        x: layer.x;
+        y: layer.y;
+        width: layer.w;
+        height: layer.h;
+        source: layer.picture;
+        image-fit: fill;
+        accessible-role: none;
+    }
+    for path in Whiteboard.paths: Path {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: self.width / 1px;
+        viewbox-height: self.height / 1px;
+        commands: path.commands;
+        stroke: path.stroke;
+        fill: path.fill;
+        stroke-width: path.width;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+
+    if Whiteboard.empty && !Whiteboard.writing: Text {
+        y: parent.height * 0.4;
+        text: "Double-click to write, or pick a tool below";
+        color: Theme.faint;
+    }
+
+    if Whiteboard.frame-shown: Rectangle {
+        x: Whiteboard.frame-x;
+        y: Whiteboard.frame-y;
+        width: Whiteboard.frame-w;
+        height: Whiteboard.frame-h;
+        transform-rotation: Whiteboard.frame-turn;
+        Rectangle {
+            x: -1px;
+            y: -1px;
+            width: parent.width + 2px;
+            height: parent.height + 2px;
+            border-width: 1.5px;
+            border-color: Theme.point;
+        }
+        if Whiteboard.corners: Rectangle {
+            // The knob for turning. As far above as TURN_KNOB in notes-model/src/canvas/board.rs.
+            Rectangle {
+                x: parent.width / 2 - 0.5px;
+                y: -34px;
+                width: 1px;
+                height: 34px;
+                background: Theme.point;
+            }
+            Handle { at-x: parent.width / 2; at-y: -34px; }
+            Handle { at-x: 0px; at-y: 0px; }
+            Handle { at-x: parent.width; at-y: 0px; }
+            Handle { at-x: 0px; at-y: parent.height; }
+            Handle { at-x: parent.width; at-y: parent.height; }
+        }
+    }
+
+    // Pull one of these to another box to connect the two; a click adds a box on that side.
+    for port in Whiteboard.ports: Rectangle {
+        property <float> there: Whiteboard.ports-shown ? 1 : 0;
+        animate there { duration: Whiteboard.ports-shown ? Theme.menu-in : Theme.fade-out; easing: Theme.ease; }
+        property <float> grown: port.hot && Whiteboard.ports-shown ? 1 : 0;
+        animate grown { duration: Theme.press; easing: Theme.ease; }
+        visible: self.there > 0;
+        x: port.x - 9px;
+        y: port.y - 9px;
+        width: 18px;
+        height: 18px;
+        opacity: self.there;
+        Rectangle {
+            width: 9px + 9px * grown;
+            height: self.width;
+            border-radius: self.width / 2;
+            border-width: 1.5px;
+            border-color: Theme.point;
+            background: port.hot ? Theme.point : Theme.page;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+            transform-scale: 0.5 + 0.5 * there;
+        }
+        Icon {
+            x: 3px;
+            y: 3px;
+            size: 12px;
+            source: Icons.plus;
+            tint: Theme.page;
+            opacity: grown;
+        }
+    }
+
+    area := TouchArea {
+        mouse-cursor: Whiteboard.cursor == "grab" ? MouseCursor.grab
+            : Whiteboard.cursor == "grabbing" ? MouseCursor.grabbing
+            : Whiteboard.cursor == "move" ? MouseCursor.move
+            : Whiteboard.cursor == "cross" ? MouseCursor.crosshair
+            : Whiteboard.cursor == "hand" ? MouseCursor.pointer
+            : Whiteboard.cursor == "text" ? MouseCursor.text
+            : Whiteboard.cursor == "ew" ? MouseCursor.ew-resize
+            : Whiteboard.cursor == "ns" ? MouseCursor.ns-resize
+            : Whiteboard.cursor == "nwse" ? MouseCursor.nwse-resize
+            : Whiteboard.cursor == "nesw" ? MouseCursor.nesw-resize
+            : MouseCursor.default;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                Motion.pointer = true;
+                root.menu-open = false;
+                keys.focus();
+                Whiteboard.press(self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control, event.modifiers.alt, event.button == PointerEventButton.middle);
+                if event.button == PointerEventButton.right {
+                    Whiteboard.released();
+                    root.menu-x = max(4px, min(self.mouse-x, root.width - 224px));
+                    root.menu-y = max(4px, min(self.mouse-y, root.height - menu.height - 4px));
+                    root.menu-open = true;
+                }
+            } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                Whiteboard.released();
+            } else if event.kind == PointerEventKind.move {
+                Whiteboard.moved(self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control, event.modifiers.alt);
+            }
+        }
+        double-clicked => { Whiteboard.double-press(self.mouse-x, self.mouse-y); }
+        scroll-event(event) => {
+            Whiteboard.wheel(event.delta-x, event.delta-y, self.mouse-x, self.mouse-y, event.modifiers.control, event.modifiers.shift);
+            return EventResult.accept;
+        }
+    }
+
+    // Where lines cross, a box between them is offered.
+    for place[i] in Whiteboard.crossings: Rectangle {
+        property <float> there: Whiteboard.crossings-shown ? 1 : 0;
+        animate there { duration: Whiteboard.crossings-shown ? Theme.fade-in : Theme.fade-out; easing: Theme.ease; }
+        property <float> near: spot.has-hover ? 1 : 0;
+        animate near { duration: Theme.menu-in; easing: Theme.ease; }
+        visible: self.there > 0;
+        x: place.x - 14px;
+        y: place.y - 14px;
+        width: 28px;
+        height: 28px;
+        opacity: self.there;
+        accessible-role: button;
+        accessible-label: "Add a box where these lines cross";
+        accessible-action-default => { Whiteboard.join(i); }
+        Rectangle {
+            width: 12px + 12px * near;
+            height: self.width;
+            border-radius: self.width / 2;
+            border-width: 1.5px;
+            border-color: Theme.point;
+            background: spot.has-hover ? Theme.point : Theme.page;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+        }
+        Icon {
+            x: 7px;
+            y: 7px;
+            size: 14px;
+            source: Icons.plus;
+            tint: Theme.page;
+            opacity: near;
+        }
+        // What a click does, as long as the mouse is here.
+        Rectangle {
+            visible: near > 0;
+            x: (parent.width - self.width) / 2;
+            y: parent.height + 4px;
+            width: words.preferred-width + 16px;
+            height: 24px;
+            border-radius: 6px;
+            background: Theme.popover;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            opacity: near;
+            words := Text {
+                text: place.side > 2 ? "Join these lines in a box" : "Add a box where they cross";
+                font-size: 12px;
+                color: Theme.text;
+                accessible-role: none;
+            }
+        }
+        spot := TouchArea {
+            enabled: Whiteboard.crossings-shown;
+            mouse-cursor: MouseCursor.pointer;
+            clicked => {
+                Motion.pointer = true;
+                keys.focus();
+                Whiteboard.join(i);
+            }
+        }
+    }
+
+    if Whiteboard.writing: Rectangle {
+        x: Whiteboard.field.x;
+        y: Whiteboard.field.y;
+        width: Whiteboard.field.w;
+        height: Whiteboard.field.h;
+        transform-rotation: Whiteboard.field.turn;
+        input := SoftInput {
+            behind: transparent;
+            x: 0px;
+            y: 0px;
+            // A little room for the caret behind the last letter.
+            width: parent.width + 2px;
+            height: parent.height;
+            single-line: false;
+            wrap: Whiteboard.field.wraps ? word-wrap : no-wrap;
+            horizontal-alignment: Whiteboard.field.align == 1 ? center : Whiteboard.field.align == 2 ? right : left;
+            vertical-alignment: Whiteboard.field.middle ? center : top;
+            font-size: Whiteboard.field.size;
+            ink: Whiteboard.field.ink;
+            label: "Text on the whiteboard";
+            property <int> count: Whiteboard.field-count;
+            function start() {
+                self.text = Whiteboard.field-text;
+                self.focus();
+                self.select-all();
+            }
+            init => { self.start(); }
+            changed count => { self.start(); }
+            edited => { Whiteboard.typed(self.text); }
+            key-pressed(event) => {
+                Motion.pointer = false;
+                if event.text == Key.Escape || (event.text == Key.Return && event.modifiers.control) {
+                    keys.focus();
+                    Whiteboard.finish-text();
+                    return EventResult.accept;
+                }
+                if event.text == Key.Return && Whiteboard.field-key("enter", event.modifiers.shift) {
+                    return EventResult.accept;
+                }
+                if (event.text == Key.Tab || event.text == Key.Backtab) && Whiteboard.field-key("tab", event.modifiers.shift) {
+                    return EventResult.accept;
+                }
+                if Host.key(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt) {
+                    return EventResult.accept;
+                }
+                return EventResult.reject;
+            }
+        }
+    }
+
+    pick-bar := PickBar {
+        visible: Whiteboard.bar-shown;
+        room: root.width;
+        x: max(8px, min(Whiteboard.bar-x - self.width / 2, root.width - self.width - 8px));
+        y: Whiteboard.bar-y;
+    }
+
+    Tools {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 58px;
+    }
+
+    Bar {
+        x: parent.width - self.width - 12px;
+        // Above the tools where there is no room beside them.
+        y: parent.height - (root.width > 980px ? 50px : 100px);
+        width: 162px;
+        height: 34px;
+        IconButton {
+            x: 4px;
+            y: 4px;
+            icon: BoardIcons.smaller;
+            tip: true;
+            label: "Smaller  Ctrl+-";
+            clicked => { Whiteboard.command("zoom-out"); }
+        }
+        Rectangle {
+            x: 30px;
+            y: 4px;
+            width: 50px;
+            height: 26px;
+            border-radius: 6px;
+            background: full.has-hover ? Theme.raised : transparent;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+            accessible-role: button;
+            accessible-label: "Zoom " + Whiteboard.zoom + " percent. Click for 100";
+            accessible-action-default => { Whiteboard.command("zoom-full"); }
+            Text {
+                text: Whiteboard.zoom + "%";
+                font-size: 12px;
+                color: Theme.muted;
+                accessible-role: none;
+            }
+            full := TouchArea {
+                clicked => { Whiteboard.command("zoom-full"); }
+            }
+        }
+        IconButton {
+            x: 80px;
+            y: 4px;
+            icon: BoardIcons.larger;
+            tip: true;
+            label: "Larger  Ctrl++";
+            clicked => { Whiteboard.command("zoom-in"); }
+        }
+        IconButton {
+            x: 106px;
+            y: 4px;
+            icon: BoardIcons.show-all;
+            tip: true;
+            label: "Show everything  Shift+1";
+            clicked => { Whiteboard.command("show-all"); }
+        }
+        // ---- board ----
+        IconButton {
+            x: 132px;
+            y: 4px;
+            icon: @image-url("icons/map.svg");
+            tip: true;
+            label: "Small map";
+            on: BoardMore.map-open;
+            clicked => { BoardMore.map-toggled(); }
+        }
+    }
+    if BoardMore.map-open: MiniMap {
+        x: parent.width - self.width - 12px;
+        y: parent.height - self.height - (root.width > 980px ? 58px : 108px);
+    }
+
+    if root.menu-open: TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.menu-open = false;
+                keys.focus();
+            }
+        }
+        scroll-event(event) => {
+            root.menu-open = false;
+            return EventResult.accept;
+        }
+    }
+    menu := Popover {
+        property <bool> some: Whiteboard.pick.count > 0;
+        property <bool> free: self.some && !Whiteboard.pick.locked;
+        open: root.menu-open;
+        from-x: 0px;
+        from-y: 0px;
+        x: root.menu-x;
+        y: root.menu-y;
+        width: 220px;
+        height: list.preferred-height + 8px;
+        list := VerticalLayout {
+            x: 4px;
+            y: 4px;
+            width: parent.width - 8px;
+            height: self.preferred-height;
+            if menu.some: MenuRow { icon: Icons.copy; label: "Copy"; hint: "Ctrl+C"; enabled: root.menu-open; clicked => { root.menu-clip("copy"); } }
+            if menu.free: MenuRow { icon: Icons.copy; label: "Cut"; hint: "Ctrl+X"; enabled: root.menu-open; clicked => { root.menu-clip("cut"); } }
+            MenuRow { icon: Icons.paperclip; label: "Paste"; hint: "Ctrl+V"; enabled: root.menu-open; clicked => { root.menu-clip("paste"); } }
+            if menu.free: MenuRow { icon: Icons.copy; label: "Duplicate"; hint: "Ctrl+D"; enabled: root.menu-open; clicked => { root.menu-do("duplicate"); } }
+            if menu.free && Whiteboard.pick.count > 1: MenuRow { icon: BoardIcons.group; label: "Group"; hint: "Ctrl+G"; enabled: root.menu-open; clicked => { root.menu-do("group"); } }
+            if menu.free && Whiteboard.pick.group: MenuRow { icon: BoardIcons.ungroup; label: "Ungroup"; hint: "Ctrl+Shift+G"; enabled: root.menu-open; clicked => { root.menu-do("ungroup"); } }
+            if menu.free: MenuRow { icon: @image-url("icons/bring-to-front.svg"); label: "To the front"; hint: "Ctrl+Shift+]"; enabled: root.menu-open; clicked => { root.menu-do("front"); } }
+            if menu.free: MenuRow { icon: @image-url("icons/send-to-back.svg"); label: "To the back"; hint: "Ctrl+Shift+["; enabled: root.menu-open; clicked => { root.menu-do("back"); } }
+            if menu.some: MenuRow { icon: Whiteboard.pick.locked ? BoardIcons.unlock : BoardIcons.lock; label: Whiteboard.pick.locked ? "Unlock" : "Lock"; hint: "Ctrl+Shift+L"; enabled: root.menu-open; clicked => { root.menu-do("lock"); } }
+            if menu.some: MenuRow { icon: BoardIcons.show-all; label: "Zoom to this"; hint: "Shift+2"; enabled: root.menu-open; clicked => { root.menu-do("show-selection"); } }
+            if !menu.some: MenuRow { icon: BoardIcons.pointer; label: "Select all"; hint: "Ctrl+A"; enabled: root.menu-open; clicked => { root.menu-do("select-all"); } }
+            if !menu.some: MenuRow { icon: BoardIcons.show-all; label: "Show everything"; hint: "Shift+1"; enabled: root.menu-open; clicked => { root.menu-do("show-all"); } }
+            // ---- board ----
+            if menu.free && Whiteboard.pick.map: MenuRow { icon: BoardIcons.mindmap; label: "Add below"; hint: "Tab"; enabled: root.menu-open; clicked => { root.menu-do("add-child"); } }
+            if menu.free && Whiteboard.pick.map: MenuRow { icon: BoardIcons.mindmap; label: "Fold or unfold"; hint: "."; enabled: root.menu-open; clicked => { root.menu-do("fold"); } }
+            if menu.free && Whiteboard.pick.map: MenuRow { icon: Icons.menu[7]; label: "Copy as a list"; hint: ""; enabled: root.menu-open; clicked => { root.menu-do("note-from-map"); } }
+            if menu.free && Whiteboard.pick.map: MenuRow { icon: BoardIcons.node; label: "Make nodes of the map"; hint: ""; enabled: root.menu-open; clicked => { root.menu-do("to-nodes"); } }
+            if menu.free && !Whiteboard.pick.map && (Whiteboard.pick.form || Whiteboard.pick.note): MenuRow { icon: BoardIcons.node; label: "Make a node of this"; hint: ""; enabled: root.menu-open; clicked => { root.menu-do("to-nodes"); } }
+            if menu.free && Whiteboard.pick.node: MenuRow { icon: BoardIcons.take-out; label: "Delete, keep the lines"; hint: ""; enabled: root.menu-open; clicked => { root.menu-do("dissolve"); } }
+            if !menu.some: MenuRow { icon: @image-url("icons/sticky-note.svg"); label: "Put a sticky note here"; hint: ""; enabled: root.menu-open; clicked => { root.menu-open = false; keys.focus(); Host.command("board-sticky", -1); } }
+            if !menu.some: MenuRow { icon: BoardIcons.node; label: "Add a node"; hint: "A"; enabled: root.menu-open; clicked => { root.menu-do("add-node"); } }
+            if !menu.some: MenuRow { icon: BoardIcons.tidy; label: "Put the nodes in columns"; hint: ""; enabled: root.menu-open; clicked => { root.menu-do("tidy"); } }
+            if menu.free && Whiteboard.pick.note: MenuRow { icon: BoardIcons.mindmap; label: "Mind map from its list"; hint: ""; enabled: root.menu-open; clicked => { root.menu-do("map-from-note"); } }
+            if menu.free: MenuRow { icon: BoardIcons.frame; label: "Frame around this"; hint: ""; enabled: root.menu-open; clicked => { root.menu-do("frame-selection"); } }
+            MenuRow { icon: Icons.menu[38]; label: "Save as a picture"; hint: ""; enabled: root.menu-open; clicked => { root.menu-open = false; keys.focus(); Host.command("board-export", -1); } }
+            MenuRow { icon: Icons.menu[37]; label: "Templates"; hint: ""; enabled: root.menu-open; clicked => { root.menu-open = false; keys.focus(); Host.command("board-templates", -1); } }
+            if menu.free: MenuRow { icon: Icons.trash-2; label: "Delete"; hint: "Del"; danger: true; enabled: root.menu-open; clicked => { root.menu-do("delete"); } }
+        }
+    }
+    if Whiteboard.offers-shown: TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down { root.choose(""); }
+        }
+        scroll-event(event) => {
+            root.choose("");
+            return EventResult.accept;
+        }
+    }
+    if Whiteboard.offers-shown: OfferList {
+        property <length> below: Whiteboard.offers-y + Whiteboard.offers-under + 4px;
+        property <bool> up: self.below + self.height > root.height - 8px && Whiteboard.offers-y - self.height - 4px >= 8px;
+        x: max(8px, min(Whiteboard.offers-x, root.width - self.width - 8px));
+        y: self.up ? Whiteboard.offers-y - self.height - 4px : max(8px, min(self.below, root.height - self.height - 8px));
+        width: Whiteboard.offers-search ? 280px : 190px;
+        height: min(self.full, 392px, root.height - 16px);
+        from-x: 0px;
+        from-y: self.up ? self.height : 0px;
+        search: Whiteboard.offers-search;
+        offers: Whiteboard.offers;
+        count: Whiteboard.offers-count;
+        pick(name) => { root.choose(name); }
+        seek(text) => { Whiteboard.seek-offer(text); }
+    }
+    // First the keys: a new node may take them at once for its name.
+    function choose(name: string) {
+        keys.focus();
+        Whiteboard.offer(name);
+    }
+    // Closing the text field any other way gives the keys back to the board.
+    property <bool> writing: Whiteboard.writing;
+    changed writing => { if !self.writing { keys.focus(); } }
+    property <int> asked: Host.board-asked;
+    changed asked => { keys.focus(); }
+}

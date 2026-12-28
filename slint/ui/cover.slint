@@ -1,0 +1,64 @@
+// Covers of pages. Colours and gradients are drawn here; pictures come from the notes' folder.
+
+import { Theme } from "theme.slint";
+import { PageIcons } from "page-icon.slint";
+
+struct Gradient { from: color, through: color, to: color }
+
+export global Covers {
+    // The names are in src/cover.rs, in the same order.
+    out property <[Gradient]> gradients: [
+        { from: #f9a8d4, through: #fdba74, to: #fde68a },
+        { from: #7c3aed, through: #db2777, to: #fb923c },
+        { from: #450a0a, through: #b91c1c, to: #f59e0b },
+        { from: #fecaca, through: #fda4af, to: #fdba74 },
+        { from: #d9f99d, through: #86efac, to: #5eead4 },
+        { from: #052e16, through: #166534, to: #65a30d },
+        { from: #99f6e4, through: #22d3ee, to: #3b82f6 },
+        { from: #0c4a6e, through: #0369a1, to: #2dd4bf },
+        { from: #1e1b4b, through: #6d28d9, to: #f472b6 },
+        { from: #4a044e, through: #be185d, to: #f472b6 },
+        { from: #020617, through: #1e3a8a, to: #4338ca },
+        { from: #292524, through: #78716c, to: #d6d3d1 },
+    ];
+    out property <[string]> names: ["Gray", "Red", "Orange", "Yellow", "Green", "Teal", "Blue", "Purple", "Pink", "Brown", "Dawn", "Sunset", "Ember", "Peach", "Meadow", "Forest", "Lagoon", "Ocean", "Dusk", "Berry", "Night", "Stone"];
+    out property <int> count: 22;
+}
+
+export component CoverArt inherits Rectangle {
+    // 1 to 10: a colour. 11 and up: a gradient. 0: the picture.
+    in property <int> art;
+    in property <image> picture;
+    // The part of the picture that shows: 0 is its top, 100 its bottom.
+    in property <float> place: 50;
+    property <float> ratio: root.picture.width > 0 ? root.picture.height / root.picture.width : 1;
+    property <bool> tall: root.width * root.ratio >= root.height;
+    // How far the picture can move.
+    out property <length> spare: root.art == 0 && root.tall ? root.width * root.ratio - root.height : 0px;
+    clip: true;
+    background: Theme.raised;
+    if root.art > 0 && root.art <= 10: Rectangle {
+        background: PageIcons.tints[root.art - 1].mix(Theme.page, 72%);
+    }
+    if root.art > 10: Rectangle {
+        property <Gradient> g: Covers.gradients[root.art - 11];
+        background: @linear-gradient(115deg, self.g.from 0%, self.g.through 55%, self.g.to 100%);
+    }
+    if root.art > 0: Rectangle {
+        // A soft light from the top left.
+        x: -root.width * 0.3;
+        y: -root.width * 0.5;
+        width: root.width;
+        height: root.width;
+        background: @radial-gradient(circle, #ffffff30 0%, #ffffff00 70%);
+    }
+    if root.art == 0 && root.picture.width > 0: Image {
+        x: root.tall ? 0px : (root.width - self.width) / 2;
+        y: root.tall ? -root.spare * root.place / 100 : 0px;
+        width: root.tall ? root.width : root.height / root.ratio;
+        height: root.tall ? root.width * root.ratio : root.height;
+        image-fit: fill;
+        source: root.picture;
+        accessible-role: none;
+    }
+}

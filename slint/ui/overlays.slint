@@ -1,0 +1,78 @@
+// Dialogs and popups over the whole window. `Host.overlay` has the name of the open one.
+
+import { Entrance, Theme } from "theme.slint";
+import { Host } from "host.slint";
+// ---- shell ----
+import { SettingsPage } from "settings.slint";
+import { PeekPane } from "panes.slint";
+import { CollectDialog } from "pagelist.slint";
+import { BackupDialog } from "backup.slint";
+import { StickyPicker } from "stickies.slint";
+import { Calendar } from "calendar.slint";
+
+import { SpaceDialog } from "spaces.slint";
+
+// ---- import ----
+import { ImportDialog } from "import.slint";
+
+// ---- sync ----
+import { SyncDialog } from "sync.slint";
+
+// ---- pagetools ----
+import { TemplatePicker } from "pagetools.slint";
+
+// ---- data ----
+
+// ---- board ----
+import { BoardTemplates, Present } from "board-more.slint";
+
+export component Overlays inherits Rectangle {
+    // Every dialog fades in while its card grows a little, and stays for the moment it fades out.
+    property <string> wanted: Host.overlay;
+    property <string> shown;
+    changed wanted => {
+        if root.wanted != "" {
+            gone.running = false;
+            root.shown = root.wanted;
+        } else {
+            gone.running = true;
+        }
+    }
+    gone := Timer {
+        interval: Theme.menu-out + 10ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.shown = Host.overlay;
+        }
+    }
+    property <float> there: root.shown == "" || root.wanted == "" ? 0 : 1;
+    animate there { duration: root.wanted == "" ? Theme.menu-out : Theme.panel-in; easing: Theme.ease; }
+    changed there => { Entrance.there = root.there; }
+    visible: root.shown != "";
+    opacity: root.there;
+    // Like this: if Host.overlay == "settings": Settings { width: 100%; height: 100%; }
+    // ---- shell ----
+    if root.shown == "settings": SettingsPage { width: 100%; height: 100%; }
+    if root.shown == "backup": BackupDialog { width: 100%; height: 100%; }
+    if root.shown == "stickies": StickyPicker { width: 100%; height: 100%; }
+    if root.shown == "calendar": Calendar { width: 100%; height: 100%; }
+    if root.shown == "collect": CollectDialog { width: 100%; height: 100%; }
+    if root.shown == "new-space": SpaceDialog { width: 100%; height: 100%; }
+    if root.shown == "peek": PeekPane { width: 100%; height: 100%; }
+
+    // ---- import ----
+    if root.shown == "import": ImportDialog { width: 100%; height: 100%; }
+
+    // ---- sync ----
+    if root.shown == "sync": SyncDialog { width: 100%; height: 100%; }
+
+    // ---- pagetools ----
+    if root.shown == "templates": TemplatePicker { width: 100%; height: 100%; }
+
+    // ---- data ----
+
+    // ---- board ----
+    if root.shown == "board-templates": BoardTemplates { width: 100%; height: 100%; }
+    if root.shown == "board-present": Present { width: 100%; height: 100%; }
+}
