@@ -483,6 +483,53 @@ fn keep(
     }
 }
 
+/// `--import FILE`: the same without a window, for a script. Nothing else may have the notes open.
+/// `into`: another folder than that of the notes, to look at the result first. `replaces`: the
+/// page that goes to the Trash afterwards, such as an earlier import.
+pub fn without_window(path: &Path, into: Option<PathBuf>, replaces: Option<&str>) -> Result<String, String> {
+    let found = match into {
+        Some(folder) => store::open(folder),
+        None => crate::spaces::open(None),
+    };
+    let notes_store = found.store.ok_or_else(|| found.message.unwrap_or_else(|| "The notes are not there".into()))?;
+    let mut library = found.library;
+    let old = match replaces {
+        Some(uid) => Some(library.by_uid(uid).ok_or("The page to replace is not in the list")?),
+        None => None,
+    };
+
+    let mut ready = read(guess(path).unwrap_or(Kind::Notion), path, &mut Meter::new(""))?;
+    let mut written = Written::default();
+    let failed = write_all(notes_store.dir(), &mut ready, &mut written)?;
+    let plan = ready.plan;
+    let first = plan.pages[0].uid.clone();
+    let new = plan.pages.iter().map(|page| NewPage {
+        uid: page.uid.clone(),
+        parent: page.parent.clone(),
+        title: page.title.clone(),
+        icon: page.icon.clone(),
+    });
+    library.add_all(new.collect());
+    if let Some(old) = old {
+        let _ = library.trash_page(old);
+    }
+    if library.in_trash(library.current) || library.get(library.current).is_none() {
+        library.current = library.by_uid(&first).ok_or("The pages could not be added to the list")?;
+    }
+    library.settle();
+    let (tell, told) = std::sync::mpsc::channel();
+    let changes = store::Changes { list: Some(library.to_json()), ..Default::default() };
+    notes_store.save(changes, Box::new(move |result| drop(tell.send(result))));
+    told.recv().map_err(|error| error.to_string())??;
+    written.paths.clear();
+
+    let mut out = format!("root {first}\nnot copied {failed}\n");
+    for line in counts(&plan).iter().chain(&notes(&plan)) {
+        out += &format!("{}: {}\n", line.label, line.value);
+    }
+    Ok(out)
+}
+
 fn open(report: bool) {
     let last = LAST.lock().unwrap_or_else(|error| error.into_inner()).clone();
     let Some((first, second)) = last else { return };

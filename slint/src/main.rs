@@ -103,6 +103,10 @@ struct Args {
     space: Option<String>,
     /// Another window started this one and waits for it: see spaces.rs.
     handed: bool,
+    /// Import this file without a window: see import.rs.
+    import: Option<PathBuf>,
+    into: Option<PathBuf>,
+    replaces: Option<String>,
 }
 
 fn main() {
@@ -110,6 +114,21 @@ fn main() {
         Ok(args) => args,
         Err(_) => std::process::exit(2),
     };
+    if let Some(file) = args.import.clone() {
+        // Deeply nested pages are read with nested calls.
+        let (into, replaces) = (args.into, args.replaces);
+        let job = move || import::without_window(&file, into, replaces.as_deref());
+        let result = std::thread::Builder::new().stack_size(32 << 20).spawn(job).map(|thread| thread.join());
+        let result = match result {
+            Ok(Ok(result)) => result,
+            _ => Err("the import stopped".into()),
+        };
+        spaces::tell(&match &result {
+            Ok(text) => format!("imported\n{text}"),
+            Err(text) => format!("failed: {text}"),
+        });
+        std::process::exit(i32::from(result.is_err()));
+    }
     if let Some(out) = &args.bench {
         bench::arm(out.clone(), args.renderer.clone());
     }
@@ -139,7 +158,7 @@ fn restart_on_cpu() {
 }
 
 fn parse_args() -> Result<Args, String> {
-    let mut args = Args { bench: None, renderer: "skia-opengl".into(), space: None, handed: false };
+    let mut args = Args { bench: None, renderer: "skia-opengl".into(), space: None, handed: false, import: None, into: None, replaces: None };
     let mut rest = std::env::args_os().skip(1);
     while let Some(arg) = rest.next() {
         let value = rest.next().ok_or("missing value")?;
@@ -155,6 +174,9 @@ fn parse_args() -> Result<Args, String> {
             }
             Some("--space") => args.space = Some(value.to_string_lossy().into_owned()),
             Some("--handed") => args.handed = true,
+            Some("--import") => args.import = Some(value.into()),
+            Some("--into") => args.into = Some(value.into()),
+            Some("--replaces") => args.replaces = Some(value.to_string_lossy().into_owned()),
             _ => return Err("unknown argument".into()),
         }
     }
