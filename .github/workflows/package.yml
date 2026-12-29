@@ -57,6 +57,7 @@ jobs:
           Check 'starts and shows a window' (-not $app.HasExited -and $app.MainWindowHandle -ne 0)
           $code = Setup; Check "an update waits while it is open (exit $code)" ($code -eq 2)
           Start-Sleep 2; $app.CloseMainWindow() | Out-Null; if (-not $app.WaitForExit(15000)) { $app.Kill(); $app.WaitForExit() }
+          & $exe --import "$PWD\slint\notes-model\tests\data\notion-html.zip" | Out-String
           Check 'there are notes' (Test-Path "$notes\library.json")
           Set-Content "$notes\mine.txt" 'stays'
           function Prints { Get-ChildItem $notes -Recurse -File | Get-FileHash | ForEach-Object { $_.Path + $_.Hash } | Out-String }
