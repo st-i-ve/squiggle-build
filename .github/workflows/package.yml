@@ -37,7 +37,9 @@ jobs:
       - shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          function Check($what, $good) { if ($good) { "ok   $what" } else { throw "FAILED $what" } }
+          $script:bad = 0
+          function Check($what, $good) { if ($good) { "ok   $what" } else { $script:bad++; "::error::FAILED $what" } }
+          trap { "::error::stopped: $_ $($_.InvocationInfo.PositionMessage -replace '\s+', ' ')"; exit 1 }
           $version = [regex]::Match((Get-Content slint/Cargo.toml -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
           $setup = (Resolve-Path "out/Squiggle-$version-setup.exe").Path
           $dir = "$env:LOCALAPPDATA\Programs\Squiggle"; $exe = "$dir\Squiggle.exe"; $notes = "$env:APPDATA\notes-speedtest-slint"
@@ -53,7 +55,7 @@ jobs:
           $app = Start-Process $exe '--renderer skia-software' -PassThru
           foreach ($i in 1..40) { Start-Sleep -Milliseconds 500; $app.Refresh(); if ($app.MainWindowHandle -ne 0) { break } }
           Check 'starts and shows a window' (-not $app.HasExited -and $app.MainWindowHandle -ne 0)
-          Check 'an update waits while it is open' ((Setup) -eq 2)
+          $code = Setup; Check "an update waits while it is open (exit $code)" ($code -eq 2)
           Start-Sleep 2; $app.CloseMainWindow() | Out-Null; if (-not $app.WaitForExit(15000)) { $app.Kill(); $app.WaitForExit() }
           Check 'there are notes' (Test-Path "$notes\library.json")
           Set-Content "$notes\mine.txt" 'stays'
@@ -65,6 +67,7 @@ jobs:
           Check 'removes itself' ($gone.ExitCode -eq 0 -and -not (Test-Path $exe) -and -not (Test-Path $key))
           foreach ($link in $links) { Check "no shortcut $link" (-not (Test-Path $link)) }
           Check 'the notes are as before' ((Prints) -eq $before)
+          exit $script:bad
   publish:
     needs: [make, try]
     if: always()
@@ -80,3 +83,17 @@ jobs:
           echo "commit ${{ github.sha }} make ${{ needs.make.result }} try ${{ needs.try.result }}" > packages/STATUS
           git config user.name github-actions && git config user.email github-actions@users.noreply.github.com
           git checkout --orphan packages && git rm -rfq --cached . && git add -f packages && git commit -qm "Packages of ${{ github.sha }}" && git push -f origin packages
+  # Only what passed goes to the page "Releases".
+  release:
+    needs: try
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: packages, path: out }
+      - run: |
+          V=$(grep -m1 -oP '^version = "\K[^"]+' slint/Cargo.toml); cd out; sha256sum * > SHA256SUMS.txt
+          printf '%s\n' "**Squiggle-$V-setup.exe** installs Squiggle for you, without administrator rights: start menu, desktop shortcut, and an entry in Windows to remove it." "" "**Squiggle-$V.zip** is the same program without an installer: unpack it and open Squiggle.exe." "" "Both keep your notes where they are. The files are not signed, so Windows may ask before it opens a downloaded one." > ../notes.md
+          gh release create "v$V" ./* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Squiggle $V" --notes-file ../notes.md --latest
