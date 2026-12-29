@@ -1,0 +1,88 @@
+name: build
+on:
+  push:
+    branches: [main, next]
+permissions:
+  contents: write
+concurrency:
+  group: build-${{ github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  slint:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults: { run: { shell: bash, working-directory: slint } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update && rustup default stable
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\nslint/target", key: "slint-${{ github.sha }}", restore-keys: "slint-" }
+      - run: mkdir -p ../out/slint && set -o pipefail && cargo build --release --keep-going 2>&1 | tee ../out/slint/build.log
+      - if: always()
+        run: cp target/release/*.exe target/release/*.dll Cargo.lock ../out/slint/ 2>/dev/null || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: slint, path: out/slint }
+  # Beside the build, so that nothing waits for it.
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults: { run: { shell: bash, working-directory: slint } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update && rustup default stable
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\nslint/target", key: "wintest-${{ github.sha }}", restore-keys: "wintest-" }
+      - run: mkdir -p ../out && set -o pipefail && cargo test --release --no-fail-fast -p notes-model 2>&1 | tee ../out/test.log
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: part-test, path: out }
+  # The built program, on four machines at once.
+  smoke:
+    needs: slint
+    strategy: { fail-fast: false, matrix: { part: [base, light, dark, spaces, tasks] } }
+    runs-on: windows-latest
+    timeout-minutes: 14
+    defaults: { run: { shell: bash, working-directory: slint } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: slint, path: slint/target/release }
+      - run: mkdir -p ../out/slint
+      - shell: pwsh
+        env: { PICTURES: "${{ matrix.part }}" }
+        run: ../.github/smoke.ps1; Rename-Item ../out/slint/smoke.log "smoke-${{ matrix.part }}.log"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "part-${{ matrix.part }}", path: out/slint }
+  # The sync server and the "notes" command, for Linux on Intel and on ARM.
+  sync:
+    strategy: { fail-fast: false, matrix: { include: [ { os: ubuntu-latest, target: x86_64-unknown-linux-musl }, { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl } ] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults: { run: { shell: bash, working-directory: sync } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -yq musl-tools > /dev/null; rustup update stable --no-self-update && rustup default stable && rustup target add ${{ matrix.target }}
+      - run: mkdir -p ../out && set -o pipefail && cargo build --release --target ${{ matrix.target }} 2>&1 | tee ../out/build-${{ matrix.target }}.log
+      - if: always()
+        run: for f in notes notes-server; do cp target/${{ matrix.target }}/release/$f ../out/$f-${{ matrix.target }} || true; done
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "sync-${{ matrix.target }}", path: out }
+  # Results go to a branch, so they can be fetched over git without a GitHub sign-in in a browser.
+  publish:
+    needs: [slint, test, smoke, sync]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: builds }
+      - run: |
+          mkdir -p builds/slint; for d in builds/part-*; do cp -r "$d"/. builds/slint/ && rm -r "$d"; done
+          echo "commit ${{ github.sha }} slint ${{ needs.slint.result }} test ${{ needs.test.result }} smoke ${{ needs.smoke.result }}" > builds/STATUS
+          (cd builds && find . -type f ! -name SHA256SUMS -exec sha256sum {} + > SHA256SUMS)
+          git config user.name github-actions && git config user.email github-actions@users.noreply.github.com
+          git checkout --orphan builds && git rm -rfq --cached . && git add -f builds && git commit -qm "Build of ${{ github.sha }}" && for n in 1 2 3; do git push -f origin builds:${{ github.ref_name == 'main' && 'builds' || 'builds-next' }} && exit 0; sleep 10; done; exit 1

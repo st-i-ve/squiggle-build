@@ -1,0 +1,229 @@
+// The form of the database: one question for every column that is shown. What is filled in is
+// already a row, which the other views show once the form is sent.
+
+import { Motion, Theme } from "theme.slint";
+import { Icon } from "icons.slint";
+import { TableIcons } from "table-icons.slint";
+import { DbRow } from "database-gallery.slint";
+import { CellFace, DbProp, Kinds, SmallButton } from "database-parts.slint";
+import { LiveInput } from "menu.slint";
+
+component Send inherits Rectangle {
+    in property <string> label;
+    in property <bool> quiet;
+    callback clicked;
+    width: text.preferred-width + 32px;
+    height: 34px;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        border-radius: 8px;
+        background: root.quiet ? (touch.has-hover ? Theme.hover : transparent) : Theme.accent;
+        border-width: root.quiet ? 1px : 0px;
+        border-color: Theme.border-strong;
+        opacity: touch.has-hover && !root.quiet ? 0.88 : 1;
+        transform-scale: touch.pressed && !Motion.still ? 0.97 : 1;
+        animate opacity, background { duration: Theme.hover-in; easing: ease-out; }
+        animate transform-scale { duration: Theme.tick; easing: Theme.ease; }
+        text := Text {
+            text: root.label;
+            font-size: 14px;
+            font-weight: 600;
+            color: root.quiet ? Theme.text : Theme.on-accent;
+            accessible-role: none;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            Motion.pointer = true;
+            root.clicked();
+        }
+    }
+}
+
+export component FormView inherits Rectangle {
+    in property <string> title;
+    in property <string> intro;
+    in property <DbRow> line;
+    in property <[DbProp]> props;
+    in property <bool> sent;
+
+    callback intro-edited(text: string);
+    callback edited(prop: int, text: string);
+    callback check(prop: int);
+    // For what is chosen and not typed: number `c` of the columns.
+    callback choose(c: int, x: length, y: length);
+    callback hide(prop: int);
+    callback send;
+    callback again;
+
+    property <length> card-w: min(root.width, 620px);
+    property <length> pad: root.card-w > 480px ? 32px : 18px;
+
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: 6px;
+        width: root.card-w;
+        height: parent.height - 12px;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        background: Theme.card;
+
+        if root.sent: Rectangle {
+            opacity: 0;
+            init => { self.opacity = 1; }
+            animate opacity { duration: Theme.move; easing: Theme.ease; }
+            VerticalLayout {
+                alignment: center;
+                spacing: 14px;
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 44px;
+                        height: 44px;
+                        border-radius: 22px;
+                        background: Theme.tint-5.with-alpha(0.18);
+                        Icon {
+                            x: 12px;
+                            y: 12px;
+                            size: 20px;
+                            source: TableIcons.check;
+                            tint: Theme.tint-5;
+                        }
+                    }
+                }
+                Text {
+                    horizontal-alignment: center;
+                    text: "Sent. It is a row of this database now.";
+                    font-size: 15px;
+                    color: Theme.text;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Send {
+                        label: "Fill it in again";
+                        quiet: true;
+                        clicked => { root.again(); }
+                    }
+                }
+            }
+        }
+
+        if !root.sent: Rectangle {
+            Text {
+                x: root.pad;
+                y: 22px;
+                width: parent.width - 2 * root.pad;
+                height: 32px;
+                vertical-alignment: center;
+                overflow: elide;
+                text: root.title == "" ? "Form" : root.title;
+                font-size: 22px;
+                font-weight: 700;
+                color: Theme.text;
+            }
+            LiveInput {
+                x: root.pad;
+                y: 56px;
+                width: parent.width - 2 * root.pad;
+                height: 24px;
+                value: root.intro;
+                placeholder: "Say what this form is for";
+                font-size: 14px;
+                edited(text) => { root.intro-edited(text); }
+            }
+            for prop[c] in root.props: Rectangle {
+                x: root.pad;
+                y: 98px + c * 76px;
+                width: parent.width - 2 * root.pad;
+                height: 76px;
+                Icon {
+                    x: 0px;
+                    y: 5px;
+                    size: 14px;
+                    source: Kinds.icons[prop.kind];
+                    tint: Theme.faint;
+                }
+                Text {
+                    x: 21px;
+                    y: 0px;
+                    width: parent.width - 50px;
+                    height: 24px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    text: prop.name;
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                if c > 0: SmallButton {
+                    x: parent.width - 24px;
+                    y: 0px;
+                    icon: TableIcons.close;
+                    label: "Leave this question out";
+                    clicked => { root.hide(prop.id); }
+                }
+                Rectangle {
+                    x: 0px;
+                    y: 27px;
+                    width: prop.kind == 6 ? 36px : parent.width;
+                    height: 36px;
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: field.has-hover ? Theme.faint : Theme.border-strong;
+                    background: Theme.page;
+                    animate border-color { duration: Theme.hover-in; easing: ease-out; }
+                    if !Kinds.typed(prop.kind): Rectangle {
+                        accessible-role: button;
+                        accessible-label: prop.name;
+                        if prop.kind != 6 && root.line.cells[c].text == "" && !root.line.cells[c].has-picture: Text {
+                            x: 11px;
+                            height: parent.height;
+                            vertical-alignment: center;
+                            text: "Choose";
+                            font-size: 14px;
+                            color: Theme.faint;
+                        }
+                        CellFace {
+                            x: prop.kind == 6 ? 9px : 11px;
+                            width: parent.width - 2 * self.x;
+                            height: parent.height;
+                            cell: root.line.cells[c];
+                            kind: prop.kind;
+                        }
+                    }
+                    field := TouchArea {
+                        enabled: !Kinds.typed(prop.kind);
+                        mouse-cursor: Kinds.typed(prop.kind) ? MouseCursor.text : MouseCursor.pointer;
+                        clicked => {
+                            Motion.pointer = true;
+                            if prop.kind == 6 {
+                                root.check(prop.id);
+                            } else {
+                                root.choose(c, (root.width - root.card-w) / 2 + root.pad, 6px + 98px + c * 76px + 66px);
+                            }
+                        }
+                    }
+                    if Kinds.typed(prop.kind): LiveInput {
+                        x: 11px;
+                        width: parent.width - 22px;
+                        height: parent.height;
+                        value: root.line.cells[c].raw;
+                        is-number: Kinds.is-number(prop.kind);
+                        label: prop.name;
+                        edited(text) => { root.edited(prop.id, text); }
+                    }
+                }
+            }
+            Send {
+                x: root.pad;
+                y: 98px + root.props.length * 76px + 6px;
+                label: "Send";
+                clicked => { root.send(); }
+            }
+        }
+    }
+}

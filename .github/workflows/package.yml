@@ -1,0 +1,82 @@
+# The zip and the installer from the program that the last build on "next" made. Push to pack/<name>,
+# the result is on the branch "packages".
+name: package
+on:
+  push:
+    branches: ["pack/**"]
+permissions:
+  contents: write
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q > /dev/null && sudo apt-get install -yq nsis zip > /dev/null
+      - run: |
+          set -euo pipefail
+          V=$(grep -m1 -oP '^version = "\K[^"]+' slint/Cargo.toml)
+          git fetch -q --depth 1 origin builds-next && git archive FETCH_HEAD builds/slint/notes-speedtest-slint.exe builds/STATUS builds/SHA256SUMS | tar -x
+          (cd builds && grep notes-speedtest-slint.exe SHA256SUMS | sha256sum -c -)
+          mkdir -p from out && mv builds/slint/notes-speedtest-slint.exe from/Squiggle.exe
+          cp slint/NOTICE from/NOTICE.txt && cp -r slint/licenses from/ && cp slint/assets/icon.ico from/
+          makensis -V2 -WX "-DVERSION=$V" "-DFROM=$PWD/from" "-DOUT=$PWD/out/Squiggle-$V-setup.exe" packaging/squiggle.nsi
+          rm from/icon.ico && mv from Squiggle && zip -qr9 "out/Squiggle-$V.zip" Squiggle
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with: { name: packages, path: out }
+  # Installs, starts, updates and removes it, with notes that have to stay as they are.
+  try:
+    needs: make
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: packages, path: out }
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Check($what, $good) { if ($good) { "ok   $what" } else { throw "FAILED $what" } }
+          $version = [regex]::Match((Get-Content slint/Cargo.toml -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
+          $setup = (Resolve-Path "out/Squiggle-$version-setup.exe").Path
+          $dir = "$env:LOCALAPPDATA\Programs\Squiggle"; $exe = "$dir\Squiggle.exe"; $notes = "$env:APPDATA\notes-speedtest-slint"
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Squiggle'
+          $links = "$([Environment]::GetFolderPath('Desktop'))\Squiggle.lnk", "$([Environment]::GetFolderPath('Programs'))\Squiggle.lnk"
+          function Setup { (Start-Process $setup /S -Wait -PassThru).ExitCode }
+          Check 'installs' ((Setup) -eq 0)
+          Check 'the program is there' (Test-Path $exe)
+          Check 'the version fits' ((Get-Item $exe).VersionInfo.ProductVersion.StartsWith($version) -and (Get-ItemProperty $key).DisplayVersion -eq $version)
+          foreach ($link in $links) { Check "shortcut $link" ((New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath -eq $exe) }
+          Expand-Archive "out/Squiggle-$version.zip" unzipped
+          Check 'the zip has the same program' ((Get-FileHash unzipped/Squiggle/Squiggle.exe).Hash -eq (Get-FileHash $exe).Hash)
+          $app = Start-Process $exe '--renderer skia-software' -PassThru
+          foreach ($i in 1..40) { Start-Sleep -Milliseconds 500; $app.Refresh(); if ($app.MainWindowHandle -ne 0) { break } }
+          Check 'starts and shows a window' (-not $app.HasExited -and $app.MainWindowHandle -ne 0)
+          Check 'an update waits while it is open' ((Setup) -eq 2)
+          Start-Sleep 2; $app.CloseMainWindow() | Out-Null; if (-not $app.WaitForExit(15000)) { $app.Kill(); $app.WaitForExit() }
+          Check 'there are notes' (Test-Path "$notes\library.json")
+          Set-Content "$notes\mine.txt" 'stays'
+          function Prints { Get-ChildItem $notes -Recurse -File | Get-FileHash | ForEach-Object { $_.Path + $_.Hash } | Out-String }
+          $before = Prints
+          Check 'installs over itself' ((Setup) -eq 0)
+          # Uninstall.exe runs from a copy of itself, unless it is told where it is.
+          $gone = Start-Process "$dir\Uninstall.exe" "/S _?=$dir" -Wait -PassThru
+          Check 'removes itself' ($gone.ExitCode -eq 0 -and -not (Test-Path $exe) -and -not (Test-Path $key))
+          foreach ($link in $links) { Check "no shortcut $link" (-not (Test-Path $link)) }
+          Check 'the notes are as before' ((Prints) -eq $before)
+  publish:
+    needs: [make, try]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - if: needs.make.result == 'success'
+        uses: actions/download-artifact@v4
+        with: { name: packages, path: packages }
+      - run: |
+          mkdir -p packages; (cd packages && sha256sum * > SHA256SUMS || true)
+          echo "commit ${{ github.sha }} make ${{ needs.make.result }} try ${{ needs.try.result }}" > packages/STATUS
+          git config user.name github-actions && git config user.email github-actions@users.noreply.github.com
+          git checkout --orphan packages && git rm -rfq --cached . && git add -f packages && git commit -qm "Packages of ${{ github.sha }}" && git push -f origin packages

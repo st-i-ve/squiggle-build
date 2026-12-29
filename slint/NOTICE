@@ -1,0 +1,69 @@
+Notes speed test (Slint)
+
+This program contains work by others. Their full licence texts are in `licenses/`; hand that
+folder and this file on together with the .exe.
+
+Paseo, https://github.com/getpaseo/paseo
+  Copyright 2025-present Mohamed Boudra. Apache License 2.0 (licenses/Apache-2.0.txt).
+  Used, and changed to fit Slint: the values of the pure black theme (ui/theme.slint), the
+  measurements of the sidebar (ui/sidebar.slint), and the colours for code (src/layout.rs).
+  No program code was copied.
+
+Lucide icons, https://lucide.dev
+  Copyright Lucide Icons and Contributors, ISC License. Some icons come from Feather, copyright
+  Cole Bemis, MIT License (licenses/Lucide.txt).
+  The SVG files in ui/icons/ and the drawings in assets/page-icons.txt, version 1.50.0.
+
+Unicode emoji list, https://unicode.org/Public/emoji/15.1/
+  Copyright 1991-2026 Unicode, Inc. Unicode License V3 (licenses/Unicode.txt).
+  The names in assets/emoji.txt. Windows draws the emoji itself.
+
+Inter, https://github.com/rsms/inter
+  Copyright 2016 The Inter Project Authors. SIL Open Font License 1.1 (licenses/Inter.txt).
+
+JetBrains Mono, https://github.com/JetBrains/JetBrainsMono
+  Copyright 2020 The JetBrains Mono Project Authors. SIL Open Font License 1.1
+  (licenses/JetBrainsMono.txt).
+
+Slint, https://slint.dev
+  Copyright SixtyFPS GmbH. Slint Royalty-free Desktop, Mobile, and Web Applications License 2.0.
+  See "Slint's licence" in README.md.
+
+RaTeX, https://github.com/erweixin/RaTeX (parser, layout and types for equations)
+  Copyright erweixin, MIT License (licenses/RaTeX.txt).
+
+KaTeX fonts, https://github.com/KaTeX/KaTeX, built into the program through RaTeX
+  SIL Open Font License 1.1; the text of that licence is in licenses/Inter.txt.
+
+mermaid-rs-renderer, https://crates.io/crates/mermaid-rs-renderer
+  Copyright 2026 mermaid-rs-renderer contributors, MIT License
+  (licenses/Mermaid-rs-renderer.txt).
+
+Hayro, https://github.com/LaurenzV/hayro (PDF pages)
+  Copyright The Hayro Authors, used under the MIT License (licenses/Hayro.txt).
+  It contains Foxit's stand-ins for the standard PDF fonts, from PDFium
+  (licenses/Foxit.txt).
+
+Simple Icons, https://simpleicons.org, version 15.22.0
+  The marks of sites in ui/icons/brands/, CC0 1.0. The marks are trademarks of their owners; they
+  only show where a link goes.
+
+tiny-skia, https://github.com/linebender/tiny-skia
+  Copyright 2011 Google Inc., 2020 Yevhenii Reizner. BSD 3-Clause License
+  (licenses/tiny-skia.txt). Draws the whiteboard
+  and exported pictures.
+
+skrifa, https://github.com/googlefonts/fontations
+  Copyright 2022 Google LLC. MIT or Apache License 2.0 (licenses/Apache-2.0.txt). Letters on the
+  whiteboard and in exported pictures.
+
+obsidian-importer, https://github.com/obsidianmd/obsidian-importer
+  Copyright (c) 2023 Obsidian. MIT License.
+  Only two sample exports of Notion for our tests, which are not in the program:
+  notes-model/tests/data/notion-html.zip and notion-markdown.zip. No program code was copied.
+
+flate2, https://github.com/rust-lang/flate2-rs. MIT or Apache License 2.0. Reads and writes .zip.
+krilla, https://github.com/LaurenzV/krilla. MIT or Apache License 2.0. Writes PDF.
+
+The Rust crates in Cargo.lock carry their own licences. `cargo about` or `cargo deny list` can list
+them before a wider release.

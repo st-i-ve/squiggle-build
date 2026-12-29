@@ -1,0 +1,185 @@
+// The row of tabs, under the header as in Paseo.
+
+import { PageIcon } from "page-icon.slint";
+import { Motion, Theme } from "theme.slint";
+import { Icon, Icons } from "icons.slint";
+import { ShellIcons } from "shell-icons.slint";
+import { IconButton } from "parts.slint";
+import { MenuCard, MenuLine } from "menu.slint";
+import { Host } from "host.slint";
+
+export struct TabItem {
+    title: string,
+    // One of `Icons.page`, or -1 for all pages and -2 for a collection.
+    icon: int,
+    // The title of the page beside it.
+    side: string,
+}
+
+export global TabsUi {
+    in property <[TabItem]> tabs;
+    in property <int> active;
+    callback pick(index: int);
+    callback close(index: int);
+    callback move(from: int, to: int);
+    callback new-tab;
+}
+
+export component TabBar inherits Rectangle {
+    property <length> tab-w: max(56px, min(220px, (root.width - 44px) / max(1, TabsUi.tabs.length)));
+    property <int> held: -1;
+    property <length> shift;
+    property <length> menu-x;
+    property <int> target: max(0, min(TabsUi.tabs.length - 1, round((root.held * root.tab-w + root.shift) / root.tab-w)));
+
+    height: 36px;
+    background: Theme.page;
+    clip: true;
+
+    TouchArea { }
+    for item[i] in TabsUi.tabs: tile := Rectangle {
+        property <bool> active: i == TabsUi.active;
+        property <bool> narrow: root.tab-w < 90px;
+        // The others make room for the one in hand.
+        property <length> room: root.held < 0 || i == root.held ? 0px
+            : i > root.held && i <= root.target ? -root.tab-w
+            : i < root.held && i >= root.target ? root.tab-w : 0px;
+        x: i * root.tab-w + (i == root.held ? root.shift : self.room);
+        animate x { duration: Theme.move; easing: Theme.ease; enabled: root.held >= 0 && i != root.held; }
+        y: 0px;
+        z: i == root.held ? 1 : 0;
+        width: root.tab-w;
+        height: 36px;
+        Rectangle {
+            x: 4px;
+            y: 4px;
+            width: parent.width - 4px;
+            height: 28px;
+            border-radius: 6px;
+            background: tile.active ? Theme.selected : area.has-hover || close.has-hover ? Theme.hover : transparent;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+        }
+        accessible-role: tab;
+        accessible-label: item.title;
+        accessible-item-selectable: true;
+        accessible-item-selected: self.active;
+        accessible-action-default => { TabsUi.pick(i); }
+
+        area := TouchArea {
+            property <bool> far;
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down {
+                    self.far = false;
+                    if event.button == PointerEventButton.left {
+                        Motion.pointer = true;
+                        TabsUi.pick(i);
+                    } else if event.button == PointerEventButton.right {
+                        Motion.pointer = true;
+                        TabsUi.pick(i);
+                        root.menu-x = self.absolute-position.x + self.mouse-x - root.absolute-position.x;
+                        menu.show();
+                    }
+                } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.middle && self.has-hover {
+                    Motion.pointer = true;
+                    TabsUi.close(i);
+                } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                    if self.far && root.held == i {
+                        root.drop(event.kind == PointerEventKind.up);
+                    }
+                }
+            }
+            moved => {
+                if abs((self.mouse-x - self.pressed-x) / 1px) > 5 { self.far = true; }
+                if self.far {
+                    root.held = i;
+                    root.shift = max(-i * root.tab-w, min((TabsUi.tabs.length - 1 - i) * root.tab-w, root.shift + self.mouse-x - self.pressed-x));
+                }
+            }
+        }
+        if item.icon >= 0: PageIcon {
+            x: tile.narrow ? 8px : 12px;
+            y: 11px;
+            size: 14px;
+            icon: item.icon;
+            tint: tile.active ? Theme.text : Theme.muted;
+        }
+        if item.icon < 0: Icon {
+            x: tile.narrow ? 8px : 12px;
+            y: 11px;
+            size: 14px;
+            source: item.icon == -1 ? ShellIcons.files : item.icon == -3 ? @image-url("icons/sticky-note.svg") : ShellIcons.layers;
+            tint: tile.active ? Theme.text : Theme.muted;
+        }
+        Text {
+            x: tile.narrow ? 26px : 34px;
+            width: max(0px, parent.width - self.x - (tile.active || area.has-hover || close.has-hover ? 32px : 10px));
+            height: parent.height;
+            vertical-alignment: center;
+            overflow: elide;
+            text: item.side == "" ? item.title : item.title + "  |  " + item.side;
+            font-size: 13px;
+            color: tile.active ? Theme.text : Theme.muted;
+            accessible-role: none;
+        }
+        close := IconButton {
+            visible: tile.active || area.has-hover || self.has-hover;
+            x: parent.width - 28px;
+            y: 7px;
+            size: 22px;
+            icon-size: 12px;
+            icon: Icons.close;
+            label: "Close tab  Ctrl+W";
+            clicked => { TabsUi.close(i); }
+        }
+    }
+    function drop(keep: bool) {
+        if keep && root.target != root.held {
+            TabsUi.move(root.held, root.target);
+        }
+        root.held = -1;
+        root.shift = 0px;
+    }
+    Rectangle {
+        x: 0px;
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.border;
+    }
+    IconButton {
+        x: TabsUi.tabs.length * root.tab-w + 8px;
+        y: 5px;
+        icon: Icons.plus;
+        label: "New tab  Ctrl+T";
+        tip: true;
+        clicked => { TabsUi.new-tab(); }
+    }
+    // About the tab in front: a right click brings its tab there first.
+    menu := PopupWindow {
+        x: min(root.menu-x, root.width - 224px);
+        y: 30px;
+        width: 220px;
+        height: 120px;
+        MenuCard {
+            width: 100%;
+            height: 100%;
+            for line[i] in [
+                { label: "Close tab", name: "close-tab", icon: Icons.close },
+                { label: "Close the other tabs", name: "close-other-tabs", icon: ShellIcons.copy-plus },
+                { label: "Open the closed tab again", name: "reopen-tab", icon: Icons.rotate-ccw },
+                { label: "Open side by side", name: "open-side", icon: ShellIcons.columns-2 },
+            ]: MenuLine {
+                x: 4px;
+                y: 4px + i * 28px;
+                width: parent.width - 8px;
+                icon: line.icon;
+                label: line.label;
+                clicked => {
+                    // close() comes last: what follows it in a menu does not run.
+                    Host.command(line.name, -1);
+                    menu.close();
+                }
+            }
+        }
+    }
+}

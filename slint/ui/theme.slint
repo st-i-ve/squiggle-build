@@ -1,0 +1,147 @@
+// Paseo's pure black and light themes: packages/app/src/styles/theme.ts and derive-colors.ts.
+// Times and curves: MOTION.md.
+
+import "fonts/Inter-Regular.ttf";
+import "fonts/Inter-Italic.ttf";
+import "fonts/Inter-Bold.ttf";
+import "fonts/Inter-BoldItalic.ttf";
+import "fonts/PlusJakartaSans-Bold.ttf";
+import "fonts/PlusJakartaSans-BoldItalic.ttf";
+import "fonts/JetBrainsMono-Regular.ttf";
+import "fonts/JetBrainsMono-Italic.ttf";
+import "fonts/JetBrainsMono-Bold.ttf";
+
+export global Motion {
+    // Windows' animation effects are off. Set once from Rust.
+    in property <bool> still;
+    // The last action came from the mouse. What the keyboard starts never moves.
+    in-out property <bool> pointer;
+}
+
+// How far the open dialog has come in, 0 to 1. Its card grows with this: see overlays.slint.
+export global Entrance {
+    in-out property <float> there;
+    out property <float> scale: Motion.still ? 1 : 0.96 + 0.04 * root.there;
+}
+
+export global Theme {
+    // Set from Rust: src/shell/look.rs. Rust's own copy of the colours is `palette()` in layout.rs.
+    in property <bool> dark: true;
+    // The text of pages. Everything else is in `font`.
+    in property <string> page-font: "Inter";
+    // The title of a page and the headings in it. `head-track`: the space between their letters, as a part of
+    // their size. The same number is in layout.rs.
+    in property <string> head-font: "Plus Jakarta Sans";
+    in property <float> head-track: -0.025;
+    // The faint drawings behind a page.
+    in property <bool> doodles: true;
+    // The colour the user chose for what is on, today, picked or the main button (`ACCENTS` in
+    // src/workspace/settings.rs), and a lighter one of it that is clear on black and on white.
+    // `plain`: black and white instead, whatever those two are.
+    in property <bool> plain: true;
+    in property <color> accent-base: #20744a;
+    in property <color> mark-base: #2ea56e;
+    // 1 is 15 px.
+    in property <float> text-scale: 1;
+
+    out property <string> font: "Inter";
+    out property <string> mono: "JetBrains Mono";
+
+    out property <color> page: root.dark ? #000000 : #ffffff;
+    out property <color> hover: root.dark ? #111111 : #e5e5e6;
+    out property <color> selected: root.dark ? #1d1d1d : #d4d4d5;
+    out property <color> surface1: root.dark ? #0a0a0a : #fafafa;
+    out property <color> popover: root.dark ? #181818 : #ffffff;
+    out property <color> raised: root.dark ? #303030 : #e4e4e7;
+    out property <color> text: root.dark ? #fafafa : #1a1a1e;
+    // Paseo draws sidebar titles at 76 % until they are hovered or selected.
+    out property <color> text-quiet: root.dark ? #fafafac2 : #1a1a1ec2;
+    out property <color> muted: root.dark ? #a1a1aa : #71717a;
+    out property <color> faint: root.dark ? #71717a : #a1a1aa;
+    out property <color> accent: root.plain ? (root.dark ? #f4f4f5 : #1a1a1e) : root.accent-base;
+    out property <color> danger: root.dark ? #c44a4a : #b04138;
+    // Cards of a board and a gallery: white on white needs its edge.
+    out property <color> card: root.dark ? #111111 : #ffffff;
+    out property <color> card-lit: root.dark ? #1b1b1b : #f7f7f8;
+    out property <color> border: root.dark ? #fafafa0f : #1a1a1e0f;
+    out property <color> border-strong: root.dark ? #fafafa17 : #1a1a1e18;
+    out property <color> selection: root.dark ? #ffffff33 : #00000026;
+
+    // The sidebar and the row of tabs, and what lies on top of them.
+    out property <color> side: root.dark ? #000000 : #f4f4f5;
+    out property <color> hover-quiet: root.dark ? #242424 : #f4f4f5;
+    out property <color> text-strong: root.dark ? #ffffff : #000000;
+    // What flies off a box that is ticked.
+    out property <color> spark: root.plain ? root.text : root.dark ? root.mark-base : root.accent-base;
+    // On `accent`.
+    out property <color> on-accent: root.plain && root.dark ? #000000 : #ffffff;
+    // Lines that show where something goes, and the frame around what is selected on a whiteboard.
+    out property <color> point: root.plain ? root.text : root.mark-base;
+    // The drawings and boxes of the login page, and the light that runs along them. Then how strong
+    // the tiles behind the login page are.
+    out property <color> mark: root.plain ? (root.dark ? #d4d4d8 : #52525b) : root.mark-base;
+    out property <color> mark-light: root.plain ? (root.dark ? #ffffff : #d4d4d8) : root.mark-base.mix(#ffffff, root.dark ? 0.3 : 0.2);
+    out property <float> tile: root.dark ? 0.12 : 0.1;
+    out property <float> drawing: root.dark ? 0.62 : 0.6;
+    // The border of a field that is being typed in.
+    out property <color> border-focus: root.dark ? #fafafa26 : #1a1a1e2e;
+    // Over a block that is selected as a whole.
+    out property <color> picked: root.dark ? #ffffff14 : #0000000f;
+    out property <color> shadow: root.dark ? #00000066 : #00000024;
+    out property <color> shadow-strong: root.dark ? #00000099 : #00000033;
+    // Behind a dialog, and behind a block on its way to another place.
+    out property <color> scrim: root.dark ? #00000080 : #00000047;
+    out property <color> scrim-strong: root.dark ? #000000a0 : #00000047;
+    out property <color> lifted: root.dark ? #000000c0 : #ffffffd9;
+
+    // Gray, red, orange, yellow, green, teal, blue, purple. The same as TINTS in layout.rs.
+    out property <color> tint-1: root.dark ? #a1a1aa : #71717a;
+    out property <color> tint-2: root.dark ? #f87171 : #dc2626;
+    out property <color> tint-3: root.dark ? #fb923c : #ea580c;
+    out property <color> tint-4: root.dark ? #facc15 : #ca8a04;
+    out property <color> tint-5: root.dark ? #4ade80 : #16a34a;
+    out property <color> tint-6: root.dark ? #2dd4bf : #0891b2;
+    out property <color> tint-7: root.dark ? #60a5fa : #2563eb;
+    out property <color> tint-8: root.dark ? #c084fc : #9333ea;
+    out property <[color]> tints: [root.tint-1, root.tint-2, root.tint-3, root.tint-4, root.tint-5, root.tint-6, root.tint-7, root.tint-8];
+    out property <color> wash-1: root.dark ? #a1a1aa33 : #71717a33;
+    out property <color> wash-2: root.dark ? #f8717133 : #dc262633;
+    out property <color> wash-3: root.dark ? #fb923c33 : #ea580c33;
+    out property <color> wash-4: root.dark ? #facc1533 : #ca8a0433;
+    out property <color> wash-5: root.dark ? #4ade8033 : #16a34a33;
+    out property <color> wash-6: root.dark ? #2dd4bf33 : #0891b233;
+    out property <color> wash-7: root.dark ? #60a5fa33 : #2563eb33;
+    out property <color> wash-8: root.dark ? #c084fc33 : #9333ea33;
+
+    out property <easing> ease: cubic-bezier(0.18, 0.85, 0.2, 1);
+    out property <easing> ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+
+    // Movement, size and rotation: none without animation effects.
+    out property <duration> press: Motion.still ? 0ms : 120ms;
+    out property <duration> tick: Motion.still ? 0ms : 120ms;
+    out property <duration> menu-in: Motion.still ? 0ms : 160ms;
+    out property <duration> menu-out: Motion.still ? 0ms : 110ms;
+    out property <duration> panel-in: Motion.still ? 0ms : 240ms;
+    out property <duration> panel-out: Motion.still ? 0ms : 180ms;
+    out property <duration> move: Motion.still ? 0ms : 220ms;
+    // Colours under the pointer.
+    out property <duration> hover-in: 90ms;
+    // Ticking a box: it swells a little while the tick is drawn.
+    // Six sparks fly off a box that was just ticked: how long, and in which part they leave.
+    out property <duration> spark-fly: Motion.still ? 0ms : 600ms;
+    out property <duration> tick-draw: Motion.still ? 0ms : 260ms;
+    // While typing: the caret and the lines below, and a new letter.
+    out property <duration> type-move: Motion.still ? 0ms : 90ms;
+    out property <duration> type-in: 130ms;
+    out property <duration> page-in: Motion.still ? 0ms : 180ms;
+    // A cover that comes or goes, and the page below it.
+    out property <duration> cover: Motion.still ? 0ms : 320ms;
+    out property <duration> moment: Motion.still ? 0ms : 420ms;
+    out property <duration> shake: Motion.still ? 0ms : 360ms;
+    // Opacity only.
+    out property <duration> fade-in: 160ms;
+    out property <duration> fade-out: 110ms;
+    out property <duration> tip-in: 125ms;
+    // The size a menu grows from.
+    out property <float> menu-scale: Motion.still ? 1 : 0.95;
+}

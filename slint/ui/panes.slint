@@ -1,0 +1,256 @@
+// Pages that are only looked at: the one beside the page that is edited, and the peek at a page.
+// Rust draws them like the real page (src/workspace/panes.rs).
+
+import { CoverArt } from "cover.slint";
+import { PageIcon } from "page-icon.slint";
+import { Entrance, Motion, Theme } from "theme.slint";
+import { Doodles } from "doodles.slint";
+import { Icon, Icons } from "icons.slint";
+import { ShellIcons } from "shell-icons.slint";
+import { IconButton } from "parts.slint";
+import { BlockBack, BlockFront, BlockView } from "blocks.slint";
+import { Grab } from "menu.slint";
+import { Host } from "host.slint";
+
+export struct PaneView {
+    column-x: length,
+    column-w: length,
+    content-h: length,
+    scroll: length,
+    // How far the cover moves the title down. 0px: no cover.
+    cover-h: length,
+    // See CoverArt in cover.slint.
+    cover-art: int,
+    cover-place: float,
+    cover-picture: image,
+}
+
+export global PanesUi {
+    in property <bool> side-open;
+    // It is on the right of the page that is edited.
+    in property <bool> side-right: true;
+    in property <PaneView> side;
+    in property <[BlockView]> side-blocks;
+    in property <string> side-title;
+    in property <int> side-icon;
+    in-out property <length> side-w;
+    in-out property <length> side-h;
+
+    in property <PaneView> peek;
+    in property <[BlockView]> peek-blocks;
+    in property <string> peek-title;
+    in property <int> peek-icon;
+    in-out property <length> peek-w;
+    in-out property <length> peek-h;
+
+    // `peek`: the peek, otherwise the page beside.
+    callback resized;
+    callback wheel(peek: bool, delta: length);
+    callback scroll-to(peek: bool, ratio: float);
+    // A click in the page beside: it becomes the one that is edited, with the caret there.
+    callback press(x: length, y: length);
+    callback close-side;
+    // "open", "open-tab" or "open-side", for the page in the peek.
+    callback leave-peek(how: string);
+}
+
+component Reader inherits Rectangle {
+    in property <PaneView> view;
+    in property <[BlockView]> blocks;
+    in property <string> title;
+    in property <int> icon;
+    callback wheel(delta: length);
+    callback press(x: length, y: length);
+    callback scroll-to(ratio: float);
+    clip: true;
+    background: Theme.page;
+    Doodles {
+        width: 100%;
+        height: 100%;
+    }
+
+    if root.view.cover-h > 0px && root.view.scroll < 200px: CoverArt {
+        x: 0px;
+        y: -root.view.scroll;
+        width: parent.width;
+        height: 176px;
+        art: root.view.cover-art;
+        place: root.view.cover-place;
+        picture: root.view.cover-picture;
+    }
+    if root.icon != 0: PageIcon {
+        x: root.view.column-x;
+        y: 30px + root.view.cover-h - root.view.scroll;
+        size: 44px;
+        tile: true;
+        icon: root.icon;
+    }
+    Text {
+        x: root.view.column-x;
+        y: 80px + root.view.cover-h - root.view.scroll;
+        width: root.view.column-w;
+        height: 40px;
+        overflow: elide;
+        vertical-alignment: center;
+        text: root.title;
+        font-family: Theme.head-font;
+        letter-spacing: 32px * Theme.head-track;
+        font-size: 32px;
+        font-weight: 700;
+        color: Theme.text;
+    }
+    Rectangle {
+        x: root.view.column-x;
+        y: -root.view.scroll;
+        width: root.view.column-w;
+        height: root.view.content-h;
+        for block in root.blocks: Rectangle {
+            visible: block.shown;
+            x: block.x;
+            y: block.y;
+            width: block.w;
+            height: block.h;
+            BlockBack {
+                width: 100%;
+                height: 100%;
+                accessible-role: text;
+                accessible-label: block.label;
+                block: block;
+            }
+            BlockFront {
+                width: 100%;
+                height: 100%;
+                block: block;
+                view-top: root.view.scroll - block.y;
+                view-height: root.height;
+            }
+        }
+    }
+    // Above the blocks, so that nothing in them can be changed here.
+    area := TouchArea {
+        clicked => { root.press(self.pressed-x, self.pressed-y); }
+        scroll-event(event) => {
+            root.wheel(event.delta-y);
+            return EventResult.accept;
+        }
+    }
+    thumb := Rectangle {
+        property <length> track: parent.height - 4px;
+        visible: root.view.content-h > root.height;
+        x: parent.width - 10px;
+        width: 8px;
+        height: max(28px, self.track * (root.height / max(1px, root.view.content-h)));
+        y: 2px + (self.track - self.height) * min(1, root.view.scroll / max(1px, root.view.content-h - root.height));
+        border-radius: 4px;
+        background: Theme.raised;
+        opacity: grip.has-hover || grip.pressed ? 1 : 0.6;
+        grip := TouchArea {
+            moved => {
+                root.scroll-to((thumb.y - 2px + self.mouse-y - self.pressed-y) / max(1px, thumb.track - thumb.height));
+            }
+        }
+    }
+}
+
+export component SidePane inherits Rectangle {
+    function tell() {
+        PanesUi.side-w = root.width;
+        PanesUi.side-h = root.height;
+        PanesUi.resized();
+    }
+    init => { root.tell(); }
+    changed width => { root.tell(); }
+    changed height => { root.tell(); }
+
+    Reader {
+        width: 100%;
+        height: 100%;
+        view: PanesUi.side;
+        blocks: PanesUi.side-blocks;
+        title: PanesUi.side-title;
+        icon: PanesUi.side-icon;
+        wheel(delta) => { PanesUi.wheel(false, delta); }
+        scroll-to(ratio) => { PanesUi.scroll-to(false, ratio); }
+        press(x, y) => { PanesUi.press(x, y); }
+    }
+    Rectangle {
+        x: PanesUi.side-right ? 0px : parent.width - 1px;
+        width: 1px;
+        background: Theme.border-strong;
+    }
+    IconButton {
+        x: parent.width - 42px;
+        y: 8px;
+        icon: Icons.close;
+        label: "Close this side  F7";
+        tip: true;
+        clicked => { PanesUi.close-side(); }
+    }
+}
+
+export component PeekPane inherits Rectangle {
+    background: Theme.scrim;
+    function tell() {
+        PanesUi.peek-w = card.width;
+        PanesUi.peek-h = card.height - 45px;
+        PanesUi.resized();
+    }
+    init => { root.tell(); }
+    changed width => { root.tell(); }
+    changed height => { root.tell(); }
+
+    TouchArea {
+        clicked => { Host.close-overlay(); }
+        scroll-event(event) => { return EventResult.accept; }
+    }
+    Grab { now => { keys.focus(); } }
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            Motion.pointer = false;
+            if event.text == Key.Escape || event.text == " " { Host.close-overlay(); }
+            else if event.text == Key.DownArrow { PanesUi.wheel(true, -80px); }
+            else if event.text == Key.UpArrow { PanesUi.wheel(true, 80px); }
+            else if event.text == Key.PageDown { PanesUi.wheel(true, -PanesUi.peek-h * 0.9); }
+            else if event.text == Key.PageUp { PanesUi.wheel(true, PanesUi.peek-h * 0.9); }
+            else if event.text == Key.Return && event.modifiers.control { PanesUi.leave-peek("open-tab"); }
+            else if event.text == Key.Return && event.modifiers.shift { PanesUi.leave-peek("open-side"); }
+            else if event.text == Key.Return { PanesUi.leave-peek("open"); }
+            return EventResult.accept;
+        }
+    }
+    card := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 48px;
+        width: min(940px, parent.width - 80px);
+        height: parent.height - 96px;
+        transform-scale: Entrance.scale;
+        background: Theme.page;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 12px;
+        TouchArea { }
+        IconButton { x: 10px; y: 9px; icon: Icons.file-symlink; tip: true; label: "Open  Enter"; clicked => { PanesUi.leave-peek("open"); } }
+        IconButton { x: 40px; y: 9px; icon: ShellIcons.copy-plus; tip: true; label: "Open in new tab  Ctrl+Enter"; clicked => { PanesUi.leave-peek("open-tab"); } }
+        IconButton { x: 70px; y: 9px; icon: ShellIcons.columns-2; tip: true; label: "Open side by side  Shift+Enter"; clicked => { PanesUi.leave-peek("open-side"); } }
+        IconButton { x: parent.width - 36px; y: 9px; icon: Icons.close; tip: true; label: "Close  Esc"; clicked => { Host.close-overlay(); } }
+        Rectangle { y: 43px; height: 1px; background: Theme.border; }
+        Reader {
+            x: 1px;
+            y: 44px;
+            width: parent.width - 2px;
+            height: parent.height - 45px;
+            border-radius: 11px;
+            view: PanesUi.peek;
+            blocks: PanesUi.peek-blocks;
+            title: PanesUi.peek-title;
+            icon: PanesUi.peek-icon;
+            wheel(delta) => { PanesUi.wheel(true, delta); }
+            scroll-to(ratio) => { PanesUi.scroll-to(true, ratio); }
+        }
+    }
+}

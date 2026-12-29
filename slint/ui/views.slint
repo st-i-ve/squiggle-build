@@ -1,0 +1,33 @@
+// The views that take the place of the page. `Host.view` has the name of the open one.
+
+import { Theme } from "theme.slint";
+import { Host } from "host.slint";
+// ---- canvas ----
+import { BoardView } from "board.slint";
+
+// ---- shell ----
+import { PageList } from "pagelist.slint";
+import { StickyPage } from "stickies.slint";
+
+// ---- pagetools ----
+import { TagPage } from "pagetools.slint";
+
+// ---- rich ----
+
+export component Views inherits Rectangle {
+    background: Theme.page;
+    clip: true;
+    TouchArea { } // Nothing behind it gets the mouse.
+    // Like this: if Host.view == "calendar": Calendar { width: 100%; height: 100%; }
+    // ---- canvas ----
+    if Host.view == "whiteboard": BoardView { width: 100%; height: 100%; }
+
+    // ---- shell ----
+    if Host.view == "pages": PageList { width: 100%; height: 100%; }
+    if Host.view == "stickies": StickyPage { width: 100%; height: 100%; }
+
+    // ---- pagetools ----
+    if Host.view == "tag": TagPage { width: 100%; height: 100%; }
+
+    // ---- rich ----
+}

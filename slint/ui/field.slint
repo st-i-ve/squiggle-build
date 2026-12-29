@@ -1,0 +1,159 @@
+// The text field of the whole app. It is a `TextInput` that types as softly as the page does: the
+// caret glides to where the next letter goes, and a new letter clears within a moment. It takes
+// the same names as `TextInput`, so it can stand wherever one stood. (The page has its own, in
+// app.slint and Rust, and so has the login page.)
+
+import { Motion, Theme } from "theme.slint";
+
+export component SoftInput inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <bool> enabled: true;
+    in property <bool> single-line: true;
+    in property <TextWrap> wrap: no-wrap;
+    in property <InputType> input-type: InputType.text;
+    in property <string> font-family: Theme.font;
+    in property <length> font-size: 14px;
+    in property <int> font-weight: 400;
+    in property <length> letter-spacing: 0px;
+    in property <TextHorizontalAlignment> horizontal-alignment: left;
+    in property <TextVerticalAlignment> vertical-alignment: center;
+    in property <color> ink: Theme.text;
+    // What is behind the text: a new letter comes out of it.
+    in property <color> behind: Theme.popover;
+    in property <string> label;
+    // As high as the text is.
+    out property <length> needs: input.preferred-height;
+    out property <bool> has-focus: input.has-focus;
+    out property <string> preedit-text: input.preedit-text;
+    out property <int> cursor-position-byte-offset: input.cursor-position-byte-offset;
+    out property <int> anchor-position-byte-offset: input.anchor-position-byte-offset;
+    callback edited;
+    callback accepted;
+    callback key-pressed(event: KeyEvent) -> EventResult;
+    callback cursor-position-changed(at: Point);
+    public function select-all() { input.select-all(); }
+    public function set-selection-offsets(from: int, to: int) { input.set-selection-offsets(from, to); }
+    public function paste() { input.paste(); }
+    forward-focus: input;
+
+    // A line that is longer than its field slides under the edges, with the caret in view.
+    property <bool> slides: root.single-line && root.horizontal-alignment == TextHorizontalAlignment.left;
+    property <length> room: root.width;
+    property <length> slid;
+    property <length> spot-x;
+    property <length> spot-y;
+    property <length> caret-h: round(root.font-size * 1.3 / 1px) * 1px;
+    property <int> letters;
+    // The caret has a place to glide from: it does not fly in when the field gets the focus.
+    property <bool> settled;
+    property <bool> typed;
+    property <bool> lit: true;
+    // The new letter, still covered.
+    property <bool> fresh;
+    property <length> fresh-x;
+    property <length> fresh-y;
+    property <length> fresh-w;
+
+    clip: root.slides && input.preferred-width > root.width;
+
+    input := TextInput {
+        x: root.slides ? 0px - root.slid : 0px;
+        animate x { duration: root.settled ? Theme.type-move : 0ms; easing: Theme.ease; }
+        y: 0px;
+        width: root.slides ? max(root.width, self.preferred-width + 2px) : root.width;
+        height: root.height;
+        enabled: root.enabled;
+        single-line: root.single-line;
+        wrap: root.wrap;
+        input-type: root.input-type;
+        font-family: root.font-family;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        letter-spacing: root.letter-spacing;
+        horizontal-alignment: root.horizontal-alignment;
+        vertical-alignment: root.vertical-alignment;
+        color: root.ink;
+        selection-background-color: Theme.selection;
+        selection-foreground-color: root.ink;
+        // Its own caret can only jump, so another one is drawn below.
+        text-cursor-width: 0px;
+        accessible-label: root.label;
+        edited => { root.edited(); }
+        accepted => { root.accepted(); }
+        key-pressed(event) => { return root.key-pressed(event); }
+        cursor-position-changed(at) => {
+            if self.text.character-count == root.letters + 1 && root.settled && at.y == root.spot-y && at.x > root.spot-x {
+                root.fresh-x = root.spot-x;
+                root.fresh-y = at.y;
+                root.fresh-w = at.x - root.spot-x + 1px;
+                root.fresh = true;
+                clear.start();
+            }
+            root.letters = self.text.character-count;
+            root.spot-x = at.x;
+            root.spot-y = at.y;
+            if root.slides {
+                if at.x - root.slid < 0px {
+                    root.slid = max(0px, at.x - 24px);
+                } else if at.x - root.slid > root.room - 2px {
+                    root.slid = at.x - root.room + 2px;
+                }
+                // What was taken away at the end makes room again.
+                root.slid = max(0px, min(root.slid, self.preferred-width + 2px - root.room));
+            }
+            root.typed = true;
+            root.lit = true;
+            if self.has-focus { blink.restart(); }
+            root.cursor-position-changed(at);
+        }
+        changed has-focus => {
+            root.settled = false;
+            root.typed = false;
+            root.lit = true;
+            root.letters = self.text.character-count;
+        }
+    }
+    Rectangle {
+        x: root.fresh-x - root.slid;
+        y: root.slides ? (parent.height - self.height) / 2 : root.fresh-y;
+        width: root.fresh-w;
+        height: root.caret-h;
+        background: root.behind;
+        opacity: root.fresh && !Motion.still ? 0.8 : 0;
+        animate opacity { duration: root.fresh ? 0ms : Theme.type-in; easing: ease-out; }
+    }
+    // Solid while you type, then it fades out and in.
+    Rectangle {
+        visible: input.has-focus && root.enabled;
+        x: min(root.spot-x - root.slid, root.width - 2px + (root.slides ? 0px : 2px));
+        y: root.slides ? (parent.height - self.height) / 2 : root.spot-y;
+        animate x, y { duration: root.settled ? Theme.type-move : 0ms; easing: Theme.ease; }
+        width: 2px;
+        height: root.caret-h;
+        border-radius: 1px;
+        background: root.ink;
+        opacity: root.lit ? 1 : 0;
+        animate opacity { duration: root.typed ? 0ms : Theme.fade-in; easing: ease-in-out; }
+    }
+    clear := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.fresh = false;
+        }
+    }
+    blink := Timer {
+        interval: 530ms;
+        running: input.has-focus;
+        triggered => {
+            root.typed = false;
+            root.lit = !root.lit;
+        }
+    }
+    Timer {
+        interval: 60ms;
+        running: input.has-focus && !root.settled;
+        triggered => { root.settled = true; }
+    }
+}

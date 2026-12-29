@@ -1,0 +1,41 @@
+# Takes the pictures of a program that is built already: push to pics/<branch with the build>.
+name: pictures
+on:
+  push:
+    branches: ["pics/**"]
+permissions:
+  contents: write
+concurrency:
+  group: pictures-${{ github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  take:
+    strategy: { fail-fast: false, matrix: { look: [light, dark, spaces, tasks] } }
+    runs-on: windows-latest
+    timeout-minutes: 14
+    defaults: { run: { shell: bash, working-directory: slint } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          FROM=${GITHUB_REF_NAME#pics/}
+          mkdir -p target/release ../out/slint
+          git fetch -q --depth 1 origin $FROM && git show FETCH_HEAD:builds/slint/notes-speedtest-slint.exe > target/release/notes-speedtest-slint.exe
+          git log -1 --format=%s FETCH_HEAD > ../out/slint/from-${{ matrix.look }}.txt
+          for f in $(git ls-tree --name-only FETCH_HEAD builds/slint/ | grep dll$); do git show FETCH_HEAD:$f > target/release/$(basename $f); done
+      - shell: pwsh
+        env: { PICTURES: "${{ matrix.look }}" }
+        run: ../.github/smoke.ps1; Rename-Item ../out/slint/smoke.log "smoke-${{ matrix.look }}.log"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.look }}", path: out/slint }
+  publish:
+    needs: take
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: pictures, merge-multiple: true }
+      - run: |
+          git config user.name github-actions && git config user.email github-actions@users.noreply.github.com
+          git checkout --orphan pictures && git rm -rfq --cached . && git add -f pictures && git commit -qm "Pictures of ${{ github.ref_name }} ${{ github.sha }}" && git push -f origin HEAD:pictures-${GITHUB_REF_NAME#pics/}

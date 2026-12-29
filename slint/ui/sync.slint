@@ -1,0 +1,434 @@
+// Syncing with the user's own server: the mark in the header, the dialog, earlier versions.
+
+import { Entrance, Motion, Theme } from "theme.slint";
+import { SoftInput } from "field.slint";
+import { Icon, Icons } from "icons.slint";
+import { Host } from "host.slint";
+import { Grab } from "menu.slint";
+import { IconButton } from "parts.slint";
+
+export enum SyncState { off, waiting, synced, offline, problem }
+
+export struct PastVersion {
+    version: int,
+    when: string,
+    who: string,
+}
+
+export global SyncUi {
+    in property <bool> on;
+    in property <SyncState> state;
+    // The state as a sentence.
+    in property <string> line;
+    in property <string> address;
+    // Why the address or the token was not taken.
+    in property <string> problem;
+    in property <bool> busy;
+
+    in property <[PastVersion]> versions;
+    in property <string> history-note;
+    // The version whose text is in `preview`. -1: none.
+    in property <int> shown: -1;
+    in property <string> preview;
+
+    callback join(address: string, token: string);
+    callback leave;
+    callback now;
+    callback load-history;
+    callback show-version(version: int);
+    callback restore-version(version: int);
+}
+
+// Nothing at all while syncing is off.
+export component SyncMark inherits Rectangle {
+    property <string> word: SyncUi.state == SyncState.offline ? "Offline" : SyncUi.state == SyncState.problem ? "Not synced" : "";
+    visible: SyncUi.on;
+    width: !SyncUi.on ? 0px : root.word == "" ? 26px : name.preferred-width + 30px;
+    height: 26px;
+    if SyncUi.on: IconButton {
+        x: 0px;
+        y: 0px;
+        icon: Icons.menu[50];
+        icon-size: 14px;
+        tint: SyncUi.state == SyncState.problem ? Theme.danger : Theme.faint;
+        tip: true;
+        label: SyncUi.line;
+        clicked => { Host.command("sync", -1); }
+    }
+    name := Text {
+        x: 28px;
+        y: (parent.height - self.height) / 2;
+        text: root.word;
+        font-size: 12px;
+        color: SyncUi.state == SyncState.problem ? Theme.danger : Theme.faint;
+    }
+}
+
+component Field inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> secret;
+    in-out property <string> text <=> input.text;
+    callback accepted;
+    callback closed;
+    callback next(back: bool);
+    public function enter() {
+        input.focus();
+        input.select-all();
+    }
+    height: 60px;
+    Text {
+        x: 0px;
+        y: 0px;
+        text: root.label;
+        font-size: 12px;
+        color: Theme.muted;
+        accessible-role: none;
+    }
+    Rectangle {
+        x: 0px;
+        y: 22px;
+        width: parent.width;
+        height: 38px;
+        border-radius: 6px;
+        background: Theme.surface1;
+        border-width: 1px;
+        border-color: input.has-focus ? Theme.muted : Theme.border-strong;
+        clip: true;
+        TouchArea {
+            mouse-cursor: MouseCursor.text;
+            clicked => { input.focus(); }
+        }
+        Text {
+            visible: input.text == "";
+            x: 12px;
+            width: parent.width - 24px;
+            height: parent.height;
+            vertical-alignment: center;
+            overflow: elide;
+            text: root.hint;
+            font-size: 14px;
+            color: Theme.faint;
+            accessible-role: none;
+        }
+        input := SoftInput {
+            x: 12px;
+            y: 0px;
+            width: parent.width - 24px;
+            height: parent.height;
+            vertical-alignment: center;
+            font-size: 14px;
+            ink: Theme.text;
+            input-type: root.secret ? InputType.password : InputType.text;
+            label: root.label;
+            accepted => { root.accepted(); }
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    root.closed();
+                    return EventResult.accept;
+                }
+                if event.text == Key.Tab || event.text == Key.Backtab {
+                    root.next(event.text == Key.Backtab);
+                    return EventResult.accept;
+                }
+                return EventResult.reject;
+            }
+        }
+    }
+}
+
+component WordButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 32px;
+    width: name.preferred-width + 28px;
+    border-radius: 6px;
+    border-width: root.primary ? 0px : 1px;
+    border-color: Theme.border-strong;
+    background: root.primary ? Theme.text : area.has-hover ? Theme.raised : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    opacity: !root.enabled ? 0.5 : root.primary && area.has-hover ? 0.9 : 1;
+    transform-scale: area.pressed && !Motion.still ? 0.97 : 1;
+    animate transform-scale { duration: Theme.press; easing: Theme.ease; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    name := Text {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        text: root.label;
+        font-size: 13px;
+        font-weight: root.primary ? 600 : 400;
+        color: root.primary ? Theme.page : Theme.text;
+        accessible-role: none;
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SyncDialog inherits Rectangle {
+    function send() {
+        if !SyncUi.busy {
+            SyncUi.join(address.text, token.text);
+        }
+    }
+
+    background: Theme.scrim-strong;
+    accessible-role: groupbox;
+    accessible-label: "Sync";
+    TouchArea {
+        clicked => { Host.close-overlay(); }
+        scroll-event(event) => { return EventResult.accept; }
+    }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                Host.close-overlay();
+            } else if event.text == Key.Tab {
+                address.enter();
+            }
+            return EventResult.accept;
+        }
+    }
+    Grab { now => { if SyncUi.on { keys.focus(); } else { address.enter(); } } }
+
+    Rectangle {
+        width: min(440px, parent.width - 32px);
+        height: foot.y + foot.height + 20px;
+        transform-scale: Entrance.scale;
+        x: (parent.width - self.width) / 2;
+        y: max(16px, (parent.height - self.height) / 2);
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        background: Theme.popover;
+        TouchArea { clicked => { keys.focus(); } }
+        Text {
+            x: 20px;
+            y: 18px;
+            text: "Sync";
+            font-size: 16px;
+            font-weight: 600;
+            color: Theme.text;
+        }
+        IconButton {
+            x: parent.width - self.width - 14px;
+            y: 14px;
+            icon: Icons.close;
+            label: "Close";
+            clicked => { Host.close-overlay(); }
+        }
+        about := Text {
+            x: 20px;
+            y: 50px;
+            width: parent.width - 40px;
+            wrap: word-wrap;
+            text: SyncUi.on ? SyncUi.line : "Keeps your notes in step over your own server. Notes work without it, too.";
+            font-size: 13px;
+            color: SyncUi.on && SyncUi.state == SyncState.problem ? Theme.danger : Theme.muted;
+        }
+        address := Field {
+            x: 20px;
+            y: about.y + about.height + 18px;
+            width: parent.width - 40px;
+            label: "Server address";
+            hint: "100.80.1.2:8484";
+            text: SyncUi.address;
+            accepted => { token.enter(); }
+            closed => { Host.close-overlay(); }
+            next(back) => { token.enter(); }
+        }
+        token := Field {
+            x: 20px;
+            y: address.y + address.height + 14px;
+            width: parent.width - 40px;
+            label: "Token for this device";
+            hint: SyncUi.on ? "Leave empty to keep the one you have" : "notes_...";
+            secret: true;
+            accepted => { root.send(); }
+            closed => { Host.close-overlay(); }
+            next(back) => { address.enter(); }
+        }
+        wrong := Text {
+            x: 20px;
+            y: token.y + token.height + 10px;
+            width: parent.width - 40px;
+            height: self.text == "" ? 0px : self.preferred-height;
+            wrap: word-wrap;
+            text: SyncUi.problem;
+            font-size: 13px;
+            color: Theme.danger;
+        }
+        foot := Rectangle {
+            x: 20px;
+            y: wrong.y + wrong.height + 14px;
+            width: parent.width - 40px;
+            height: 32px;
+            if SyncUi.on: WordButton {
+                x: 0px;
+                y: 0px;
+                label: "Turn off";
+                clicked => { SyncUi.leave(); }
+            }
+            if SyncUi.on: WordButton {
+                x: parent.width - self.width - connect.width - 8px;
+                y: 0px;
+                label: "Sync now";
+                clicked => { SyncUi.now(); }
+            }
+            connect := WordButton {
+                x: parent.width - self.width;
+                y: 0px;
+                label: SyncUi.busy ? "Connecting" : SyncUi.on ? "Save" : "Connect";
+                primary: true;
+                enabled: !SyncUi.busy;
+                clicked => { root.send(); }
+            }
+        }
+    }
+}
+
+export component HistoryPanel inherits Rectangle {
+    property <bool> reading: SyncUi.shown >= 0;
+    init => { SyncUi.load-history(); }
+    background: Theme.page;
+    clip: true;
+    TouchArea { }
+    Rectangle {
+        x: 0px;
+        width: 1px;
+        height: parent.height;
+        background: Theme.border;
+    }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                Host.toggle-panel("history");
+                return EventResult.accept;
+            }
+            if Host.key(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt) {
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+    }
+    Grab { now => { keys.focus(); } }
+    Text {
+        x: 16px;
+        y: 12px;
+        text: "Earlier versions";
+        font-size: 14px;
+        font-weight: 600;
+        color: Theme.text;
+    }
+    IconButton {
+        x: parent.width - 64px;
+        y: 6px;
+        size: 28px;
+        icon: Icons.menu[50];
+        label: "Look again";
+        tip: true;
+        clicked => { SyncUi.load-history(); }
+    }
+    IconButton {
+        x: parent.width - 34px;
+        y: 6px;
+        size: 28px;
+        icon: Icons.close;
+        label: "Close the panel";
+        clicked => { Host.toggle-panel("history"); }
+    }
+    note := Text {
+        x: 16px;
+        y: 42px;
+        width: parent.width - 32px;
+        height: self.text == "" ? 0px : self.preferred-height + 8px;
+        wrap: word-wrap;
+        text: SyncUi.history-note;
+        font-size: 13px;
+        color: Theme.muted;
+    }
+    list := Flickable {
+        x: 0px;
+        y: note.y + note.height;
+        width: parent.width;
+        height: root.reading ? (parent.height - self.y) * 0.4 : parent.height - self.y;
+        mouse-drag-pan-enabled: false;
+        content-height: SyncUi.versions.length * 46px + 8px;
+        for past[i] in SyncUi.versions: Rectangle {
+            x: 8px;
+            y: i * 46px;
+            width: list.width - 16px;
+            height: 46px;
+            border-radius: 6px;
+            background: SyncUi.shown == past.version ? Theme.selected : row.has-hover ? Theme.hover : transparent;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+            accessible-role: button;
+            accessible-label: past.when + ", " + past.who;
+            accessible-action-default => { SyncUi.show-version(past.version); }
+            Text {
+                x: 8px;
+                y: 6px;
+                width: parent.width - 16px;
+                overflow: elide;
+                text: i == 0 ? past.when + ", newest" : past.when;
+                font-size: 13px;
+                color: Theme.text;
+                accessible-role: none;
+            }
+            Text {
+                x: 8px;
+                y: 24px;
+                width: parent.width - 16px;
+                overflow: elide;
+                text: past.who;
+                font-size: 12px;
+                color: Theme.muted;
+                accessible-role: none;
+            }
+            row := TouchArea {
+                clicked => { SyncUi.show-version(past.version); }
+            }
+        }
+    }
+    if root.reading: Rectangle {
+        x: 0px;
+        y: list.y + list.height;
+        width: parent.width;
+        height: parent.height - self.y;
+        Rectangle {
+            y: 0px;
+            height: 1px;
+            background: Theme.border;
+        }
+        page := Flickable {
+            x: 16px;
+            y: 12px;
+            width: parent.width - 32px;
+            height: parent.height - 68px;
+            mouse-drag-pan-enabled: false;
+            content-height: words.preferred-height;
+            words := Text {
+                x: 0px;
+                y: 0px;
+                width: page.width;
+                wrap: word-wrap;
+                text: SyncUi.preview == "" ? "This version is empty." : SyncUi.preview;
+                font-size: 13px;
+                color: Theme.text;
+            }
+        }
+        WordButton {
+            x: 16px;
+            y: parent.height - 44px;
+            label: "Bring this version back";
+            clicked => { SyncUi.restore-version(SyncUi.shown); }
+        }
+    }
+}

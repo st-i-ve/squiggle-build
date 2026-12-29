@@ -1,0 +1,643 @@
+// The list of all pages and the collections, one at a time, and the small dialog that puts a page
+// into collections. Rust side: src/workspace/list.rs.
+//
+// Only the rows that can be seen exist, however many pages there are.
+
+import { Entrance, Motion, Theme } from "theme.slint";
+import { Icon, Icons } from "icons.slint";
+import { ShellIcons } from "shell-icons.slint";
+import { PageIcon } from "page-icon.slint";
+import { IconButton } from "parts.slint";
+import { Grab, LiveInput, MenuCard, MenuLine } from "menu.slint";
+import { Host } from "host.slint";
+
+export struct ListTag { name: string, color: int }
+export struct ListRow {
+    id: int,
+    title: string,
+    icon: int,
+    when: string,
+    tags: [ListTag],
+    favourite: bool,
+    // Put into the collection by the user, not by its rules.
+    by-hand: bool,
+}
+export struct ListRule {
+    field: string,
+    op: string,
+    value: string,
+    // 0 nothing, 1 words, 2 one from a menu, 3 a date.
+    needs: int,
+    // Made by a newer version of the app.
+    known: bool,
+    bad: bool,
+}
+export struct CollectLine { title: string, on: bool }
+
+export global ListUi {
+    // The collections. -1 is the list of all pages.
+    in property <[string]> chips;
+    in property <int> chip: -1;
+    in property <bool> can-undo;
+    in property <bool> collection;
+    in property <string> title;
+    in property <string> query;
+    in property <string> count;
+    in property <string> sort;
+    in property <bool> turned;
+    in property <bool> any;
+    in property <bool> adding;
+    in property <[ListRule]> rules;
+    in property <[ListRow]> rows;
+    // The row the keyboard is on.
+    in-out property <int> current;
+    // Rust counts these up to put the keyboard into the list, or into the name.
+    in property <int> wish;
+    in property <int> name-wish;
+    in property <[string]> menu-items;
+    in property <int> menu-on;
+    in property <[CollectLine]> collect-lines;
+    callback pick-chip(index: int);
+    callback act(name: string, index: int, text: string);
+    // Fills `menu-items`.
+    callback menu(name: string, index: int);
+    callback pick(name: string, index: int, option: int);
+    callback collect(index: int);
+    callback collect-new(title: string);
+}
+
+// Tab reaches it, Enter and the space bar press it.
+export component Press inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <bool> menu;
+    in property <bool> on;
+    in property <bool> quiet;
+    callback clicked;
+    width: words.preferred-width + (root.has-icon ? 38px : 20px) + (root.menu ? 18px : 0px);
+    height: 28px;
+    border-radius: 6px;
+    border-width: root.quiet && !keys.has-focus ? 0px : 1px;
+    border-color: keys.has-focus ? Theme.muted : Theme.border-strong;
+    background: root.on ? Theme.selected : area.has-hover ? Theme.hover : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    transform-scale: area.pressed && !Motion.still ? 0.97 : 1;
+    animate transform-scale { duration: Theme.press; easing: Theme.ease; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    if root.has-icon: Icon { x: 8px; y: 7px; size: 14px; source: root.icon; tint: Theme.muted; }
+    words := Text {
+        x: root.has-icon ? 28px : 10px;
+        height: parent.height;
+        vertical-alignment: center;
+        text: root.label;
+        font-size: 13px;
+        color: root.quiet && !root.on && !area.has-hover ? Theme.muted : Theme.text;
+        accessible-role: none;
+    }
+    if root.menu: Icon { x: parent.width - 21px; y: 8px; size: 12px; source: Icons.chevron-down; }
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                Motion.pointer = false;
+                root.clicked();
+                return EventResult.accept;
+            }
+            return Host.key(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt) ? EventResult.accept : EventResult.reject;
+        }
+    }
+    area := TouchArea {
+        clicked => {
+            Motion.pointer = true;
+            root.clicked();
+        }
+    }
+}
+
+export component Box inherits Rectangle {
+    in property <string> value;
+    in property <string> hint;
+    in property <string> label: root.hint;
+    in property <bool> bad;
+    callback edited(text: string);
+    callback leave;
+    callback down;
+    public function enter() { input.enter(); }
+    public function wipe() { input.clear(); }
+    height: 28px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: root.bad ? Theme.danger : input.has-focus ? Theme.muted : Theme.border-strong;
+    clip: true;
+    input := LiveInput {
+        x: 9px;
+        width: parent.width - 18px;
+        height: parent.height;
+        font-size: 13px;
+        value: root.value;
+        placeholder: root.hint;
+        label: root.label;
+        edited(text) => { root.edited(text); }
+        accepted => { root.down(); }
+        key(event) => {
+            if event.text == Key.Escape { root.leave(); return EventResult.accept; }
+            if event.text == Key.DownArrow { root.down(); return EventResult.accept; }
+            return Host.key(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt) ? EventResult.accept : EventResult.reject;
+        }
+    }
+}
+
+export component PageList inherits Rectangle {
+    background: Theme.page;
+    property <length> row-h: 36px;
+    property <int> seen: ceil(list.height / root.row-h) + 1;
+    property <int> first: max(0, floor(-list.content-y / root.row-h));
+    property <int> wish: ListUi.wish;
+    property <int> name-wish: ListUi.name-wish;
+    property <string> menu-name;
+    property <int> menu-index;
+    property <length> menu-x;
+    property <length> menu-y;
+    changed wish => { keys.focus(); }
+    changed name-wish => { name.enter(); }
+
+    function ask(what: string, index: int, x: length, y: length) {
+        root.menu-name = what;
+        root.menu-index = index;
+        root.menu-x = x;
+        root.menu-y = y;
+        ListUi.menu(what, index);
+        if ListUi.menu-items.length > 0 { popup.show(); }
+    }
+    function go(to: int) {
+        ListUi.current = max(0, min(ListUi.rows.length - 1, to));
+        if ListUi.current * root.row-h < -list.content-y {
+            list.content-y = -ListUi.current * root.row-h;
+        } else if (ListUi.current + 1) * root.row-h > list.height - list.content-y {
+            list.content-y = list.height - (ListUi.current + 1) * root.row-h;
+        }
+    }
+
+    Grab { now => { if ListUi.collection && ListUi.title == "" { name.enter(); } else { keys.focus(); } } }
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            Motion.pointer = false;
+            if event.text == Key.DownArrow { root.go(ListUi.current + 1); }
+            else if event.text == Key.UpArrow { root.go(ListUi.current - 1); }
+            else if event.text == Key.PageDown { root.go(ListUi.current + root.seen - 2); }
+            else if event.text == Key.PageUp { root.go(ListUi.current - root.seen + 2); }
+            else if event.text == Key.Home { root.go(0); }
+            else if event.text == Key.End { root.go(ListUi.rows.length - 1); }
+            else if event.text == Key.Return && event.modifiers.control { ListUi.act("open-tab", ListUi.current, ""); }
+            else if event.text == Key.Return && ListUi.adding { ListUi.act("mark", ListUi.current, ""); }
+            else if event.text == Key.Return { ListUi.act("open", ListUi.current, ""); }
+            else if event.text == " " { ListUi.act("peek", ListUi.current, ""); }
+            else if event.text == Key.Delete && ListUi.collection && ListUi.rows[ListUi.current].by-hand { ListUi.act("mark", ListUi.current, ""); }
+            else if event.text == Key.Escape && ListUi.adding { ListUi.act("adding", 0, ""); }
+            else if event.text == "/" { search.enter(); }
+            else {
+                return Host.key(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt) ? EventResult.accept : EventResult.reject;
+            }
+            return EventResult.accept;
+        }
+    }
+
+    column := Rectangle {
+        x: max(24px, (parent.width - self.width) / 2);
+        width: min(980px, parent.width - 48px);
+        height: parent.height;
+
+        // ---- all pages, and each collection ----
+        Flickable {
+            x: 0px;
+            y: 14px;
+            width: parent.width;
+            height: 28px;
+            content-width: chips.preferred-width;
+            mouse-drag-pan-enabled: false;
+            chips := HorizontalLayout {
+                spacing: 4px;
+                alignment: start;
+                Press { label: "All pages"; quiet: true; on: ListUi.chip < 0; clicked => { ListUi.pick-chip(-1); } }
+                for chip[i] in ListUi.chips: Press {
+                    label: chip;
+                    has-icon: true;
+                    icon: ShellIcons.layers;
+                    quiet: true;
+                    on: ListUi.chip == i;
+                    clicked => { ListUi.pick-chip(i); }
+                }
+                Press { label: "New collection"; has-icon: true; icon: Icons.plus; quiet: true; clicked => { Host.command("new-collection", -1); } }
+                if ListUi.can-undo: Press { label: "Bring back the deleted collection"; quiet: true; clicked => { ListUi.act("undo", 0, ""); } }
+            }
+        }
+        Text {
+            visible: !ListUi.collection;
+            x: 0px;
+            y: 56px;
+            height: 36px;
+            vertical-alignment: center;
+            text: "All pages";
+            font-size: 24px;
+            font-weight: 700;
+            color: Theme.text;
+        }
+        name := LiveInput {
+            visible: ListUi.collection;
+            x: 0px;
+            y: 56px;
+            width: parent.width - 130px;
+            height: 36px;
+            font-size: 24px;
+            font-weight: 700;
+            value: ListUi.title;
+            placeholder: "Name of the collection";
+            edited(text) => { ListUi.act("rename", 0, text); }
+            accepted => { keys.focus(); }
+            key(event) => {
+                if event.text == Key.Escape { keys.focus(); return EventResult.accept; }
+                return Host.key(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt) ? EventResult.accept : EventResult.reject;
+            }
+        }
+        if ListUi.collection: Press {
+            x: parent.width - self.width;
+            y: 60px;
+            label: "Delete";
+            has-icon: true;
+            icon: Icons.trash-2;
+            clicked => { ListUi.act("delete", 0, ""); }
+        }
+
+        // ---- search, filters and order ----
+        search := Box {
+            x: 0px;
+            y: 104px;
+            width: 220px;
+            value: ListUi.query;
+            hint: "Search titles";
+            edited(text) => { ListUi.act("search", 0, text); }
+            leave => { keys.focus(); }
+            down => { keys.focus(); }
+        }
+        HorizontalLayout {
+            x: 228px;
+            y: 104px;
+            height: 28px;
+            width: self.preferred-width;
+            spacing: 6px;
+            filter := Press {
+                label: ListUi.collection ? "Add rule" : "Filter";
+                has-icon: true;
+                icon: ShellIcons.list-filter;
+                clicked => { root.ask("add-rule", 0, column.x + 228px, 136px); }
+            }
+            if ListUi.collection: Press {
+                label: ListUi.adding ? "Done" : "Choose pages";
+                has-icon: true;
+                icon: ListUi.adding ? Icons.check : Icons.plus;
+                on: ListUi.adding;
+                clicked => { ListUi.act("adding", 0, ""); }
+            }
+            if !ListUi.collection && ListUi.rules.length > 0: Press {
+                label: "Keep as collection";
+                has-icon: true;
+                icon: ShellIcons.layers;
+                clicked => { ListUi.act("keep", 0, ""); }
+            }
+        }
+        sort := Press {
+            x: parent.width - self.width - 34px;
+            y: 104px;
+            label: ListUi.sort;
+            menu: true;
+            clicked => { root.ask("sort", 0, column.x + column.width - 200px, 136px); }
+        }
+        IconButton {
+            x: parent.width - 28px;
+            y: 104px;
+            size: 28px;
+            icon: ShellIcons.arrow-right-left;
+            turn: 90deg;
+            on: ListUi.turned;
+            label: "The other way round";
+            tip: true;
+            clicked => { ListUi.act("turn", 0, ""); }
+        }
+
+        for rule[i] in ListUi.rules: HorizontalLayout {
+            x: 0px;
+            y: 142px + i * 34px;
+            height: 28px;
+            width: self.preferred-width;
+            spacing: 6px;
+            Rectangle {
+                width: 44px;
+                if i == 0: Text { x: 0px; height: 28px; vertical-alignment: center; text: "Where"; font-size: 13px; color: Theme.muted; }
+                if i == 1: Press { x: 0px; width: 44px; label: ListUi.any ? "or" : "and"; clicked => { ListUi.act("any", 0, ""); } }
+                if i > 1: Text { x: 10px; height: 28px; vertical-alignment: center; text: ListUi.any ? "or" : "and"; font-size: 13px; color: Theme.muted; }
+            }
+            Text { vertical-alignment: center; text: rule.known ? rule.field : "A rule of a newer version"; font-size: 13px; color: rule.known ? Theme.text : Theme.muted; }
+            if rule.known: op := Press {
+                label: rule.op;
+                menu: true;
+                clicked => { root.ask("rule-op", i, self.absolute-position.x - root.absolute-position.x, 174px + i * 34px); }
+            }
+            if rule.known && rule.needs == 2: Press {
+                label: rule.value == "" ? "Choose" : rule.value;
+                menu: true;
+                clicked => { root.ask("rule-value", i, self.absolute-position.x - root.absolute-position.x, 174px + i * 34px); }
+            }
+            if rule.known && (rule.needs == 1 || rule.needs == 3): Box {
+                width: 180px;
+                value: rule.value;
+                hint: rule.needs == 3 ? "2026-12-31" : "Words";
+                label: rule.field + " " + rule.op;
+                bad: rule.bad;
+                edited(text) => { ListUi.act("rule-text", i, text); }
+                leave => { keys.focus(); }
+                down => { keys.focus(); }
+            }
+            IconButton {
+                size: 28px;
+                icon: Icons.close;
+                icon-size: 14px;
+                label: "Remove";
+                tip: true;
+                clicked => { ListUi.act("rule-remove", i, ""); }
+            }
+        }
+        head := Text {
+            x: 0px;
+            y: 142px + ListUi.rules.length * 34px;
+            height: 24px;
+            vertical-alignment: center;
+            text: ListUi.adding ? "Click the pages that belong in it. " + ListUi.count : ListUi.count;
+            font-size: 12px;
+            color: Theme.muted;
+        }
+        Text {
+            visible: ListUi.rows.length == 0;
+            x: 0px;
+            y: list.y + 14px;
+            width: parent.width;
+            wrap: word-wrap;
+            text: ListUi.query != "" ? "No title has these words." : ListUi.collection ? "Nothing in here yet. Choose pages, or add a rule and every page that fits it is in here by itself." : "No page fits these filters.";
+            font-size: 14px;
+            color: Theme.muted;
+        }
+
+        // ---- the pages ----
+        list := Flickable {
+            x: 0px;
+            y: head.y + 28px;
+            width: parent.width;
+            height: max(0px, parent.height - self.y);
+            content-width: self.width;
+            content-height: max(self.height, ListUi.rows.length * root.row-h + 24px);
+            mouse-drag-pan-enabled: false;
+            for slot in root.seen: line := Rectangle {
+                property <int> at: root.first + slot;
+                property <ListRow> item: ListUi.rows[self.at];
+                property <bool> lit: area.has-hover || star.has-hover || side.has-hover || out.has-hover;
+                visible: self.at < ListUi.rows.length;
+                y: self.at * root.row-h;
+                width: list.width;
+                height: root.row-h;
+                border-radius: 8px;
+                background: self.lit ? Theme.hover : transparent;
+                animate background { duration: Theme.hover-in; easing: ease-out; }
+                border-width: keys.has-focus && self.at == ListUi.current ? 1px : 0px;
+                border-color: Theme.border-focus;
+                accessible-role: list-item;
+                accessible-label: self.item.title;
+                accessible-item-selectable: true;
+                accessible-item-selected: self.at == ListUi.current;
+                accessible-action-default => { ListUi.act(ListUi.adding ? "mark" : "open", self.at, ""); }
+                area := TouchArea {
+                    clicked => {
+                        Motion.pointer = true;
+                        ListUi.current = line.at;
+                        ListUi.act(ListUi.adding ? "mark" : "open", line.at, "");
+                    }
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.up && event.button == PointerEventButton.middle && self.has-hover {
+                            ListUi.act("open-tab", line.at, "");
+                        }
+                    }
+                }
+                if ListUi.adding: Rectangle {
+                    x: 9px;
+                    y: 10px;
+                    width: 16px;
+                    height: 16px;
+                    border-radius: 4px;
+                    border-width: line.item.by-hand ? 0px : 1px;
+                    border-color: Theme.muted;
+                    background: line.item.by-hand ? Theme.accent : transparent;
+                    if line.item.by-hand: Icon { x: 2px; y: 2px; size: 12px; source: Icons.check; tint: Theme.on-accent; }
+                }
+                if !ListUi.adding: PageIcon { x: 6px; y: 7px; size: 22px; tile: true; icon: line.item.icon; }
+                Text {
+                    x: 34px;
+                    width: max(60px, parent.width - self.x - tags.preferred-width - 190px);
+                    height: parent.height;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    text: line.item.title;
+                    font-size: 14px;
+                    color: Theme.text;
+                    accessible-role: none;
+                }
+                tags := HorizontalLayout {
+                    x: parent.width - self.width - 180px;
+                    y: 8px;
+                    width: self.preferred-width;
+                    height: 20px;
+                    spacing: 4px;
+                    for tag in line.item.tags: Rectangle {
+                        width: min(120px, word.preferred-width + 14px);
+                        border-radius: 10px;
+                        background: Theme.tints[max(0, tag.color - 1)].with-alpha(0.2);
+                        word := Text { x: 7px; width: parent.width - 14px; height: parent.height; vertical-alignment: center; overflow: elide; text: tag.name; font-size: 12px; color: Theme.text; }
+                    }
+                }
+                Text {
+                    visible: !line.lit;
+                    x: parent.width - 170px;
+                    width: 134px;
+                    height: parent.height;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    text: line.item.when;
+                    font-size: 12px;
+                    color: Theme.muted;
+                }
+                out := IconButton {
+                    visible: line.lit && ListUi.collection && line.item.by-hand && !ListUi.adding;
+                    x: parent.width - 88px;
+                    y: 5px;
+                    icon: Icons.close;
+                    label: "Take out of the collection";
+                    tip: true;
+                    clicked => { ListUi.act("mark", line.at, ""); }
+                }
+                side := IconButton {
+                    visible: line.lit;
+                    x: parent.width - 60px;
+                    y: 5px;
+                    icon: ShellIcons.eye;
+                    label: "Peek  Space";
+                    tip: true;
+                    clicked => { ListUi.act("peek", line.at, ""); }
+                }
+                star := IconButton {
+                    visible: line.lit || line.item.favourite;
+                    x: parent.width - 32px;
+                    y: 5px;
+                    icon: ShellIcons.star;
+                    tint: line.item.favourite ? Theme.tint-4 : Theme.muted;
+                    label: line.item.favourite ? "Remove from favourites" : "Add to favourites";
+                    tip: true;
+                    clicked => { ListUi.act("star", line.at, ""); }
+                }
+            }
+        }
+    }
+
+    popup := PopupWindow {
+        x: max(4px, min(root.menu-x, root.width - 204px));
+        y: root.menu-y;
+        width: 200px;
+        height: min(ListUi.menu-items.length * 28px + 8px, 316px);
+        close-policy: close-on-click-outside;
+        card := MenuCard {
+            property <int> current: max(0, ListUi.menu-on);
+            width: 100%;
+            height: 100%;
+            Grab { now => { menu-keys.focus(); } }
+            menu-keys := FocusScope {
+                width: 0px;
+                height: 0px;
+                key-pressed(event) => {
+                    if event.text == Key.DownArrow || event.text == Key.UpArrow {
+                        card.current = max(0, min(ListUi.menu-items.length - 1, card.current + (event.text == Key.DownArrow ? 1 : -1)));
+                        items.content-y = max(items.content-y, -card.current * 28px);
+                        if (card.current + 1) * 28px > items.height - items.content-y { items.content-y = items.height - (card.current + 1) * 28px; }
+                    } else if event.text == Key.Return {
+                        // close() comes last: what follows it in a menu does not run.
+                        ListUi.pick(root.menu-name, root.menu-index, card.current);
+                        popup.close();
+                    } else if event.text == Key.Escape {
+                        popup.close();
+                    }
+                    return EventResult.accept;
+                }
+            }
+            items := Flickable {
+                x: 4px;
+                y: 4px;
+                width: parent.width - 8px;
+                height: parent.height - 8px;
+                content-height: ListUi.menu-items.length * 28px;
+                mouse-drag-pan-enabled: false;
+                for option[i] in ListUi.menu-items: Rectangle {
+                    y: i * 28px;
+                    width: items.width;
+                    height: 28px;
+                    border-radius: 6px;
+                    background: i == card.current || option-area.has-hover ? Theme.raised : transparent;
+                    animate background { duration: Theme.hover-in; easing: ease-out; }
+                    accessible-role: list-item;
+                    accessible-label: option;
+                    Text { x: 10px; width: parent.width - 36px; height: parent.height; vertical-alignment: center; overflow: elide; text: option; font-size: 14px; color: Theme.text; }
+                    if i == ListUi.menu-on: Icon { x: parent.width - 24px; y: 6px; source: Icons.check; tint: Theme.text; }
+                    option-area := TouchArea {
+                        clicked => {
+                            ListUi.pick(root.menu-name, root.menu-index, i);
+                            popup.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Which collections a page is in.
+export component CollectDialog inherits Rectangle {
+    background: Theme.scrim;
+    property <int> current;
+    TouchArea {
+        clicked => { Host.close-overlay(); }
+        scroll-event(event) => { return EventResult.accept; }
+    }
+    Grab { now => { if ListUi.collect-lines.length == 0 { new.enter(); } else { keys.focus(); } } }
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            Motion.pointer = false;
+            if event.text == Key.Escape { Host.close-overlay(); }
+            else if event.text == Key.UpArrow { root.current = max(0, root.current - 1); }
+            else if event.text == Key.DownArrow {
+                if root.current + 1 >= ListUi.collect-lines.length { new.enter(); } else { root.current += 1; }
+            } else if event.text == Key.Return || event.text == " " { ListUi.collect(root.current); }
+            return EventResult.accept;
+        }
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: max(24px, parent.height * 0.2);
+        width: 340px;
+        height: 100px + lines.height;
+        transform-scale: Entrance.scale;
+        background: Theme.popover;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 12px;
+        TouchArea { }
+        Text { x: 16px; y: 14px; text: "Collections with this page"; font-size: 14px; font-weight: 700; color: Theme.text; }
+        lines := Flickable {
+            x: 8px;
+            y: 44px;
+            width: parent.width - 16px;
+            height: min(280px, ListUi.collect-lines.length * 28px);
+            content-height: ListUi.collect-lines.length * 28px;
+            mouse-drag-pan-enabled: false;
+            for one[i] in ListUi.collect-lines: MenuLine {
+                y: i * 28px;
+                width: lines.width;
+                icon: ShellIcons.layers;
+                label: one.title;
+                on: one.on;
+                lit: self.has-hover || (keys.has-focus && root.current == i);
+                clicked => { ListUi.collect(i); }
+            }
+        }
+        new := Box {
+            x: 12px;
+            y: parent.height - 42px;
+            width: parent.width - 24px;
+            hint: "New collection";
+            edited(text) => { root.typed = text; }
+            leave => { Host.close-overlay(); }
+            down => {
+                if root.typed != "" {
+                    ListUi.collect-new(root.typed);
+                    root.typed = "";
+                    self.wipe();
+                }
+            }
+        }
+    }
+    property <string> typed;
+}

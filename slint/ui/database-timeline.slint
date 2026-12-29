@@ -1,0 +1,489 @@
+// The timeline of the database: every row is a bar from its first to its last day. Rust places the
+// lines and names the days (src/database.rs); days are counted from 1970.
+
+import { Motion, Theme } from "theme.slint";
+import { DbHead, DbRow, GroupLine, Twist } from "database-gallery.slint";
+import { Grab } from "menu.slint";
+
+export struct DbTick {
+    day: int,
+    // The first day after it.
+    to: int,
+    label: string,
+    // A line of its own above the others.
+    big: bool,
+    // A weekend.
+    rest: bool,
+}
+
+// From the end of one bar to the start of the one that waits for it.
+export struct DbArrow {
+    row: int,
+    before: int,
+    from: int,
+    from-y: length,
+    to: int,
+    to-y: length,
+}
+
+component Bar inherits Rectangle {
+    in property <string> title;
+    in property <int> paint;
+    in property <bool> lit;
+    in property <bool> picked;
+    border-radius: 6px;
+    background: root.paint > 0 ? Theme.tints[root.paint - 1].with-alpha(root.lit ? 0.42 : 0.3) : root.lit ? Theme.raised : Theme.selected;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    border-width: root.picked ? 2px : 1px;
+    border-color: root.picked ? Theme.accent : root.paint > 0 ? Theme.tints[root.paint - 1].with-alpha(0.6) : Theme.border-strong;
+    // Behind the part of a name that is longer than its bar.
+    Rectangle {
+        x: parent.width + 1px;
+        y: 4px;
+        width: max(0px, name.preferred-width + 13px - parent.width);
+        height: parent.height - 8px;
+        background: Theme.page;
+    }
+    name := Text {
+        x: 9px;
+        height: parent.height;
+        vertical-alignment: center;
+        text: root.title == "" ? "Untitled" : root.title;
+        font-size: 13px;
+        color: root.title == "" ? Theme.faint : Theme.text;
+        accessible-role: none;
+    }
+}
+
+export component TimelineView inherits Rectangle {
+    // The lines around the screen.
+    in property <[DbRow]> rows;
+    in property <[DbHead]> heads;
+    in property <[DbTick]> ticks;
+    in property <[DbArrow]> arrows;
+    in property <bool> can-tie;
+    in property <length> rows-h;
+    // The first day there is, how wide a day is, and how far it is scrolled.
+    in property <int> first;
+    in property <length> day-w;
+    in property <length> slide;
+    in property <int> today;
+    in property <bool> tree;
+    in property <bool> can-plan;
+    in property <bool> can-drop;
+    in property <bool> has-date;
+    // The place of the row with the keyboard, or -1.
+    in property <int> at;
+
+    callback look(from: int, to: int);
+    callback plan(row: int, from: int, to: int);
+    // Row `before` is let go at this height, over the one that is to wait for it.
+    callback tie(before: int, y: length);
+    callback untie(row: int, before: int);
+    callback open(line: DbRow);
+    // The properties of an entry, with the right mouse button.
+    callback fields(line: DbRow, x: length);
+    callback fold(group: int);
+    callback twist(row: int);
+    callback add(group: int);
+    callback go-today;
+
+    out property <length> names-w: root.width > 620px ? 190px : root.width > 420px ? 120px : 0px;
+    property <length> grid-w: root.width - root.names-w;
+    property <int> from-day: root.first + floor(root.slide / root.day-w);
+    property <int> to-day: root.from-day + ceil(root.grid-w / root.day-w) + 1;
+    // The bar in hand: 0 all of it, 1 its start, 2 its end; and how many days it was moved.
+    property <int> hand: 0;
+    property <int> hand-mode;
+    property <int> hand-by;
+    // The end of a bar that is being tied to another one, and where the pointer is.
+    property <int> tied: 0;
+    property <length> tie-from-x;
+    property <length> tie-from-y;
+    property <length> tie-x;
+    property <length> tie-y;
+
+    changed from-day => { root.look(root.from-day, root.to-day); }
+    changed to-day => { root.look(root.from-day, root.to-day); }
+    changed first => { root.look(root.from-day, root.to-day); }
+    Grab {
+        now => {
+            root.go-today();
+            root.look(root.from-day, root.to-day);
+        }
+    }
+
+    pure function left-of(day: int) -> length {
+        return (day - root.first) * root.day-w - root.slide;
+    }
+
+    grid := Rectangle {
+        x: root.names-w;
+        y: 0px;
+        width: root.grid-w;
+        height: root.rows-h;
+        clip: true;
+
+        for tick in root.ticks: Rectangle {
+            x: root.left-of(tick.day);
+            y: tick.big ? 0px : 22px;
+            width: (tick.to - tick.day) * root.day-w;
+            height: parent.height - self.y;
+            background: tick.rest ? Theme.surface1 : transparent;
+            Rectangle {
+                x: 0px;
+                y: tick.big ? 4px : 24px;
+                width: 1px;
+                height: parent.height - self.y;
+                background: tick.big ? Theme.border-strong : Theme.border;
+            }
+            // The name of a month stays in sight while any of it is.
+            Text {
+                property <length> gone: tick.big ? max(0px, -parent.x) : 0px;
+                visible: self.gone + self.preferred-width + 12px < parent.width || !tick.big;
+                x: tick.big ? 7px + self.gone : (tick.to - tick.day == 1 ? (parent.width - self.preferred-width) / 2 : 6px);
+                y: 0px;
+                height: 22px;
+                vertical-alignment: center;
+                text: tick.label;
+                font-size: tick.big ? 12px : 11px;
+                font-weight: tick.big || tick.day == root.today ? 600 : 400;
+                color: tick.day == root.today && !tick.big ? Theme.accent : tick.big ? Theme.muted : Theme.faint;
+            }
+        }
+        Rectangle {
+            x: 0px;
+            y: 43px;
+            width: parent.width;
+            height: 1px;
+            background: Theme.border-strong;
+        }
+
+        // Below the bars, so that names stay readable.
+        for arrow in root.arrows: Rectangle {
+            property <length> x1: root.left-of(arrow.from) - 1px;
+            property <length> y1: arrow.from-y + 17px;
+            property <length> x2: root.left-of(arrow.to) + 1px;
+            property <length> y2: arrow.to-y + 17px;
+            property <bool> straight: self.x2 >= self.x1 + 18px;
+            // Where it turns down, and where it goes back if the other bar starts too soon.
+            property <length> out-x: self.straight ? self.x2 - 9px : self.x1 + 9px;
+            property <length> in-x: self.straight ? self.out-x : self.x2 - 9px;
+            property <length> mid-y: self.y2 > self.y1 ? self.y2 - 17px : self.y2 + 17px;
+            property <color> ink: cut.has-hover ? Theme.danger : Theme.muted;
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            visible: root.hand == 0;
+            Path {
+                width: parent.width;
+                height: parent.height;
+                viewbox-width: self.width / 1px;
+                viewbox-height: self.height / 1px;
+                stroke: ink;
+                stroke-width: 1.5px;
+                MoveTo { x: x1 / 1px; y: y1 / 1px; }
+                LineTo { x: out-x / 1px; y: y1 / 1px; }
+                LineTo { x: out-x / 1px; y: mid-y / 1px; }
+                LineTo { x: in-x / 1px; y: mid-y / 1px; }
+                LineTo { x: in-x / 1px; y: y2 / 1px; }
+                LineTo { x: x2 / 1px; y: y2 / 1px; }
+                MoveTo { x: x2 / 1px - 4; y: y2 / 1px - 4; }
+                LineTo { x: x2 / 1px; y: y2 / 1px; }
+                LineTo { x: x2 / 1px - 4; y: y2 / 1px + 4; }
+            }
+            // A click on the corner takes it away.
+            cut := TouchArea {
+                visible: root.can-plan && root.can-tie;
+                x: in-x - 7px;
+                y: mid-y - 7px;
+                width: 14px;
+                height: 14px;
+                mouse-cursor: MouseCursor.pointer;
+                accessible-role: button;
+                accessible-label: "Take the arrow away";
+                clicked => { root.untie(arrow.row, arrow.before); }
+                Rectangle {
+                    border-radius: 7px;
+                    background: Theme.danger;
+                    opacity: cut.has-hover ? 1 : 0;
+                    animate opacity { duration: Theme.tick; easing: Theme.ease; }
+                    Rectangle { width: 6px; height: 1.5px; background: Theme.page; }
+                }
+            }
+        }
+        for line in root.rows: Rectangle {
+            property <bool> held: root.hand == line.id;
+            property <int> from: line.from + (self.held && root.hand-mode != 2 ? root.hand-by : 0);
+            property <int> last: line.last + (self.held && root.hand-mode != 1 ? root.hand-by : 0);
+            property <length> bar-x: root.left-of(line.from);
+            property <length> bar-w: max(10px, (line.last - line.from + 1) * root.day-w - 2px);
+            x: 0px;
+            y: line.y;
+            width: parent.width;
+            height: 34px;
+            animate y { duration: Theme.move; easing: Theme.ease-in-out; }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.border;
+            }
+            // A row without days gets them with a click.
+            if line.last < line.from && root.can-plan: empty := TouchArea {
+                property <int> day: root.first + floor((self.mouse-x + root.slide) / root.day-w);
+                mouse-cursor: MouseCursor.pointer;
+                accessible-role: button;
+                accessible-label: "Give " + line.cells[0].text + " a day";
+                clicked => {
+                    Motion.pointer = true;
+                    root.plan(line.id, self.day, self.day);
+                }
+                Bar {
+                    x: root.left-of(empty.day) + 1px;
+                    y: 5px;
+                    width: max(10px, root.day-w - 2px);
+                    height: 24px;
+                    title: line.cells[0].text;
+                    opacity: empty.has-hover ? 0.5 : 0;
+                    animate opacity { duration: Theme.tick; easing: Theme.ease; }
+                }
+            }
+            if line.last >= line.from: Bar {
+                x: root.left-of(from) + 1px;
+                y: 5px;
+                width: max(10px, (last - from + 1) * root.day-w - 2px);
+                height: 24px;
+                animate x, width { duration: held ? 90ms : 0ms; easing: Theme.ease; }
+                title: line.cells[0].text;
+                paint: line.paint;
+                lit: whole.has-hover || start.has-hover || end.has-hover || held;
+                picked: root.at == line.place;
+                Rectangle {
+                    x: 3px;
+                    y: 6px;
+                    width: 2px;
+                    height: 12px;
+                    border-radius: 1px;
+                    background: Theme.muted;
+                    visible: root.can-plan && (start.has-hover || start.pressed);
+                }
+                Rectangle {
+                    x: parent.width - 5px;
+                    y: 6px;
+                    width: 2px;
+                    height: 12px;
+                    border-radius: 1px;
+                    background: Theme.muted;
+                    visible: root.can-plan && (end.has-hover || end.pressed);
+                }
+            }
+            // These stay where the bar was until it is let go.
+            function drag(mode: int, by: length) {
+                if !root.can-plan || (root.hand == 0 && abs(by / 1px) < 4) {
+                    return;
+                }
+                root.hand = line.id;
+                root.hand-mode = mode;
+                let days = round(by / root.day-w);
+                root.hand-by = mode == 1 ? min(days, line.last - line.from) : mode == 2 ? max(days, line.from - line.last) : days;
+            }
+            function let-go(ok: bool) {
+                let moved = root.hand == line.id && ok && root.hand-by != 0;
+                let new-from = from;
+                let new-last = last;
+                root.hand = 0;
+                root.hand-by = 0;
+                if moved {
+                    root.plan(line.id, new-from, new-last);
+                }
+            }
+            whole := TouchArea {
+                visible: line.last >= line.from;
+                x: bar-x;
+                width: bar-w;
+                mouse-cursor: held ? MouseCursor.grabbing : MouseCursor.pointer;
+                accessible-role: button;
+                accessible-label: line.cells[0].text;
+                accessible-action-default => { root.open(line); }
+                moved => { drag(0, self.mouse-x - self.pressed-x); }
+                clicked => {
+                    if root.hand == 0 {
+                        Motion.pointer = true;
+                        root.open(line);
+                    }
+                }
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                        Motion.pointer = true;
+                        root.fields(line, root.names-w + max(0px, bar-x));
+                    }
+                    if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                        let-go(event.kind == PointerEventKind.up);
+                    }
+                }
+            }
+            start := TouchArea {
+                visible: line.last >= line.from && root.can-plan && bar-w > 24px;
+                x: bar-x - 2px;
+                width: 9px;
+                mouse-cursor: MouseCursor.ew-resize;
+                moved => { drag(1, self.mouse-x - self.pressed-x); }
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                        let-go(event.kind == PointerEventKind.up);
+                    }
+                }
+            }
+            if line.last >= line.from && root.can-plan && root.can-tie: knot := TouchArea {
+                x: bar-x + bar-w + 4px;
+                width: 18px;
+                mouse-cursor: MouseCursor.crosshair;
+                accessible-role: button;
+                accessible-label: "Pull to the row that comes after " + line.cells[0].text;
+                moved => {
+                    root.tie-from-x = bar-x + bar-w;
+                    root.tie-from-y = line.y + 17px;
+                    root.tie-x = self.x + self.mouse-x;
+                    root.tie-y = line.y + self.mouse-y;
+                    root.tied = line.id;
+                }
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                        let pulled = root.tied == line.id && event.kind == PointerEventKind.up;
+                        root.tied = 0;
+                        if pulled && (root.tie-y < line.y || root.tie-y > line.y + 34px) { root.tie(line.id, root.tie-y); }
+                    }
+                }
+                Rectangle {
+                    x: 2px;
+                    y: 12px;
+                    width: 10px;
+                    height: 10px;
+                    border-radius: 5px;
+                    border-width: 2px;
+                    border-color: Theme.accent;
+                    background: knot.has-hover || knot.pressed ? Theme.accent : Theme.page;
+                    opacity: knot.has-hover || knot.pressed || whole.has-hover || end.has-hover ? 1 : 0;
+                    animate opacity { duration: Theme.tick; easing: Theme.ease; }
+                }
+            }
+            end := TouchArea {
+                visible: line.last >= line.from && root.can-plan;
+                x: bar-x + bar-w - 7px;
+                width: 11px;
+                mouse-cursor: MouseCursor.ew-resize;
+                moved => { drag(2, self.mouse-x - self.pressed-x); }
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                        let-go(event.kind == PointerEventKind.up);
+                    }
+                }
+            }
+        }
+
+        if root.tied != 0: Path {
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: self.width / 1px;
+            viewbox-height: self.height / 1px;
+            stroke: Theme.accent;
+            stroke-width: 2px;
+            MoveTo { x: root.tie-from-x / 1px; y: root.tie-from-y / 1px; }
+            LineTo { x: root.tie-x / 1px; y: root.tie-y / 1px; }
+        }
+
+        // Now.
+        Rectangle {
+            x: root.left-of(root.today) + root.day-w / 2 - 1px;
+            y: 40px;
+            width: 2px;
+            height: parent.height - 40px;
+            background: Theme.accent;
+            opacity: 0.55;
+        }
+    }
+
+    // ---- the names on the left ----
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.names-w;
+        height: root.rows-h;
+        visible: root.names-w > 0px;
+        clip: true;
+        for line in root.rows: Rectangle {
+            property <length> indent: root.tree ? 16px + line.depth * 18px : 0px;
+            x: 0px;
+            y: line.y;
+            width: parent.width;
+            height: 34px;
+            background: name.has-hover ? Theme.hover : transparent;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+            animate y { duration: Theme.move; easing: Theme.ease-in-out; }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.border;
+            }
+            name := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => {
+                    Motion.pointer = true;
+                    root.open(line);
+                }
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                        Motion.pointer = true;
+                        root.fields(line, 20px);
+                    }
+                }
+            }
+            if line.parent: Twist {
+                x: line.depth * 18px;
+                y: 7px;
+                closed: line.closed;
+                clicked => { root.twist(line.id); }
+            }
+            Text {
+                x: 8px + parent.indent;
+                width: max(0px, parent.width - self.x - 10px);
+                height: parent.height;
+                vertical-alignment: center;
+                overflow: elide;
+                text: line.cells[0].text == "" ? "Untitled" : line.cells[0].text;
+                font-size: 14px;
+                color: line.cells[0].text == "" ? Theme.faint : Theme.text;
+            }
+        }
+        Rectangle {
+            x: parent.width - 1px;
+            y: 0px;
+            width: 1px;
+            background: Theme.border-strong;
+        }
+        Rectangle {
+            y: 43px;
+            height: 1px;
+            background: Theme.border-strong;
+        }
+    }
+
+    for head in root.heads: GroupLine {
+        x: 0px;
+        y: head.y;
+        width: parent.width;
+        head: head;
+        can-add: root.can-drop;
+        fold => { root.fold(head.id); }
+        add => { root.add(head.id); }
+    }
+
+    if !root.has-date: Text {
+        x: root.names-w + 16px;
+        y: 52px;
+        text: "Add a date column to see the rows here.";
+        font-size: 13px;
+        color: Theme.muted;
+    }
+}
