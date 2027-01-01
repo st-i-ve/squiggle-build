@@ -87,6 +87,13 @@ def stored(text, seconds=15):
     return None
 
 
+def without_account():
+    """The opening page asks for an account first: "Continue without an account", in the middle near the bottom."""
+    canvas = chrome.find_element(By.ID, "canvas")
+    ActionChains(chrome).move_to_element_with_offset(canvas, 0, int(canvas.size["height"] / 2) - 34).click().perform()
+    time.sleep(3)
+
+
 chrome.get(address)
 time.sleep(5)
 picture("start")
@@ -98,10 +105,7 @@ time.sleep(1.5)
 w, h, iw, ih = fills()
 check("follows a new size", abs(w - iw) < 2 and abs(h - ih) < 2, f"{w}x{h} in {iw}x{ih}")
 picture("large")
-# The opening page asks for an account first. Without one it goes on.
-canvas = chrome.find_element(By.ID, "canvas")
-ActionChains(chrome).move_to_element_with_offset(canvas, 200, 0).click().perform()
-time.sleep(1)
+without_account()
 picture("clicked")
 keys("written in the browser ")
 files = stored("written in the browser")
@@ -151,6 +155,7 @@ def device(key):
     chrome.execute_async_script(JOIN, json.dumps({"address": address, "token": key}))
     chrome.get(address)
     time.sleep(5)
+    without_account()
     return chrome
 
 
