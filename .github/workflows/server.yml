@@ -13,9 +13,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get install -yq musl-tools > /dev/null; rustup update stable --no-self-update && rustup default stable && rustup target add ${{ matrix.target }}
-      - run: mkdir -p out && cd sync && set -o pipefail && cargo build --release -p notes-server --target ${{ matrix.target }} 2>&1 | tee ../out/build-${{ matrix.target }}.log
+      - run: mkdir -p out && cd sync && set -o pipefail && cargo build --release -p notes-server -p notes-sync --bin notes-server --example account --target ${{ matrix.target }} 2>&1 | tee ../out/build-${{ matrix.target }}.log
       - if: always()
-        run: cp sync/target/${{ matrix.target }}/release/notes-server out/notes-server-${{ matrix.target }} || true
+        run: cp sync/target/${{ matrix.target }}/release/notes-server out/notes-server-${{ matrix.target }} && cp sync/target/${{ matrix.target }}/release/examples/account out/account-${{ matrix.target }} || true
       # The setup, on a machine with a real systemd.
       - if: always()
         run: |

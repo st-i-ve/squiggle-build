@@ -133,6 +133,7 @@ Measured against Notion and AFFiNE. How sure we are of each one:
 | Account menu at the bottom left, log out or create an account | Seen; logging out is built |
 | Path of pages at the top, with the way back; settings as a card that closes with a click beside it | Seen |
 | Sync to your own server, `notes` command for Claude, also for notes while developing | Seen: the user's own notes went to their server on 2027-01-01; many at once since 1.2.0: tested |
+| One account on every device: log in on a new PC or in a browser with server address, email and password; the password never leaves the device | Tested on Windows and in Chrome with a real server (1.3.0) |
 | Newer versions: found on GitHub every few hours, downloaded, changed to with one click; can be turned off | Tested on the build machine (1.2.0) |
 
 ## Not there yet

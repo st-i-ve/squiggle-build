@@ -549,6 +549,7 @@ pub fn change_password(folder: &Path, email: &str, old: &str, new: &str) -> Resu
     let door = Door::new(&server.address)?;
     let failed = |fail: Fail| match fail {
         Fail::Denied(_) => "Your server has another password for this account. Nothing was changed".to_string(),
+        Fail::Offline(_) => "Nothing was changed: the password has to change on your server too, and it does not answer".to_string(),
         fail => format!("Nothing was changed, because it has to change on your server too. {fail}"),
     };
     let inside = door.log_in(email, old, None).map_err(failed)?;
