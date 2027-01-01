@@ -70,6 +70,7 @@ pub const COMMANDS: &[Command] = &[
     Command { name: "new-board", label: "New whiteboard", keys: "", icon: icon::SHAPES, place: Place::App },
 
     // ---- board ----
+    Command { name: "board-back", label: "Back from the whiteboard to its page", keys: "", icon: icon::LIBRARY, place: Place::Hidden },
     Command { name: "board-present", label: "Present the frames of the whiteboard", keys: "", icon: icon::PRESENT, place: Place::Hidden },
     Command { name: "board-templates", label: "Whiteboard templates", keys: "", icon: icon::TEMPLATE, place: Place::Hidden },
     Command { name: "board-export", label: "Save the whiteboard as a picture", keys: "", icon: icon::DOWNLOAD, place: Place::Hidden },
@@ -128,6 +129,11 @@ pub fn run(name: &str, page: u32) {
         "whiteboard" => drop(crate::act(|shell| shell.new_board(Some(page)))),
         "new-board" => drop(crate::act(|shell| shell.new_board(None))),
 
+        "board-back" => {
+            if crate::act(|shell| shell.leave_board()) == Some(false) {
+                run("all-pages", page);
+            }
+        }
         "board-sticky" => crate::workspace::stickies::pick_for_board(),
         // ---- board ----
         "board-present" | "board-templates" | "board-export" | "board-map" => crate::boards::run(name),

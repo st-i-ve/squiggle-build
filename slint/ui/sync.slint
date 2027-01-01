@@ -3,6 +3,7 @@
 import { Entrance, Motion, Theme } from "theme.slint";
 import { SoftInput } from "field.slint";
 import { Icon, Icons } from "icons.slint";
+import { ShellIcons } from "shell-icons.slint";
 import { Host } from "host.slint";
 import { Grab } from "menu.slint";
 import { IconButton } from "parts.slint";
@@ -20,6 +21,10 @@ export global SyncUi {
     in property <SyncState> state;
     // The state as a sentence.
     in property <string> line;
+    // Something is on its way right now.
+    in property <bool> moving;
+    // How far a long round is, such as "400 of 2,670".
+    in property <string> count;
     in property <string> address;
     // Why the address or the token was not taken.
     in property <string> problem;
@@ -41,18 +46,21 @@ export global SyncUi {
 
 // Nothing at all while syncing is off.
 export component SyncMark inherits Rectangle {
-    property <string> word: SyncUi.state == SyncState.offline ? "Offline" : SyncUi.state == SyncState.problem ? "Not synced" : "";
+    // It turns while something is on its way, and is a cloud with a tick once all of it is there.
+    property <bool> turns: SyncUi.moving || SyncUi.state == SyncState.waiting;
+    property <string> word: root.turns ? SyncUi.count : SyncUi.state == SyncState.offline ? "Offline" : SyncUi.state == SyncState.problem ? "Not synced" : "";
     visible: SyncUi.on;
     width: !SyncUi.on ? 0px : root.word == "" ? 26px : name.preferred-width + 30px;
     height: 26px;
     if SyncUi.on: IconButton {
         x: 0px;
         y: 0px;
-        icon: Icons.menu[50];
-        icon-size: 14px;
+        icon: root.turns ? ShellIcons.refresh-cw : SyncUi.state == SyncState.offline ? ShellIcons.cloud-off : SyncUi.state == SyncState.problem ? ShellIcons.cloud-alert : ShellIcons.cloud-check;
+        icon-size: root.turns ? 14px : 16px;
+        turn: root.turns ? mod(animation-tick() / 1s, 1) * 360deg : 0deg;
         tint: SyncUi.state == SyncState.problem ? Theme.danger : Theme.faint;
         tip: true;
-        label: SyncUi.line;
+        label: SyncUi.moving && SyncUi.state == SyncState.synced ? "Syncing" : SyncUi.line;
         clicked => { Host.command("sync", -1); }
     }
     name := Text {

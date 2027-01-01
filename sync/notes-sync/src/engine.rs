@@ -437,8 +437,8 @@ impl Engine {
                         Step::Take(incoming) => batch.push((at, incoming)),
                     }
                 }
-                host.progress(self.done.min(self.of), self.of);
                 if fatal.is_none() && !asking.is_empty() {
+                    host.progress(self.done.min(self.of), self.of);
                     self.ask_all(&mut asking, host.files(), remote);
                 }
                 for (going, _) in asking.into_iter().rev() {

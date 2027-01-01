@@ -76,6 +76,8 @@ function Try-Mouse($name, $i) {
     # Alt S made a whiteboard inside this page. A right click offers the sticky notes.
     Go 600 300; [Win]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); [Win]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 600; Shot "$name-board-menu"; Click 680 400; Start-Sleep 1; Shot "$name-board-pick"
     Click 300 300; Start-Sleep 1; Shot "$name-board-stuck"
+    # The chevron at the top left goes back to the page.
+    Go 348 100; Go 350 102; Start-Sleep 1; Shot "$name-board-back"; Click 350 102; Start-Sleep 1; Shot "$name-board-left"
     $script:log += "copy of the page from before 1.0: $(Test-Path "$home_\before-1.0\*.json")"
   }
   if ($i -eq 12) {
@@ -253,6 +255,14 @@ if (-not $part -or $part -eq 'spaces') {
   Click 760 482; Start-Sleep -Milliseconds 700; Shot 'spaces-ask'; Send '{TAB}{ENTER}'; Start-Sleep 2; Shot 'spaces-deleted'
   $log += "deleted: folder there $(Test-Path $dir), in the list $([bool]((List).spaces | Where-Object id -eq $work)); pages of the first one: $(@(Get-ChildItem "$home_\pages").Count)"
   $p = App; if ($p) { [void]$p.CloseMainWindow(); if (-not $p.WaitForExit(6000)) { $p.Kill() } } else { $log += 'spaces CRASHED' }
+  # The sign for syncing: on its way, done, and without a server.
+  New-Item -ItemType Directory "$home_\sync" -Force | Out-Null; [IO.File]::WriteAllText("$home_\sync\server.json", '{"address":"127.0.0.1:8484","token":"notes_x"}')
+  $fake = Start-Process python "$PWD\..\.github\fake-sync.py" -PassThru -WindowStyle Hidden; Start-Sleep 2
+  $p = Start-Process $exe -ArgumentList '--renderer', 'skia-software' -PassThru; Start-Sleep 2; $p.Refresh(); [void][Win]::ShowWindow($p.MainWindowHandle, 3); Start-Sleep 3; Front
+  Send 'second-word{ENTER}'; foreach ($n in 1..6) { Start-Sleep -Milliseconds 900; Shot "sync-sign-$n" }
+  Start-Sleep 12; Shot 'sync-sign-done'; Stop-Process $fake; Start-Sleep 9; Shot 'sync-sign-offline'
+  Send '^,'; Start-Sleep 1; Click 160 558; Start-Sleep 1; Shot 'about'
+  [void]$p.CloseMainWindow(); if (-not $p.WaitForExit(6000)) { $p.Kill() }
 }
 # Without a line there would be no file.
 $log += 'done'; $log | Set-Content "$out\smoke.log"; $log

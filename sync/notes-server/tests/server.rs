@@ -1,8 +1,11 @@
 //! The real server on this machine, with the real client and the app's folder.
 
 use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
+use std::time::{Duration, Instant};
 
 use notes_server::http::{check_address, serve};
 use notes_server::store::{Bad, Limits, Store, now};
@@ -411,4 +414,106 @@ fn files_side_by_side() {
 
     let mut wrong = Client::new(&address, "notes_wrong").unwrap();
     assert!(wrong.send_files(&jobs).iter().all(|result| matches!(result, Err(Fail::Denied(_)))));
+}
+
+// ---- a server far away ----
+
+/// A line to the server on which everything takes `delay` in each direction. With `old`, the
+/// server looks like one of before 0.2, which takes one thing at a time.
+fn far(server: &str, delay: Duration, old: bool) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let server = server.to_string();
+    std::thread::spawn(move || {
+        for here in listener.incoming() {
+            let here = here.unwrap();
+            let there = TcpStream::connect(&server).unwrap();
+            carry(here.try_clone().unwrap(), there.try_clone().unwrap(), delay, false);
+            carry(there, here, delay, old);
+        }
+    });
+    address
+}
+
+fn carry(mut from: TcpStream, mut to: TcpStream, delay: Duration, old: bool) {
+    let (send, sent) = channel::<(Instant, Vec<u8>)>();
+    to.set_nodelay(true).unwrap();
+    std::thread::spawn(move || {
+        let mut part = vec![0; 64 * 1024];
+        while let Ok(size @ 1..) = from.read(&mut part) {
+            let mut bytes = part[..size].to_vec();
+            if old && let Some(at) = bytes.windows(8).position(|some| some == b"\"batch\":") {
+                bytes[at + 1] = b'x';
+            }
+            if send.send((Instant::now() + delay, bytes)).is_err() {
+                break;
+            }
+        }
+    });
+    std::thread::spawn(move || {
+        for (when, bytes) in sent {
+            std::thread::sleep(when.saturating_duration_since(Instant::now()));
+            if to.write_all(&bytes).is_err() {
+                break;
+            }
+        }
+        let _ = to.shutdown(Shutdown::Both);
+    });
+}
+
+/// Pages with text, one in eight with a picture. Returns how long they take to the server and
+/// from there to another PC.
+fn time_far(pages: usize, old: bool) -> [Duration; 2] {
+    let dir = Dir::new();
+    let store = Store::open(&dir.0, Limits::default()).unwrap();
+    let tokens = [store.add_device("a", false).unwrap(), store.add_device("b", false).unwrap()];
+    // As far as the real one.
+    let address = far(&start(store), Duration::from_millis(65), old);
+    let (mut a, mut b) = (Pc::new(&address, &tokens[0]), Pc::new(&address, &tokens[1]));
+    assert_eq!(a.client.hello().unwrap().batch == 0, old);
+    let mut list = Vec::new();
+    for i in 0..pages {
+        let id = new_uid();
+        let text = format!("This is line {i}. ").repeat(100);
+        let mut blocks = json!([{ "id": new_uid(), "type": "p", "text": [{ "t": text }] }]);
+        if i % 8 == 0 {
+            let path = a.dir.0.join("files/new.png");
+            std::fs::write(&path, format!("{i} ").repeat(50_000)).unwrap();
+            let name = files::name_of(&path).unwrap();
+            std::fs::rename(&path, path.with_file_name(&name)).unwrap();
+            let picture = json!({ "id": new_uid(), "type": "image", "data": { "file": name } });
+            blocks.as_array_mut().unwrap().push(picture);
+        }
+        let file = json!({ "title": "x", "blocks": blocks });
+        files::write(&a.page_path(&id), &file.to_string()).unwrap();
+        let mut page = meta_value(&format!("Page {i}"), None, None, false, i as i64);
+        page["uid"] = id.into();
+        list.push(page);
+    }
+    let all = json!({ "version": 2, "pages": list, "deleted": [] });
+    files::write(&a.dir.0.join("library.json"), &all.to_string()).unwrap();
+
+    let times = [&mut a, &mut b].map(|pc| {
+        let began = Instant::now();
+        assert_eq!(pc.sync(), Report::default());
+        began.elapsed()
+    });
+    let count = |pc: &Pc, folder: &str| pc.dir.0.join(folder).read_dir().unwrap().count();
+    assert_eq!(count(&b, "pages"), pages);
+    assert_eq!(count(&b, "files"), pages.div_ceil(8));
+    // Straight to the terminal: how long it took is worth reading when it is fine, too.
+    let said = format!("{pages} pages, one by one: {old}, there and back: {times:?}\n");
+    std::io::stderr().write_all(said.as_bytes()).unwrap();
+    times
+}
+
+#[test]
+fn far_away() {
+    let [there, back] = time_far(600, false);
+    assert!(there < Duration::from_secs(20) && back < Duration::from_secs(20));
+}
+
+#[test]
+fn an_older_server_gets_them_one_by_one() {
+    time_far(40, true);
 }

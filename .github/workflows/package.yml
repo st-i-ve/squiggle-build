@@ -21,6 +21,10 @@ jobs:
           mkdir -p from out && mv builds/slint/notes-speedtest-slint.exe from/Squiggle.exe
           cp slint/NOTICE from/NOTICE.txt && cp -r slint/licenses from/ && cp slint/assets/icon.ico from/
           makensis -V2 -WX "-DVERSION=$V" "-DFROM=$PWD/from" "-DOUT=$PWD/out/Squiggle-$V-setup.exe" packaging/squiggle.nsi
+          # What the app itself downloads: see slint/src/update.rs.
+          cp from/Squiggle.exe "out/Squiggle-$V.exe"
+          printf '{ "version": "%s", "file": "Squiggle-%s.exe", "size": %s, "sha256": "%s" }\n' "$V" "$V" "$(stat -c %s "out/Squiggle-$V.exe")" "$(sha256sum "out/Squiggle-$V.exe" | cut -d' ' -f1)" > out/update.json
+          cat out/update.json; python3 -m json.tool out/update.json > /dev/null
           rm from/icon.ico && mv from Squiggle && zip -qr9 "out/Squiggle-$V.zip" Squiggle
           ls -l out
       - uses: actions/upload-artifact@v4
@@ -57,6 +61,31 @@ jobs:
           Check 'starts and shows a window' (-not $app.HasExited -and $app.MainWindowHandle -ne 0)
           $code = Setup; Check "an update waits while it is open (exit $code)" ($code -eq 2)
           Start-Sleep 2; $app.CloseMainWindow() | Out-Null; if (-not $app.WaitForExit(15000)) { $app.Kill(); $app.WaitForExit() }
+          # A newer version from this machine: the same program with a few more bytes at its end.
+          New-Item -ItemType Directory served | Out-Null; $newer = "$PWD\served\Squiggle-99.0.0.exe"; Copy-Item $exe $newer
+          $end = [IO.File]::OpenWrite($newer); [void]$end.Seek(0, 'End'); $end.Write([byte[]]::new(64), 0, 64); $end.Close()
+          function Hash($of) { (Get-FileHash $of).Hash.ToLower() }
+          function Offer($hash) { @{ version = '99.0.0'; file = 'Squiggle-99.0.0.exe'; size = (Get-Item $newer).Length; sha256 = $hash } | ConvertTo-Json | Set-Content served\update.json }
+          function Close-All { foreach ($p in Get-Process Squiggle -ErrorAction SilentlyContinue) { $p.CloseMainWindow() | Out-Null; if (-not $p.WaitForExit(15000)) { $p.Kill(); $p.WaitForExit() } } }
+          $web = Start-Process python '-m http.server 8123 --bind 127.0.0.1 --directory served' -PassThru
+          $env:SQUIGGLE_UPDATES = 'http://127.0.0.1:8123/'; $first = Hash $exe
+          Offer ('0' * 64); Start-Sleep 2
+          $app = Start-Process $exe '--renderer skia-software --update now' -PassThru; Start-Sleep 12
+          Check 'a damaged newer version is not used' (-not $app.HasExited -and (Hash $exe) -eq $first)
+          Close-All
+          Offer (Hash $newer)
+          $app = Start-Process $exe '--renderer skia-software --update now' -PassThru
+          Check 'the old version ends' ($app.WaitForExit(60000))
+          foreach ($i in 1..60) { Start-Sleep -Milliseconds 500; $next = Get-Process Squiggle -ErrorAction SilentlyContinue | Select-Object -First 1; if ($next -and $next.MainWindowHandle -ne 0) { break } }
+          Check 'the newer one is there and shows a window' ($next -and $next.Id -ne $app.Id -and $next.MainWindowHandle -ne 0 -and $next.Path -eq $exe)
+          Check 'it is the newer one' ((Hash $exe) -eq (Hash $newer))
+          Check 'Windows knows its version' ((Get-ItemProperty $key).DisplayVersion -eq '99.0.0')
+          Start-Sleep 14
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.SystemInformation]::VirtualScreen; $p = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($p).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); New-Item -ItemType Directory shots -Force | Out-Null; $p.Save("$PWD\shots\after-update.png")
+          Check 'nothing of the old one is left' (-not (Get-ChildItem "$env:LOCALAPPDATA\Squiggle\updates" -Filter 'before-*'))
+          Close-All; Stop-Process $web; Remove-Item Env:SQUIGGLE_UPDATES
           & $exe --import "$PWD\slint\notes-model\tests\data\notion-html.zip" | Out-String
           Check 'there are notes' (Test-Path "$notes\library.json")
           Set-Content "$notes\mine.txt" 'stays'
@@ -69,6 +98,9 @@ jobs:
           foreach ($link in $links) { Check "no shortcut $link" (-not (Test-Path $link)) }
           Check 'the notes are as before' ((Prints) -eq $before)
           exit $script:bad
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: shots, path: shots, if-no-files-found: ignore }
   publish:
     needs: [make, try]
     if: always()
@@ -79,8 +111,12 @@ jobs:
       - if: needs.make.result == 'success'
         uses: actions/download-artifact@v4
         with: { name: packages, path: packages }
+      - if: needs.try.result != 'skipped'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with: { name: shots, path: packages/shots }
       - run: |
-          mkdir -p packages; (cd packages && sha256sum * > SHA256SUMS || true)
+          mkdir -p packages; (cd packages && find . -type f ! -name SHA256SUMS -exec sha256sum {} + > SHA256SUMS || true)
           echo "commit ${{ github.sha }} make ${{ needs.make.result }} try ${{ needs.try.result }}" > packages/STATUS
           git config user.name github-actions && git config user.email github-actions@users.noreply.github.com
           git checkout --orphan packages && git rm -rfq --cached . && git add -f packages && git commit -qm "Packages of ${{ github.sha }}" && git push -f origin packages
@@ -96,5 +132,5 @@ jobs:
         with: { name: packages, path: out }
       - run: |
           V=$(grep -m1 -oP '^version = "\K[^"]+' slint/Cargo.toml); cd out; sha256sum * > SHA256SUMS.txt
-          printf '%s\n' "**Squiggle-$V-setup.exe** installs Squiggle for you, without administrator rights: start menu, desktop shortcut, and an entry in Windows to remove it." "" "**Squiggle-$V.zip** is the same program without an installer: unpack it and open Squiggle.exe." "" "Both keep your notes where they are. The files are not signed, so Windows may ask before it opens a downloaded one." > ../notes.md
+          printf '%s\n' "**Squiggle-$V-setup.exe** installs Squiggle for you, without administrator rights: start menu, desktop shortcut, and an entry in Windows to remove it." "" "**Squiggle-$V.zip** is the same program without an installer: unpack it and open Squiggle.exe." "" "From version 1.2.0 on, Squiggle finds newer versions by itself and changes to them with one click. The other two files here are for that." "" "All of them keep your notes where they are. The files are not signed, so Windows may ask before it opens a downloaded one." > ../notes.md
           gh release create "v$V" ./* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Squiggle $V" --notes-file ../notes.md --latest

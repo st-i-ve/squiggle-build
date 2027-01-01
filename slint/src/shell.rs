@@ -18,7 +18,7 @@ use crate::extend;
 use crate::workspace::settings;
 use crate::page_icon;
 use crate::pagetools;
-use crate::ui::{App, Crumb, Host, Motion, RowKind, SearchHit, SideRow};
+use crate::ui::{App, Crumb, Host, Motion, RowKind, SearchHit, SideRow, Whiteboard};
 
 /// As high as the rows in ui/sidebar.slint, gap included.
 const PAGE_ROW: f32 = 38.0;
@@ -383,6 +383,22 @@ impl Shell {
         self.library.reveal(id);
         self.library.pages_open = true;
         self.show(id);
+    }
+
+    /// Where the button on the open whiteboard goes: to the page it is in, or else to the one that
+    /// was open before.
+    fn behind_board(&self) -> Option<u32> {
+        let current = self.library.current;
+        let above = self.library.parent(current).filter(|id| !self.library.in_trash(*id));
+        let before = || self.library.recents(2).into_iter().map(|page| page.id).find(|id| *id != current);
+        above.or_else(before)
+    }
+
+    /// False: there is no page to go to.
+    pub fn leave_board(&mut self) -> bool {
+        let Some(id) = self.behind_board() else { return false };
+        self.open_page(id as i32);
+        true
     }
 
     /// A whiteboard inside the open page, and a card for it in place of what was typed.
@@ -999,6 +1015,10 @@ impl Shell {
         // Left alone if nothing changed, so that the one under the mouse stays lit.
         if same.row_count() != crumbs.len() || !same.iter().zip(&crumbs).all(|(a, b)| a == *b) {
             ui.set_crumbs(crumbs.as_slice().into());
+        }
+        if self.is_board(current) {
+            let back = self.behind_board().map_or(String::new(), |id| name(self.title(id)).to_string());
+            ui.global::<Whiteboard>().set_back_to(back.into());
         }
         ui.set_page_id(current as i32);
         ui.set_page_icon(self.icon(current));
