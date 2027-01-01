@@ -4,6 +4,8 @@ import { Motion, Theme } from "theme.slint";
 
 export global Frame {
     in property <bool> maximised;
+    // In a browser: the tab is the window, and has its own buttons.
+    in property <bool> bare;
     // The window follows the pointer until it is let go.
     callback drag;
     callback menu;
@@ -11,7 +13,7 @@ export global Frame {
     callback maximise;
     callback close;
     // Room for the three buttons.
-    out property <length> buttons-w: 138px;
+    out property <length> buttons-w: root.bare ? 0px : 138px;
 }
 
 // An empty part of the first line: moves the window, and a double click fills the screen with it.
@@ -19,16 +21,16 @@ export component Grip inherits TouchArea {
     property <bool> gone;
     pointer-event(event) => {
         if event.kind == PointerEventKind.down { root.gone = false; }
-        if event.kind == PointerEventKind.up && event.button == PointerEventButton.right { Frame.menu(); }
+        if event.kind == PointerEventKind.up && event.button == PointerEventButton.right && !Frame.bare { Frame.menu(); }
     }
     // Only once it moves, or a double click would be lost.
     moved => {
-        if !root.gone && root.pressed && (abs((root.mouse-x - root.pressed-x) / 1px) > 3 || abs((root.mouse-y - root.pressed-y) / 1px) > 3) {
+        if !Frame.bare && !root.gone && root.pressed && (abs((root.mouse-x - root.pressed-x) / 1px) > 3 || abs((root.mouse-y - root.pressed-y) / 1px) > 3) {
             root.gone = true;
             Frame.drag();
         }
     }
-    double-clicked => { Frame.maximise(); }
+    double-clicked => { if !Frame.bare { Frame.maximise(); } }
 }
 
 component FrameButton inherits Rectangle {
@@ -57,6 +59,7 @@ component FrameButton inherits Rectangle {
 }
 
 export component FrameButtons inherits Rectangle {
+    visible: !Frame.bare;
     width: Frame.buttons-w;
     height: 36px;
     FrameButton {

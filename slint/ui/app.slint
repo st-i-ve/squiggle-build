@@ -212,12 +212,21 @@ export component App inherits Window {
     in property <length> side-drop-y;
     in property <string> confirm-title;
     in property <string> confirm-text;
+    // Goes back to this after each question.
+    in-out property <string> confirm-action: "Delete for good";
 
     in property <string> toast-text;
     in property <string> toast-button;
 
     in property <bool> login-open;
     in property <bool> login-unlock;
+    in property <bool> login-server;
+    // A server without an account asks for the code it shows.
+    in property <bool> login-new-server;
+    // On a PC without notes: it can also bring those of a server.
+    in property <bool> login-fresh;
+    out property <string> login-address: login.address;
+    out property <string> login-code: login.code;
     in property <string> login-name;
 
     // ---- to Rust ----
@@ -259,6 +268,7 @@ export component App inherits Window {
 
     callback login-submit(name: string, password: string);
     callback login-skip;
+    callback login-other(server: bool);
     callback login-let-in;
 
     callback title-edited(text: string);
@@ -389,7 +399,7 @@ export component App inherits Window {
         root.menu-page = id;
         Host.menu-for(id);
         root.menu-favourite = root.is-favourite(id);
-        root.pop-x = max(4px, min(x, root.width - 224px));
+        root.pop-x = max(4px, min(x, root.width - 304px));
         root.pop-y = max(4px, min(y, root.height - 158px - Host.page-commands.length * 28px));
         root.page-menu-open = true;
     }
@@ -1148,7 +1158,7 @@ export component App inherits Window {
         from-y: 0px;
         x: root.pop-x;
         y: root.pop-y;
-        width: 220px;
+        width: 300px;
         height: (5 + Host.page-commands.length) * 28px + 8px;
         MenuRow {
             enabled: root.page-menu-open;
@@ -1228,7 +1238,7 @@ export component App inherits Window {
         from-y: self.height;
         x: 50px;
         y: parent.height - self.height - 40px;
-        width: 262px;
+        width: 312px;
         height: (1 + Host.app-commands.length) * 28px + 8px;
         for command[i] in Host.app-commands: MenuRow {
             enabled: root.app-menu-open;
@@ -1500,14 +1510,16 @@ export component App inherits Window {
         height: parent.height;
         title: root.confirm-title;
         text: root.confirm-text;
-        action: "Delete for good";
+        action: root.confirm-action;
         done => {
             root.confirm-open = false;
             root.confirmed();
+            root.confirm-action = "Delete for good";
             Host.dialog-asked += 1;
         }
         cancelled => {
             root.confirm-open = false;
+            root.confirm-action = "Delete for good";
             if Host.overlay == "" { input.focus(); } else { Host.dialog-asked += 1; }
         }
     }
@@ -1549,6 +1561,10 @@ export component App inherits Window {
     login := LoginPage {
         open: root.login-open;
         unlock: root.login-unlock;
+        server: root.login-server;
+        new-server: root.login-new-server;
+        fresh: root.login-fresh;
+        other(server) => { root.login-other(server); }
         name: root.login-name;
         // The pen shrinks and fades where it is: nothing in the app repeats it.
         travel: false;

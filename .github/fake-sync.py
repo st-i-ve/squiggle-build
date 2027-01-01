@@ -34,6 +34,9 @@ class Fake(BaseHTTPRequestHandler):
         sent = json.loads(body)
         if self.path.endswith("/missing"):
             return self.answer([])
+        if "/item/" in self.path:
+            time.sleep(1)
+            return self.answer({"accepted": sent["base"] + 1}, note=f"one:{sent['base']}")
         time.sleep(4)
         note = " ".join(one["kind"] + ":" + str(one["put"]["base"]) for one in sent[:6])
         self.answer([{"accepted": one["put"]["base"] + 1} for one in sent], note=f"{len(sent)} {note}")

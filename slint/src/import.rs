@@ -5,18 +5,19 @@
 //! goes wrong before the end, those are removed again.
 
 use std::collections::{HashMap, HashSet};
-use std::fs;
+use crate::os::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::os::Instant;
 
 use image::{ImageDecoder, ImageReader};
 use notes_model::library::{NewPage, new_uid};
 use notes_model::import::{Export, Kind, Plan, Stored, guess};
 use slint::{ComponentHandle, ModelRc};
-use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
 
 use crate::ui::{App, Host, ImportLine, ImportSource, ImportStep, Importer};
 use crate::{dialogs, icon, media, store};
@@ -39,20 +40,12 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// How many minutes the clock of this PC is ahead of UTC today.
 fn utc_offset() -> i64 {
-    let mut zone = TIME_ZONE_INFORMATION::default();
-    // SAFETY: the call only writes into `zone`.
-    let season = unsafe { GetTimeZoneInformation(&mut zone) };
-    let extra = match season {
-        1 => zone.StandardBias,
-        2 => zone.DaylightBias,
-        _ => 0,
-    };
-    -i64::from(zone.Bias + extra)
+    crate::win::minutes_ahead()
 }
 
 /// Width and height the right way up. `None`: not a picture that this app can show.
 fn picture_size(path: &Path) -> Option<(u32, u32)> {
-    let mut decoder = ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
+    let mut decoder = crate::media::open_picture(path).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
     let (w, h) = decoder.dimensions();
     let turned = decoder.orientation().is_ok_and(|turn| {
         use image::metadata::Orientation::{Rotate90, Rotate90FlipH, Rotate270, Rotate270FlipH};
@@ -143,7 +136,7 @@ fn work(job: impl FnOnce() + Send + 'static) {
         return;
     }
     STOP.store(false, Ordering::SeqCst);
-    let started = std::thread::Builder::new().name("import".into()).stack_size(STACK).spawn(move || {
+    let started = crate::os::thread::Builder::new().name("import".into()).stack_size(STACK).spawn(move || {
         // A fault in here must not leave the dialog waiting for ever.
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
         RUNNING.store(false, Ordering::SeqCst);
@@ -153,7 +146,7 @@ fn work(job: impl FnOnce() + Send + 'static) {
     });
     if started.is_err() {
         RUNNING.store(false, Ordering::SeqCst);
-        fail("Windows did not let the import start");
+        fail("The import could not start");
     }
 }
 
@@ -223,14 +216,12 @@ pub fn dropped(path: &Path) {
 fn pick(name: &str, folder: bool) {
     let Some(source) = SOURCES.iter().find(|source| source.kind.name() == name) else { return };
     let kind = source.kind;
-    let owner = media::front_window();
-    work(move || {
-        let label = format!("{} files", kind.name());
-        let path = if folder { dialogs::folder(owner) } else { dialogs::open(owner, &label, source.files) };
-        if let Some(path) = path {
-            look_into(kind, &path);
-        }
-    });
+    let then = move |path: PathBuf| work(move || look_into(kind, &path));
+    if folder {
+        dialogs::folder_chosen(then);
+    } else {
+        dialogs::file_chosen(&format!("{} files", kind.name()), source.files, then);
+    }
 }
 
 /// Reads an export and shows what is in it. On a thread of its own.

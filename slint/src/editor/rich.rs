@@ -10,7 +10,9 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Once;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::os::Instant;
 
 use notes_model::boardpage::board_card;
 use notes_model::cards::{FileKind, Service, card, file_kind};

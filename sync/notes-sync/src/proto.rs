@@ -41,6 +41,69 @@ impl Key {
     }
 }
 
+// The account: see handshake.rs. What looks like a name in there is hex.
+
+/// `POST /v1/login/start`
+#[derive(Clone, Serialize, Deserialize)]
+pub struct LoginStart {
+    pub email: String,
+    pub request: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Challenge {
+    pub id: String,
+    pub response: String,
+}
+
+/// `POST /v1/login/finish`
+#[derive(Clone, Serialize, Deserialize)]
+pub struct LoginFinish {
+    pub id: String,
+    pub proof: String,
+    /// What it is called in the list of devices, such as "Chrome on Windows". `None`: no device,
+    /// only leave to change the account once.
+    pub device: Option<String>,
+}
+
+/// Both sealed: the token for this one login, the luggage with the password.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct LoggedIn {
+    pub token: String,
+    pub luggage: Option<String>,
+}
+
+/// `POST /v1/account/start`, with a token or with the code of a new server.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct AccountStart {
+    pub email: String,
+    pub request: String,
+    pub code: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Answered {
+    pub response: String,
+}
+
+/// `POST /v1/account/finish`
+#[derive(Clone, Serialize, Deserialize)]
+pub struct AccountFinish {
+    pub email: String,
+    pub upload: String,
+    pub luggage: String,
+    pub code: Option<String>,
+}
+
+/// Answer to `GET /v1/login`: whether there is an account.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LoginReady {
+    pub ready: bool,
+    /// The login without a password on the way. Servers before 0.4 have none.
+    #[serde(default)]
+    pub handshake: bool,
+}
+
 /// Answer to `GET /v1/hello`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Hello {

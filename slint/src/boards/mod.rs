@@ -138,7 +138,7 @@ pub fn picture_of_page(name: String, done: impl FnOnce(String, Option<Image>) + 
         let items = scene::scene(artist, canvas, files.as_deref(), &|_| false);
         Some((items, area, artist.palette.paper))
     });
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let painted = made.map(|(items, area, paper)| picture(&items, area, 1600.0, 900.0, Some(paper)));
         let _ = slint::invoke_from_event_loop(move || {
             done(name, painted.map(image));
@@ -171,15 +171,15 @@ fn export_board() {
         return;
     };
     let owner = media::front_window();
-    std::thread::spawn(move || {
-        let Some(path) = export::ask_where(owner, &name) else { return };
+    crate::os::thread::spawn(move || {
+        let Some(path) = crate::dialogs::save_drawing(owner, &name) else { return };
         let svg = path.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("svg"));
         let bytes = if svg {
             Some(export::svg(&items, area, Some(paper)).into_bytes())
         } else {
             export::png(&items, area, 2.0, Some(paper))
         };
-        let done = bytes.is_some_and(|bytes| std::fs::write(&path, bytes).is_ok());
+        let done = bytes.is_some_and(|bytes| crate::os::fs::write(&path, bytes).is_ok());
         let _ = slint::invoke_from_event_loop(move || {
             let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
             if done { say(&format!("Saved {name}")) } else { say(&format!("Could not save {name}")) }

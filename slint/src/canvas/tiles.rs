@@ -9,7 +9,9 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::os::Instant;
 
 use notes_model::canvas::{Body, Canvas, Id, Item, Point, Rect, View, pt};
 use slint::{Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
@@ -27,16 +29,33 @@ type Key = (i32, i32);
 type Work = Box<dyn FnOnce() + Send>;
 
 /// A few threads that wait for work.
+#[cfg(not(target_family = "wasm"))]
 pub struct Pool(Sender<Work>);
 
+/// A browser has one thread: each piece of work gets a moment of its own.
+#[cfg(target_family = "wasm")]
+pub struct Pool;
+
+#[cfg(target_family = "wasm")]
+impl Pool {
+    pub fn new() -> Pool {
+        Pool
+    }
+
+    fn send(&self, work: Work) {
+        crate::os::thread::spawn(work);
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
 impl Pool {
     pub fn new() -> Pool {
         let (send, receive) = channel::<Work>();
         let receive: Arc<Mutex<Receiver<Work>>> = Arc::new(Mutex::new(receive));
-        let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+        let cores = crate::os::thread::available_parallelism().map_or(2, |n| n.get());
         for _ in 0..(cores / 2).clamp(1, 4) {
             let receive = receive.clone();
-            std::thread::spawn(move || {
+            crate::os::thread::spawn(move || {
                 loop {
                     // The lock is only held while waiting for the next piece of work.
                     let work = match receive.lock() {
@@ -51,6 +70,10 @@ impl Pool {
             });
         }
         Pool(send)
+    }
+
+    fn send(&self, work: Work) {
+        let _ = self.0.send(work);
     }
 }
 
@@ -334,7 +357,7 @@ impl Tiles {
                 }
             };
             // The threads only stop when the program does.
-            let _ = self.pool.0.send(Box::new(work));
+            self.pool.send(Box::new(work));
         }
         false
     }

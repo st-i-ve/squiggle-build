@@ -4,9 +4,10 @@
 //! Nothing that is here is ever written over: pages come back beside the ones that are here.
 //! `account.json` stays out of the backup, so the file can be read without the app's password.
 
+use crate::os::OnDisk;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, File};
+use crate::os::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,13 +18,6 @@ use notes_model::collections::{Collection, from_json};
 use notes_model::library::{Library, NewPage, new_uid};
 use notes_model::import::zip::Archive;
 use slint::{ComponentHandle, Model, VecModel};
-use windows::Win32::Foundation::HWND;
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
-use windows::Win32::UI::Controls::Dialogs::{
-    GetSaveFileNameW, OFN_EXPLORER, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT,
-    OFN_PATHMUSTEXIST, OPENFILENAMEW,
-};
-use windows::core::{PWSTR, w};
 
 use super::list;
 use crate::shell::name;
@@ -108,7 +102,7 @@ fn work(failed: &'static str, job: impl FnOnce() -> Outcome<()> + Send + 'static
         return;
     }
     STOP.store(false, Ordering::SeqCst);
-    let started = std::thread::Builder::new().stack_size(16 << 20).spawn(move || {
+    let started = crate::os::thread::Builder::new().stack_size(16 << 20).spawn(move || {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
         RUNNING.store(false, Ordering::SeqCst);
         match result {
@@ -120,7 +114,7 @@ fn work(failed: &'static str, job: impl FnOnce() -> Outcome<()> + Send + 'static
     });
     if started.is_err() {
         RUNNING.store(false, Ordering::SeqCst);
-        tell(failed, "Windows did not let it start.");
+        tell(failed, "It could not start.");
     }
 }
 
@@ -158,33 +152,7 @@ pub fn run(name: &str) -> bool {
 
 /// Windows' dialog for where to put it. `None` if it was cancelled.
 fn ask_target(owner: usize, start: &str) -> Option<PathBuf> {
-    use std::os::windows::ffi::OsStringExt;
-    let mut path: Vec<u16> = start.encode_utf16().collect();
-    path.resize(32_768, 0);
-    let mut ask = OPENFILENAMEW {
-        lStructSize: size_of::<OPENFILENAMEW>() as u32,
-        hwndOwner: HWND(owner as *mut _),
-        lpstrFilter: w!("Zip files\0*.zip\0"),
-        lpstrDefExt: w!("zip"),
-        lpstrFile: PWSTR(path.as_mut_ptr()),
-        nMaxFile: path.len() as u32,
-        Flags: OFN_EXPLORER
-            | OFN_OVERWRITEPROMPT
-            | OFN_PATHMUSTEXIST
-            | OFN_HIDEREADONLY
-            | OFN_NOCHANGEDIR,
-        ..Default::default()
-    };
-    // SAFETY: on a thread of our own that does nothing else. The shell can load extensions that
-    // need this. It ends with the thread.
-    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-    // SAFETY: every pointer in `ask` stays valid until the call returns, and `w!` adds the
-    // second zero that ends the filter.
-    if !unsafe { GetSaveFileNameW(&mut ask) }.as_bool() {
-        return None;
-    }
-    let end = path.iter().position(|unit| *unit == 0).unwrap_or(path.len());
-    Some(std::ffi::OsString::from_wide(&path[..end]).into())
+    crate::dialogs::save(owner, start.trim_end_matches(".zip"), "Zip files", "zip")
 }
 
 fn backup() {
@@ -207,7 +175,7 @@ fn backup() {
         }
         let _ = slint::invoke_from_event_loop(|| working("Making a backup"));
         // Beside its place until it is whole, so that an older backup stays if this one fails.
-        let half = target.with_extension(format!("{}.part", std::process::id()));
+        let half = target.with_extension(format!("{}.part", crate::os::process_id()));
         let result = write_all(&dir, &half);
         let result = result.and_then(|done| {
             fs::rename(&half, &target).map_err(words)?;
@@ -340,11 +308,9 @@ fn open() {
     if RUNNING.load(Ordering::SeqCst) || !crate::save_and_wait() {
         return;
     }
-    let owner = media::front_window();
     // The page list as it is now. It can only be looked at on this thread.
     let Some(here) = with_shell(|shell| shell.library().to_json()) else { return };
-    work("The backup could not be opened", move || {
-        let Some(path) = media::choose(owner, false) else { return Ok(()) };
+    let job = move |path: PathBuf| {
         let _ = slint::invoke_from_event_loop(|| working("Reading the backup"));
         let here = Library::from_json(&here)?;
         let file = File::open(&path).map_err(words)?;
@@ -367,7 +333,8 @@ fn open() {
         }
         let _ = slint::invoke_from_event_loop(move || show(Opened { backup, pages }));
         Ok(())
-    });
+    };
+    media::chosen(false, move |path| work("The backup could not be opened", move || job(path)));
 }
 
 fn show(opened: Opened) {
@@ -516,7 +483,7 @@ fn bring_back(
     for (i, file) in wanted.iter().enumerate() {
         meter.step(0.8 * i as f64 / wanted.len() as f64)?;
         let Some(path) = media::kept_path(&folder, file) else { continue };
-        let there = path.exists();
+        let there = path.on_disk();
         if there && same(backup, file, &path)? {
             continue;
         }
@@ -563,7 +530,7 @@ fn bring_back(
         let json = rename(json, &names, &files).unwrap_or_else(|| json.clone());
         let new = &names[uid];
         let path = dir.join("pages").join(format!("{new}.json"));
-        if path.exists() {
+        if path.on_disk() {
             return Err("There is a page here already that is not in your page list.".into());
         }
         written.push(path);

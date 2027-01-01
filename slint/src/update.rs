@@ -76,7 +76,7 @@ pub fn start(app: &App, after: bool, at_once: bool) {
     app.global::<UpdateUi>().on_install(install);
     CHANGED.set(after);
     AT_ONCE.set(at_once);
-    std::thread::spawn(clean_up);
+    crate::os::thread::spawn(clean_up);
     Timer::single_shot(if at_once { Duration::ZERO } else { FIRST }, || look(AT_ONCE.get()));
     CLOCK.with(|clock| clock.start(TimerMode::Repeated, EVERY, || look(false)));
 }
@@ -140,7 +140,7 @@ fn look(asked: bool) {
     if had.is_none() {
         set(State::Looking);
     }
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let found = find(had.as_ref());
         let _ = slint::invoke_from_event_loop(move || arrived(found, had.is_some(), asked));
     });
@@ -246,7 +246,7 @@ fn download(from: &str, news: &News) -> Result<Fresh, String> {
     let answer = agent().get(format!("{from}{}", news.file)).call().map_err(offline)?;
     let mut body = answer.into_body().into_with_config().limit(MOST).reader();
     // Each window has its own, in case two of them download at the same time.
-    let part = file.with_extension(format!("{}.part", std::process::id()));
+    let part = file.with_extension(format!("{}.part", crate::os::process_id()));
     let result = (|| {
         let mut out = File::create(&part).map_err(local)?;
         let read = io::copy(&mut body, &mut out).map_err(|error| offline(ureq::Error::Io(error)))?;
@@ -335,7 +335,7 @@ fn swap(exe: &Path, fresh: &Fresh) -> Result<PathBuf, String> {
     if hash(&fresh.file).map_err(text)? != fresh.sha256 {
         return Err("the downloaded file was changed".into());
     }
-    let away = folder().map_err(text)?.join(format!("before-{}.exe", std::process::id()));
+    let away = folder().map_err(text)?.join(format!("before-{}.exe", crate::os::process_id()));
     let _ = fs::remove_file(&away);
     // Another drive is no place to move a running program to.
     let old = match fs::rename(exe, &away) {

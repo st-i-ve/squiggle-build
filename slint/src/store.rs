@@ -11,23 +11,24 @@
 //! Only deleting a page for good deletes files, and a file that cannot be read is never written
 //! over. All saving happens on one thread, so that typing never waits for the disk.
 
+use crate::os::OnDisk;
 use std::collections::{BTreeMap, HashSet};
-use std::fs::{self, File, OpenOptions};
+use crate::os::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
-use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use notes_model::Doc;
 use notes_model::library::{Library, PageInfo, is_uid};
+
+use crate::os::{Line, line};
 
 pub struct Store {
     dir: PathBuf,
     /// Held open for as long as the program runs, so that a second window cannot save over us.
     _lock: File,
     /// To the saving thread.
-    jobs: Sender<Job>,
+    jobs: Line<Job>,
     open: OpenPages,
 }
 
@@ -86,13 +87,24 @@ pub fn open(dir: PathBuf) -> Found {
 }
 
 /// Nobody else can have it for as long as it is held.
+#[cfg(not(target_family = "wasm"))]
 fn take_lock(dir: &Path) -> io::Result<File> {
-    OpenOptions::new().write(true).create(true).truncate(false).share_mode(0).open(dir.join("lock"))
+    let mut how = fs::OpenOptions::new();
+    how.write(true).create(true).truncate(false);
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(&mut how, 0);
+    how.open(dir.join("lock"))
+}
+
+/// Only one tab has the notes: see web/start.js.
+#[cfg(target_family = "wasm")]
+fn take_lock(dir: &Path) -> io::Result<File> {
+    File::create(dir.join("lock"))
 }
 
 /// Whether a window has these notes open.
 pub fn is_open(dir: &Path) -> bool {
-    take_lock(dir).is_err()
+    !crate::win::in_browser() && take_lock(dir).is_err()
 }
 
 impl Store {
@@ -100,11 +112,10 @@ impl Store {
         fs::create_dir_all(dir.join("pages"))?;
         let lock = take_lock(&dir)
             .map_err(|_| io::Error::other("the notes are already open in another window"))?;
-        let (jobs, work) = channel();
         let list = dir.join("library.json");
         let open = OpenPages::default();
         let pages = open.clone();
-        std::thread::spawn(move || keep_saving(&work, &list, &pages));
+        let jobs = keep_saving(list, pages);
         Ok(Store { dir, _lock: lock, jobs, open })
     }
 
@@ -204,7 +215,7 @@ impl Store {
         for page in library.pages() {
             let Some(old) = page.old else { continue };
             let to = self.page_path(&page.uid);
-            if to.try_exists()? {
+            if to.on_disk() {
                 continue;
             }
             let from = self.page_path(&old.to_string());
@@ -237,7 +248,7 @@ impl Store {
     pub fn keep_before(&self, uid: &str, folder: &str) {
         let (from, to) = (self.page_path(uid), self.dir.join(folder));
         let copy = to.join(format!("{uid}.json"));
-        if from.is_file() && !copy.exists() && fs::create_dir_all(&to).is_ok() {
+        if from.is_a_file() && !copy.on_disk() && fs::create_dir_all(&to).is_ok() {
             let _ = fs::copy(from, copy);
         }
     }
@@ -252,47 +263,49 @@ impl Store {
         deletes.extend(changes.files.iter().filter_map(|f| crate::media::kept_path(&folder, f)));
         let pages = changes.pages.into_iter();
         let saves = pages.map(|(uid, json)| (self.page_path(&uid), json)).collect();
-        let _ = self.jobs.send(Job { saves, list: changes.list, deletes, done });
+        self.jobs.send(Job { saves, list: changes.list, deletes, done });
     }
 }
 
 /// The saving thread. It ends together with the `Store`.
-fn keep_saving(work: &Receiver<Job>, list_path: &Path, open: &OpenPages) {
+fn keep_saving(list_path: PathBuf, open: OpenPages) -> Line<Job> {
     let mut saves: BTreeMap<PathBuf, String> = BTreeMap::new();
     let mut list: Option<String> = None;
     let mut deletes: Vec<PathBuf> = Vec::new();
-    for job in work {
-        saves.extend(job.saves);
-        list = job.list.or(list);
-        deletes.extend(job.deletes);
-        saves.retain(|path, _| !deletes.contains(path));
+    line(move |all: Vec<Job>| {
+        for job in all {
+            saves.extend(job.saves);
+            list = job.list.or_else(|| list.take());
+            deletes.extend(job.deletes);
+            saves.retain(|path, _| !deletes.contains(path));
 
-        let held = hold(open);
-        let mut result = Ok(());
-        saves.retain(|path, json| match write(path, json) {
-            Ok(()) => false,
-            Err(error) => {
-                result = Err(error.to_string());
-                true
+            let held = hold(&open);
+            let mut result = Ok(());
+            saves.retain(|path, json| match write(path, json) {
+                Ok(()) => false,
+                Err(error) => {
+                    result = Err(error.to_string());
+                    true
+                }
+            });
+            // After the pages, so that the list never names a page that is not there yet.
+            if let Some(json) = &list {
+                match write(&list_path, json) {
+                    Ok(()) => list = None,
+                    Err(error) => result = Err(error.to_string()),
+                }
             }
-        });
-        // After the pages, so that the list never names a page that is not there yet.
-        if let Some(json) = &list {
-            match write(list_path, json) {
-                Ok(()) => list = None,
-                Err(error) => result = Err(error.to_string()),
+            // Nothing is deleted while the list on disk still has it.
+            if list.is_none() {
+                for path in deletes.drain(..) {
+                    // A page file that stays behind is deleted at the next start: see `adopt`.
+                    let _ = fs::remove_file(path);
+                }
             }
+            drop(held);
+            (job.done)(result);
         }
-        // Nothing is deleted while the list on disk still has it.
-        if list.is_none() {
-            for path in deletes.drain(..) {
-                // A page file that stays behind is deleted at the next start: see `adopt`.
-                let _ = fs::remove_file(path);
-            }
-        }
-        drop(held);
-        (job.done)(result);
-    }
+    })
 }
 
 /// Also when another thread stopped while it held the lock: the set itself is always whole.
@@ -335,7 +348,7 @@ fn read(path: &Path) -> io::Result<Option<String>> {
 fn keep_copy(path: &Path, why: &str) -> io::Result<()> {
     let mut copy = path.with_extension(format!("{why}.json"));
     let mut number = 2;
-    while copy.exists() {
+    while copy.on_disk() {
         copy = path.with_extension(format!("{why}{number}.json"));
         number += 1;
     }

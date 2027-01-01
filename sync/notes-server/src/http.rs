@@ -1,4 +1,4 @@
-//! The requests. Every one but `/health` needs a token.
+//! The requests. Every one needs a token but `/health`, the app itself and those of the account.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -9,13 +9,13 @@ use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::rejection::BytesRejection;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, Method, StatusCode, Uri, header};
 use axum::response::Response;
-use axum::routing::{get, put};
+use axum::routing::{get, post, put};
 use http_body_util::BodyExt;
 use notes_sync::client::is_private;
 use notes_sync::files::hex;
-use notes_sync::proto::{Key, Kind, Problem, Put, Sent, Wanted};
+use notes_sync::proto::{Key, Kind, LoginReady, Problem, Put, Sent, Wanted};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
@@ -23,6 +23,7 @@ use tokio::net::TcpListener;
 use tokio_util::io::ReaderStream;
 
 use crate::store::{Bad, Device, Store, not_a_file};
+use crate::web::Site;
 
 type App = Arc<Mutex<Store>>;
 
@@ -41,11 +42,18 @@ pub fn check_address(address: SocketAddr, allow_public: bool) -> Result<(), Stri
     ))
 }
 
-pub fn router(store: Store) -> Router {
+pub fn router(store: Store, site: Site) -> Router {
+    let site = Arc::new(site);
     // Room for the few words around the page.
     let most = usize::try_from(store.limits.page).unwrap_or(usize::MAX).saturating_add(64 * 1024);
     Router::new()
         .route("/health", get(health))
+        .route("/v1/login", get(has_login))
+        .route("/v1/login/start", post(start_login))
+        .route("/v1/login/finish", post(finish_login))
+        .route("/v1/account/start", post(start_account))
+        .route("/v1/account/finish", post(finish_account))
+        .route("/v1/logout", post(log_out))
         .route("/v1/hello", get(hello))
         .route("/v1/changes", get(changes))
         .route("/v1/pages", get(pages))
@@ -56,7 +64,9 @@ pub fn router(store: Store) -> Router {
         .route("/v1/history/{kind}/{id}", get(history))
         .route("/v1/files/missing", put(missing))
         .route("/v1/file/{name}", get(get_file).put(put_file))
-        .fallback(|| async { answer::<()>(Err(Bad::Missing)) })
+        .fallback(move |method: Method, uri: Uri, headers: HeaderMap| async move {
+            site.answer(&method, &uri, &headers).unwrap_or_else(|| answer::<()>(Err(Bad::Missing)))
+        })
         .layer(DefaultBodyLimit::max(most))
         .with_state(Arc::new(Mutex::new(store)))
 }
@@ -64,9 +74,10 @@ pub fn router(store: Store) -> Router {
 pub async fn serve(
     listener: TcpListener,
     store: Store,
+    site: Site,
     stop: impl Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
-    axum::serve(listener, router(store)).with_graceful_shutdown(stop).await
+    axum::serve(listener, router(store, site)).with_graceful_shutdown(stop).await
 }
 
 fn answer<T: Serialize>(result: Result<T, Bad>) -> Response {
@@ -74,7 +85,8 @@ fn answer<T: Serialize>(result: Result<T, Bad>) -> Response {
         Ok(value) => (StatusCode::OK, serde_json::to_vec(&value)),
         Err(bad) => {
             let status = match bad {
-                Bad::Token => StatusCode::UNAUTHORIZED,
+                Bad::Token | Bad::Login => StatusCode::UNAUTHORIZED,
+                Bad::Wait(_) => StatusCode::TOO_MANY_REQUESTS,
                 Bad::ReadOnly => StatusCode::FORBIDDEN,
                 Bad::Missing => StatusCode::NOT_FOUND,
                 Bad::OtherServer => StatusCode::PRECONDITION_FAILED,
@@ -125,6 +137,63 @@ async fn health(State(app): State<App>) -> Response {
 
 async fn hello(State(app): State<App>, headers: HeaderMap) -> Response {
     answer(with_store(&app, &headers, |store, device| Ok(store.hello(device))).await)
+}
+
+/// For those who have no token yet.
+async fn without_token<T: Send + 'static>(
+    app: App,
+    work: impl FnOnce(&mut Store) -> Result<T, Bad> + Send + 'static,
+) -> Result<T, Bad> {
+    let done = tokio::task::spawn_blocking(move || {
+        work(&mut app.lock().unwrap_or_else(PoisonError::into_inner))
+    });
+    done.await.unwrap_or_else(|error| Err(Bad::Broken(error.to_string())))
+}
+
+async fn has_login(State(app): State<App>) -> Response {
+    let email = without_token(app, |store| store.account_email()).await;
+    answer(email.map(|email| LoginReady { ready: email.is_some(), handshake: true }))
+}
+
+/// For the account. `work` gets the token, or "".
+async fn account<A: for<'a> serde::Deserialize<'a> + Send + 'static, T: Serialize + Send + 'static>(
+    app: App,
+    headers: &HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+    work: impl FnOnce(&mut Store, &str, &A) -> Result<T, Bad> + Send + 'static,
+) -> Response {
+    // Another website can make a browser send something here, but not with this header.
+    let json = headers.get(header::CONTENT_TYPE).is_some_and(|kind| kind.as_bytes().starts_with(b"application/json"));
+    let sent = headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok());
+    let token = sent.and_then(|value| value.strip_prefix("Bearer ")).unwrap_or_default().to_string();
+    answer(match read::<A>(body) {
+        Ok(asked) if json => without_token(app, move |store| work(store, &token, &asked)).await,
+        Ok(_) => Err(Bad::Request("Not understood".into())),
+        Err(bad) => Err(bad),
+    })
+}
+
+type Sending = Result<Bytes, BytesRejection>;
+
+async fn start_login(State(app): State<App>, headers: HeaderMap, body: Sending) -> Response {
+    account(app, &headers, body, |store, _, asked| store.start_login(asked)).await
+}
+
+async fn finish_login(State(app): State<App>, headers: HeaderMap, body: Sending) -> Response {
+    account(app, &headers, body, |store, _, asked| store.finish_login(asked)).await
+}
+
+async fn start_account(State(app): State<App>, headers: HeaderMap, body: Sending) -> Response {
+    account(app, &headers, body, |store, token, asked| store.start_account(token, asked)).await
+}
+
+async fn finish_account(State(app): State<App>, headers: HeaderMap, body: Sending) -> Response {
+    account(app, &headers, body, |store, token, asked| store.finish_account(token, asked)).await
+}
+
+/// The token is good for nothing after this.
+async fn log_out(State(app): State<App>, headers: HeaderMap) -> Response {
+    answer(with_store(&app, &headers, |store, device| store.revoke(&device.name)).await)
 }
 
 type Questions = Query<HashMap<String, String>>;

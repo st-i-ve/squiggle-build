@@ -4,7 +4,7 @@
 //! complete: until then it has another name next to it.
 
 use std::collections::HashMap;
-use std::fs::{self, File};
+use crate::os::fs::{self, File};
 use std::io::{self, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -165,7 +165,7 @@ pub fn run(name: &str, page: u32) {
     };
     // Slint's own list, which has the fonts of this app. It belongs to the window's thread.
     let fonts = slint::fontique_012::shared_collection();
-    let started = std::thread::Builder::new().name("export".into()).stack_size(8 << 20).spawn(move || {
+    let started = crate::os::thread::Builder::new().name("export".into()).stack_size(8 << 20).spawn(move || {
         let work = std::panic::AssertUnwindSafe(|| {
             job.fetch_databases();
             match paper {
@@ -184,7 +184,7 @@ pub fn run(name: &str, page: u32) {
     });
     if started.is_err() {
         RUNNING.store(false, Ordering::SeqCst);
-        tell("Windows did not let the export start".into());
+        tell("The export could not start".into());
     }
 }
 
@@ -237,7 +237,7 @@ pub fn write(
     fill: &mut dyn FnMut(&mut BufWriter<File>) -> io::Result<()>,
 ) -> Result<(), String> {
     let mut half = path.as_os_str().to_os_string();
-    half.push(format!(".{}.tmp", std::process::id()));
+    half.push(format!(".{}.tmp", crate::os::process_id()));
     let half = PathBuf::from(half);
     let result = File::create_new(&half).and_then(|file| {
         let mut out = BufWriter::new(file);

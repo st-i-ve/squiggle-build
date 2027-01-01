@@ -8,6 +8,7 @@
 pub mod mermaid;
 pub mod pdf;
 pub mod tex;
+#[cfg_attr(target_family = "wasm", path = "work_web.rs")]
 mod work;
 
 pub use work::Studio;

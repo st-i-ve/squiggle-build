@@ -4,7 +4,7 @@
 //! Notion wraps its export in a second .zip. If that one is stored without compression, which
 //! is the usual case, it is read in place; otherwise it is unpacked into memory.
 
-use std::fs::{self, File};
+use crate::os::fs::{self, File};
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 

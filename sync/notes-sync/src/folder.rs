@@ -4,12 +4,14 @@
 //! page list and the open pages, only the app itself may change: that goes through `Live`.
 
 use std::collections::{HashSet, hash_map::DefaultHasher};
-use std::fs;
+use notes_model::os::fs;
 use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
+
+use notes_model::os::SystemTime;
 
 use serde_json::{Map, Value, json};
 

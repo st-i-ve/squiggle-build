@@ -45,7 +45,7 @@ fn sections() -> impl Iterator<Item = &'static Section> {
 }
 
 const THEMES: [(&str, &str); 3] =
-    [("system", "Same as Windows"), ("light", "Light"), ("dark", "Dark")];
+    [("system", crate::os::here("Same as Windows", "Same as the device")), ("light", "Light"), ("dark", "Dark")];
 const WIDTHS: [(&str, &str); 3] = [("normal", "Normal"), ("wide", "Wide"), ("full", "Full")];
 const SIZES: [(f64, &str); 5] =
     [(13.0, "Small"), (TEXT_SIZE, "Normal"), (17.0, "Large"), (19.0, "Larger"), (22.0, "Largest")];
@@ -89,6 +89,9 @@ thread_local! {
     static TYPED: RefCell<HashMap<String, String>> = RefCell::default();
     /// The fields for another password are there, and what went wrong with them.
     static PASSWORD: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// The same for the account on the server.
+    #[cfg(not(target_family = "wasm"))]
+    static ONLINE: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 /// Reads a setting.
@@ -103,7 +106,7 @@ pub fn start(bench: bool) {
     if bench {
         settings.set("theme", "dark");
     } else if let Ok(home) = spaces::home() {
-        if let Ok(json) = std::fs::read_to_string(home.join("settings.json")) {
+        if let Ok(json) = crate::os::fs::read_to_string(home.join("settings.json")) {
             settings = Settings::from_json(json.trim_start_matches('\u{feff}'));
         }
     }
@@ -307,7 +310,7 @@ pub fn run(name: &str) -> bool {
         "normal-size" => change_scale(0),
         "show-folder" => {
             if let Some(dir) = super::folder() {
-                std::thread::spawn(move || {
+                crate::os::thread::spawn(move || {
                     let _ = std::process::Command::new("explorer.exe").arg(dir).spawn();
                 });
             }
@@ -345,6 +348,8 @@ pub fn refresh() {
 fn forget_typed() {
     TYPED.take();
     PASSWORD.take();
+    #[cfg(not(target_family = "wasm"))]
+    ONLINE.take();
 }
 
 /// The lines of all sections that have every word of the query, each section under its name.
@@ -495,6 +500,10 @@ fn pressed(name: &str) -> bool {
         "space-delete" => spaces::ask_delete(id),
         "password" => PASSWORD.set(Some(String::new())),
         "password-save" => change_password(),
+        #[cfg(not(target_family = "wasm"))]
+        "online" => ONLINE.set(Some(String::new())),
+        #[cfg(not(target_family = "wasm"))]
+        "online-save" => share_account(),
         crate::update::BUTTON => crate::update::pressed(),
         _ => return false,
     }
@@ -511,6 +520,77 @@ fn account_folder() -> Option<std::path::PathBuf> {
     super::folder().and_then(|_| spaces::home().ok())
 }
 
+/// The same account is on the server: the password changes there first, or nowhere.
+#[cfg(not(target_family = "wasm"))]
+fn on_the_server(home: &std::path::Path, folder: Option<std::path::PathBuf>, old: &str, new: &str) -> Result<(), String> {
+    let (Some(email), Some(folder)) = (login::email(home), folder) else { return Ok(()) };
+    if new.is_empty() || !login::check(home, old)? {
+        return Ok(()); // `login::change` says what is wrong.
+    }
+    crate::sync::change_password(&folder, &email, old, new)
+}
+
+#[cfg(target_family = "wasm")]
+fn on_the_server(_: &std::path::Path, _: Option<std::path::PathBuf>, _: &str, _: &str) -> Result<(), String> {
+    Ok(())
+}
+
+/// Makes this account the one of the server, so that other devices can log in with it.
+#[cfg(not(target_family = "wasm"))]
+fn share_account() {
+    let (Some(home), Some(folder)) = (account_folder(), super::folder()) else { return };
+    let login::Start::Locked { name } = login::start(&home) else { return };
+    let typed = |name: &str| TYPED.with_borrow(|typed| typed.get(name).cloned().unwrap_or_default());
+    let (email, password) = (typed("online-email"), typed("online-password"));
+    ONLINE.set(Some("Asking your server".into()));
+    crate::os::thread::spawn(move || {
+        let result = login::check(&home, &password).and_then(|right| match right {
+            true => crate::sync::share_account(&folder, &name, &email, &password),
+            false => Err("This is not the password of this app".into()),
+        });
+        let result = result.and_then(|email| login::set_email(&home, &email));
+        let _ = slint::invoke_from_event_loop(move || {
+            match result {
+                Ok(()) => {
+                    forget_typed();
+                    super::say("Your other devices can log in now");
+                }
+                Err(error) => ONLINE.set(Some(error)),
+            }
+            show();
+        });
+    });
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn other_devices(home: &std::path::Path) -> Rows {
+    let mut rows = vec![title("Your other devices")];
+    if let Some(email) = login::email(home) {
+        rows.push(note(&format!(
+            "Log in with {email} and this password, in a browser or on another PC. The password stays where it is \
+             typed: your server never gets it. If you change it here, it changes for all.",
+        )));
+    } else if !super::folder().is_some_and(|folder| crate::sync::is_joined(&folder)) {
+        rows.push(button("sync", "Connect to your server first", "Then other devices can log in with this account.", "Connect"));
+    } else {
+        match ONLINE.with_borrow(Option::clone) {
+            None => rows.push(button(
+                "online",
+                "Use this account everywhere",
+                "One email and password for this PC, the browser and new devices.",
+                "Set up",
+            )),
+            Some(problem) => {
+                rows.push(field("online-email", "Email, only to log in with", false));
+                rows.push(field("online-password", "The password you have now", true));
+                let row = button("online-save", "Use this account everywhere", &problem, "Save");
+                rows.push(SettingRow { danger: !problem.is_empty(), ..row });
+            }
+        }
+    }
+    rows
+}
+
 fn change_password() {
     let Some(home) = account_folder() else { return };
     let typed = |name: &str| TYPED.with_borrow(|typed| typed.get(name).cloned().unwrap_or_default());
@@ -519,8 +599,9 @@ fn change_password() {
         return PASSWORD.set(Some("The new password is not the same in both fields".into()));
     }
     // The check is slow on purpose. Here it would stop the picture.
-    std::thread::spawn(move || {
-        let result = login::change(&home, &old, &new);
+    let folder = super::folder();
+    crate::os::thread::spawn(move || {
+        let result = on_the_server(&home, folder, &old, &new).and_then(|()| login::change(&home, &old, &new));
         let _ = slint::invoke_from_event_loop(move || {
             match result {
                 Ok(()) => {
@@ -665,7 +746,10 @@ fn general() -> Rows {
     ));
     if !removed.is_empty() {
         rows.push(title("Removed"));
-        rows.push(note("Not in the menu any more. Their notes are still on this PC."));
+        rows.push(note(crate::os::here(
+            "Not in the menu any more. Their notes are still on this PC.",
+            "Not in the menu any more. Their notes are still in this browser.",
+        )));
         rows.extend(removed.into_iter().map(|item| row(item, "Put back", "Delete for good")));
     }
     rows
@@ -739,7 +823,10 @@ fn editor() -> Rows {
     vec![toggle(
         "spelling",
         "Check spelling",
-        "With the checker of Windows, on this PC. Right-click a word for better ones.",
+        crate::os::here(
+            "With the checker of Windows, on this PC. Right-click a word for better ones.",
+            "With a list of English words, in this browser. Right-click a word for better ones.",
+        ),
         true,
     ), toggle(
         "reopen-tabs",
@@ -814,12 +901,15 @@ fn storage() -> Rows {
     let Some(dir) = super::folder() else {
         return vec![note("This session saves nothing: the notes are open in another window.")];
     };
-    vec![button(
-        "show-folder",
-        "Your notes are on this PC",
-        &dir.to_string_lossy(),
-        "Show folder",
-    ),
+    let place = if crate::win::in_browser() {
+        note(
+            "Your notes are in this browser. Clearing its data deletes them here, so connect to your \
+             server under Sync, or make a backup.",
+        )
+    } else {
+        button("show-folder", "Your notes are on this PC", &dir.to_string_lossy(), "Show folder")
+    };
+    vec![place,
     title("Backup"),
     button("backup", "Put this workspace into one .zip file", "All its pages, pictures and files.", "Back up"),
     button("restore", "Get pages back from a backup", "You choose which. Nothing here is replaced.", "Restore"),
@@ -830,7 +920,9 @@ fn account() -> Rows {
     let Some(home) = account_folder() else {
         return vec![note("This session saves nothing, so it cannot be locked.")];
     };
-    let name = match login::start(&home) {
+    let start = login::start(&home);
+    let server = matches!(start, login::Start::In { .. });
+    let name = match start {
         login::Start::Locked { name } => Some(name),
         _ => None,
     };
@@ -851,7 +943,14 @@ fn account() -> Rows {
         letter,
         ..Default::default()
     }];
-    if name.is_some() {
+    if let login::Start::In { name } = login::start(&home) {
+        rows.push(button(
+            "lock",
+            &format!("Logged in as {name}"),
+            "Your notes are on your server. Logging out removes them from this browser.",
+            "Log out",
+        ));
+    } else if name.is_some() {
         rows.push(title("Password"));
         match PASSWORD.with_borrow(Option::clone) {
             None => rows.push(button("password", "Password", "Squiggle asks for it at the start.", "Change")),
@@ -863,28 +962,31 @@ fn account() -> Rows {
                 rows.push(SettingRow { danger: !problem.is_empty(), ..row });
             }
         }
+        #[cfg(not(target_family = "wasm"))]
+        rows.extend(other_devices(&home));
         rows.push(button("lock", "Log out", "The notes ask for the password again.", "Log out"));
     } else {
         rows.push(button("lock", "No account yet", "With one, the app asks for a password when it starts.", "Create an account"));
     }
-    rows.extend([
-        note(
+    rows.extend((!server).then(|| {
+        note(crate::os::here(
             "The account is only on this PC. The password locks the app, not the files: anyone who \
              can use your Windows account can open them. It is the same account in all workspaces.",
-        ),
-    ]);
+            "The account is only in this browser. The password locks the app, not the notes: anyone who \
+             can use this browser can get at them. It is the same account in all workspaces.",
+        ))
+    }));
     rows
 }
 
 fn about() -> Rows {
-    let [now, looks] = crate::update::rows();
-    vec![
-        now,
-        looks,
+    let mut rows = crate::update::rows().to_vec();
+    rows.extend([
         note(
             "Look after Paseo (Apache 2.0). Icons by Lucide (ISC) and Penwobble (MIT). Fonts: Inter, Plus \
              Jakarta Sans and JetBrains Mono (OFL).",
         ),
         SettingRow { kind: SettingKind::Slint, ..Default::default() },
-    ]
+    ]);
+    rows
 }

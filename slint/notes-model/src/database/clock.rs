@@ -1,7 +1,6 @@
 //! Dates as `YYYYMMDD` numbers, and times on the user's clock.
 
 use std::sync::atomic::{AtomicI32, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const MONTHS: [&str; 12] = [
     "January", "February", "March", "April", "May", "June", "July", "August", "September",
@@ -18,7 +17,7 @@ pub fn set_offset(minutes: i32) {
 
 /// Milliseconds since 1970, UTC.
 pub fn now() -> i64 {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    let since = crate::os::since_1970();
     i64::try_from(since.as_millis()).unwrap_or(0)
 }
 

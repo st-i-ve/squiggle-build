@@ -46,7 +46,7 @@ fn send(job: Job) -> bool {
     JOBS.with_borrow_mut(|jobs| {
         let sender = jobs.get_or_insert_with(|| {
             let (sender, receiver) = channel();
-            let _ = std::thread::Builder::new().name("spelling".into()).spawn(move || work(&receiver));
+            let _ = crate::os::thread::Builder::new().name("spelling".into()).spawn(move || work(&receiver));
             sender
         });
         sender.send(job).is_ok()

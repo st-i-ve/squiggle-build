@@ -5,7 +5,7 @@
 //! is a copy, made anew whenever the tab or its pages change.
 
 use std::cell::RefCell;
-use std::time::Instant;
+use crate::os::Instant;
 
 use notes_model::Doc;
 use notes_model::boardpage::board_card;
@@ -268,7 +268,7 @@ fn load_picture(pane: Pane, file: String) {
         });
     }
     let folder = with_shell(|shell| shell.files()).flatten();
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let path = folder.and_then(|folder| media::kept_path(&folder, &file));
         let read = path.and_then(|path| media::read_picture(&path));
         let _ = slint::invoke_from_event_loop(move || {
