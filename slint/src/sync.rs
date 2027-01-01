@@ -1,0 +1,572 @@
+//! Syncing with the user's own server. Off until somebody enters an address and a token.
+//!
+//! One thread does all of it: see `notes_sync::engine`. It reads the saved files, so typing never
+//! waits for it. What is in memory, the page list and the open pages, changes on the thread of
+//! the window: see `take`.
+
+use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use crate::os::Instant;
+
+use notes_sync::client::{Client, Fail};
+use notes_sync::engine::{Engine, Incoming, Outcome, Report};
+use notes_sync::folder::{Folder, Live, OpenPages, meta_value, page_file, page_value};
+use notes_sync::merge::{is_gone, rebase};
+use notes_sync::{Key, Kind, files};
+use serde_json::{Map, Value, json};
+use slint::{ComponentHandle, ModelRc};
+
+use crate::pagetools;
+use crate::shell::Shell;
+use crate::ui::{App, Host, PastVersion, SyncState, SyncUi};
+
+/// Inside the notes folder: what the engine remembers, and the address and token.
+const OWN: &str = "sync";
+const PAUSE: u64 = 5;
+/// Fewer things than this are over before anybody could read how many they are.
+const WORTH_COUNTING: usize = 40;
+const COUNT_EVERY: Duration = Duration::from_millis(200);
+/// The sign in the header turns at least this long, or it would only flicker.
+const TURNS: Duration = Duration::from_millis(900);
+
+/// Only one thread syncs, also while an old one is still ending.
+static TURN: Mutex<()> = Mutex::new(());
+
+thread_local! {
+    static WORKER: RefCell<Option<Worker>> = const { RefCell::new(None) };
+}
+
+struct Worker {
+    /// True: the user asked. False: something was saved.
+    wake: Sender<bool>,
+    stop: Arc<AtomicBool>,
+}
+
+#[derive(Clone)]
+struct Server {
+    address: String,
+    token: String,
+}
+
+fn server_file(folder: &Path) -> PathBuf {
+    folder.join(OWN).join("server.json")
+}
+
+fn read_server(folder: &Path) -> Option<Server> {
+    let json: Value = serde_json::from_slice(&std::fs::read(server_file(folder)).ok()?).ok()?;
+    let text = |key: &str| json[key].as_str().map(String::from);
+    Some(Server { address: text("address")?, token: text("token")? })
+}
+
+fn folder() -> Option<PathBuf> {
+    crate::with_shell(|shell| shell.folder()).flatten()
+}
+
+/// Runs on the thread of the window.
+fn on_window(f: impl FnOnce(&SyncUi) + Send + 'static) {
+    let _ = slint::invoke_from_event_loop(move || {
+        crate::with_app(|app| f(&app.global::<SyncUi>()));
+    });
+}
+
+// ---- hooks ----
+
+pub fn connect(app: &App) {
+    let sync = app.global::<SyncUi>();
+    sync.on_join(|address, token| join(address.into(), token.into()));
+    sync.on_leave(leave);
+    sync.on_now(|| wake(true));
+    sync.on_show_version(|version| look_at(version, false));
+    sync.on_restore_version(|version| look_at(version, true));
+    sync.on_load_history(load_history);
+}
+
+pub fn opened() {
+    if let Some(server) = folder().and_then(|folder| read_server(&folder)) {
+        start(server);
+    }
+}
+
+pub fn saved() {
+    wake(false);
+}
+
+pub fn run(name: &str, page: u32) {
+    if name == "sync-now" {
+        return wake(true);
+    }
+    if name == "history" {
+        crate::act(|shell| shell.open_page(page as i32));
+    }
+    let known = folder().and_then(|folder| read_server(&folder));
+    crate::with_app(|app| {
+        let (host, sync) = (app.global::<Host>(), app.global::<SyncUi>());
+        if name == "history" && known.is_some() {
+            if host.get_panel() != "history" {
+                host.invoke_toggle_panel("history".into());
+            }
+            return;
+        }
+        sync.set_problem("".into());
+        sync.set_address(known.map_or(String::new(), |server| server.address).into());
+        host.set_overlay("sync".into());
+    });
+}
+
+fn wake(asked: bool) {
+    WORKER.with_borrow(|worker| {
+        if let Some(worker) = worker {
+            let _ = worker.wake.send(asked);
+        }
+    });
+}
+
+// ---- on and off ----
+
+/// Tries the address and the token, and only then keeps them.
+fn join(address: String, token: String) {
+    let Some(folder) = folder() else { return };
+    // An empty token field means the one that is known.
+    let token = match read_server(&folder) {
+        Some(known) if token.trim().is_empty() => known.token,
+        _ => token.trim().to_string(),
+    };
+    crate::with_app(|app| {
+        let sync = app.global::<SyncUi>();
+        sync.set_problem("".into());
+        sync.set_busy(true);
+    });
+    crate::os::thread::spawn(move || {
+        let result = try_out(&folder, &address, &token);
+        let _ = slint::invoke_from_event_loop(move || {
+            let server = result.as_ref().ok().cloned();
+            crate::with_app(|app| {
+                let sync = app.global::<SyncUi>();
+                sync.set_busy(false);
+                if let Err(why) = result {
+                    sync.set_problem(why.into());
+                }
+            });
+            if let Some(server) = server {
+                start(server);
+            }
+        });
+    });
+}
+
+fn try_out(folder: &Path, address: &str, token: &str) -> Result<Server, String> {
+    let mut client = Client::new(address, token)?;
+    let hello = client.hello().map_err(|fail| fail.to_string())?;
+    if hello.read_only {
+        return Err("This token may only read. The app needs one that may write, too".into());
+    }
+    let json = json!({ "address": address.trim(), "token": token });
+    files::write(&server_file(folder), &json.to_string())
+        .map_err(|error| format!("The address could not be saved: {error}"))?;
+    Ok(Server { address: address.trim().into(), token: token.into() })
+}
+
+fn leave() {
+    stop();
+    if let Some(folder) = folder() {
+        // What the engine remembers stays: whoever joins again goes on from there.
+        let _ = std::fs::remove_file(server_file(&folder));
+    }
+    crate::with_app(|app| {
+        let sync = app.global::<SyncUi>();
+        sync.set_on(false);
+        sync.set_moving(false);
+        sync.set_state(SyncState::Off);
+        sync.set_line("".into());
+        sync.set_address("".into());
+    });
+}
+
+fn stop() {
+    if let Some(worker) = WORKER.take() {
+        worker.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+fn start(server: Server) {
+    stop();
+    let from_shell = crate::with_shell(|shell| (shell.folder(), shell.open_pages()));
+    let Some((Some(folder), Some(open))) = from_shell else { return };
+    let (wake, woken) = channel();
+    let stop = Arc::new(AtomicBool::new(false));
+    crate::with_app(|app| {
+        let sync = app.global::<SyncUi>();
+        sync.set_on(true);
+        sync.set_moving(false);
+        sync.set_address(server.address.as_str().into());
+        sync.set_state(SyncState::Waiting);
+        sync.set_line("Connecting".into());
+    });
+    let worker = Worker { wake, stop: stop.clone() };
+    let started = crate::os::thread::Builder::new()
+        .name("sync".into())
+        .spawn(move || work(&server, &folder, open, &stop, &woken));
+    if started.is_ok() {
+        WORKER.set(Some(worker));
+    }
+}
+
+// ---- the thread ----
+
+fn work(
+    server: &Server,
+    folder: &Path,
+    open: OpenPages,
+    stop: &Arc<AtomicBool>,
+    woken: &Receiver<bool>,
+) {
+    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut client = match Client::new(&server.address, &server.token) {
+        Ok(client) => client,
+        Err(why) => return on_window(move |sync| show(sync, SyncState::Problem, &why)),
+    };
+    let mut engine = Engine::open(&folder.join(OWN), "app");
+    let moving = Rc::new(Cell::new(None));
+    let app = Window { folder: folder.into(), stop: stop.clone(), counted: Instant::now(), moving: moving.clone() };
+    let mut host = Folder::new(folder, open, app);
+    let mut failed = 0;
+    let mut said = None;
+    while !stop.load(Ordering::SeqCst) {
+        let round_began = Instant::now();
+        let result = engine.round(&mut host, &mut client);
+        if let Some(since) = moving.take() {
+            crate::os::thread::sleep(TURNS.saturating_sub(since.elapsed()));
+            if stop.load(Ordering::SeqCst) {
+                return;
+            }
+            on_window(|sync| sync.set_moving(false));
+        }
+        if stop.load(Ordering::SeqCst) {
+            return;
+        }
+        let offline = matches!(result, Err(Fail::Offline(_)));
+        failed = if offline { failed + 1 } else { 0 };
+        let pause = match &result {
+            Ok(report) if report.waiting > 0 => 2,
+            Ok(_) => PAUSE,
+            Err(Fail::Offline(_)) => (PAUSE << failed.min(4)).min(60),
+            Err(Fail::OtherServer) => 1,
+            Err(_) => 30,
+        };
+        let now = describe(&result);
+        // A count may have taken its place.
+        if said.as_ref() != Some(&now) || round_began.elapsed() > COUNT_EVERY {
+            said = Some(now.clone());
+            let stop = stop.clone();
+            on_window(move |sync| {
+                if !stop.load(Ordering::SeqCst) {
+                    show(sync, now.0, &now.1);
+                }
+            });
+        }
+
+        let until = Instant::now() + Duration::from_secs(pause);
+        loop {
+            match woken.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                // Nobody waits for it, and more will be typed in a moment.
+                Ok(false) if result.is_err() => {}
+                Ok(asked) => {
+                    // Whoever asks sees that it happens, also when nothing is new.
+                    if asked {
+                        turn(&moving, stop);
+                    }
+                    crate::os::thread::sleep(Duration::from_millis(if asked { 0 } else { 800 }));
+                    while woken.try_recv().is_ok() {}
+                    break;
+                }
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
+    }
+}
+
+/// The sign turns from now on.
+fn turn(moving: &Cell<Option<Instant>>, stop: &Arc<AtomicBool>) {
+    if moving.get().is_none() {
+        moving.set(Some(Instant::now()));
+        let stop = stop.clone();
+        on_window(move |sync| sync.set_moving(!stop.load(Ordering::SeqCst)));
+    }
+}
+
+/// 2670 as "2,670".
+fn grouped(number: usize) -> String {
+    let digits = number.to_string();
+    let mut out = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
+fn show(sync: &SyncUi, state: SyncState, line: &str) {
+    sync.set_count("".into());
+    sync.set_state(state);
+    sync.set_line(line.into());
+}
+
+fn describe(result: &Result<Report, Fail>) -> (SyncState, String) {
+    match result {
+        Ok(report) => match report.problems.as_slice() {
+            [] if report.waiting == 0 => (SyncState::Synced, "Synced".into()),
+            [] => (SyncState::Waiting, "Syncing".into()),
+            [one] => (SyncState::Problem, one.clone()),
+            [one, more @ ..] => (SyncState::Problem, format!("{one}. And {} more", more.len())),
+        },
+        Err(Fail::Offline(_)) => {
+            (SyncState::Offline, "Offline. Your changes are kept here and sent later".into())
+        }
+        Err(Fail::OtherServer) => (SyncState::Waiting, "Syncing".into()),
+        Err(fail) => (SyncState::Problem, fail.to_string()),
+    }
+}
+
+/// The running app, seen from the thread.
+struct Window {
+    folder: PathBuf,
+    stop: Arc<AtomicBool>,
+    /// When the count was shown last.
+    counted: Instant,
+    /// Since when the sign in the header turns in this round.
+    moving: Rc<Cell<Option<Instant>>>,
+}
+
+impl Live for Window {
+    fn put(&mut self, token: &str, batch: &[Incoming]) -> Outcome {
+        if self.stop.load(Ordering::SeqCst) {
+            return Outcome::NotNow;
+        }
+        let (tell, told) = channel();
+        let (token, batch) = (token.to_string(), batch.to_vec());
+        if slint::invoke_from_event_loop(move || take(&token, &batch, tell)).is_err() {
+            return Outcome::NotNow;
+        }
+        // No answer in time: the token in the file will say whether it was saved.
+        told.recv_timeout(Duration::from_secs(30)).unwrap_or(Outcome::Unsaved)
+    }
+
+    fn written(&mut self, page: &str) {
+        let (folder, page) = (self.folder.clone(), page.to_string());
+        let _ = slint::invoke_from_event_loop(move || {
+            pagetools::pages_written(folder, vec![page]);
+        });
+    }
+
+    fn progress(&mut self, done: usize, of: usize) {
+        turn(&self.moving, &self.stop);
+        if of < WORTH_COUNTING || done >= of || self.counted.elapsed() < COUNT_EVERY {
+            return;
+        }
+        self.counted = Instant::now();
+        let stop = self.stop.clone();
+        on_window(move |sync| {
+            if !stop.load(Ordering::SeqCst) {
+                let count = format!("{} of {}", grouped(done), grouped(of));
+                show(sync, SyncState::Waiting, &format!("Syncing {count}"));
+                sync.set_count(count.into());
+            }
+        });
+    }
+
+    fn arrived(&mut self, names: &[String]) {
+        let names = names.to_vec();
+        let _ = slint::invoke_from_event_loop(move || {
+            crate::with_editor(|editor| editor.files_arrived(&names));
+            if crate::page_icon::files_arrived(&names) {
+                crate::with_shell(crate::shell::Shell::show_sidebar);
+            }
+        });
+    }
+}
+
+/// On the thread of the window: takes over what came, together with what was typed since, and
+/// saves it.
+fn take(token: &str, batch: &[Incoming], tell: Sender<Outcome>) {
+    let taken = crate::with_shell(|shell| {
+        let pages = batch.first().is_some_and(|incoming| incoming.key.kind == Kind::Page);
+        let taken = if pages { take_page(shell, token, batch) } else { take_list(shell, token, batch) };
+        taken?;
+        let tell = tell.clone();
+        let done = move |result: Result<(), String>| {
+            let _ = tell.send(if result.is_ok() { Outcome::Saved } else { Outcome::Unsaved });
+            let _ = slint::invoke_from_event_loop(move || {
+                crate::saved(result);
+            });
+        };
+        shell.save(Box::new(done)).then_some(())
+    });
+    if taken.flatten().is_none() {
+        let _ = tell.send(Outcome::NotNow);
+    }
+}
+
+fn read_page(json: &str) -> Option<(Value, String)> {
+    Some(page_value(serde_json::from_str::<Map<String, Value>>(json).ok()?))
+}
+
+/// `None`: not now.
+fn take_page(shell: &mut Shell, token: &str, batch: &[Incoming]) -> Option<()> {
+    let [Incoming { key, was, now }] = batch else { return None };
+    let (mine, _) = read_page(&shell.page_json(&key.id)?)?;
+    let Some(new) = rebase(Kind::Page, was.as_ref(), &mine, now) else {
+        // The file is of an older version, whose blocks have no ids, and was only looked at since.
+        // Once it is saved as it is here, the next round finds the same in both.
+        let done = |result: Result<(), String>| {
+            let _ = slint::invoke_from_event_loop(move || {
+                crate::saved(result);
+            });
+        };
+        shell.write_again(&key.id, Box::new(done));
+        return None;
+    };
+    put_page(shell, &key.id, &new, token)
+}
+
+fn put_page(shell: &mut Shell, uid: &str, value: &Value, token: &str) -> Option<()> {
+    let id = shell.library().by_uid(uid)?;
+    let title = Value::from(shell.title(id));
+    let doc = notes_model::from_json(&page_file(value, title, token).to_string()).ok()?;
+    shell.put_page(uid, doc).then_some(())
+}
+
+fn take_list(shell: &mut Shell, token: &str, batch: &[Incoming]) -> Option<()> {
+    let mut gone = Vec::new();
+    let mut new = Vec::new();
+    for Incoming { key, was, now } in batch {
+        let library = shell.library();
+        if is_gone(now) {
+            gone.push(key.id.clone());
+            continue;
+        }
+        let mine = library.by_uid(&key.id).and_then(|id| library.get(id)).map(|page| {
+            let parent = page.parent.and_then(|id| library.get(id)).map(|page| page.uid.as_str());
+            let parent = parent.or(page.awaits.as_deref());
+            meta_value(&page.title, page.icon.as_deref(), parent, page.trashed, page.place)
+        });
+        let value = match mine {
+            Some(mine) => rebase(Kind::Meta, was.as_ref(), &mine, now)?,
+            None => now.clone(),
+        };
+        new.push((key.id.clone(), value));
+    }
+    if !gone.is_empty() && shell.has_unsaved() {
+        // Something typed there a moment ago would be lost. Once it is saved, it is seen.
+        return None;
+    }
+    for (uid, value) in &new {
+        let title = value["title"].as_str().unwrap_or_default();
+        if shell.page_json(uid).is_some()
+            && let Some(id) = shell.library().by_uid(uid)
+        {
+            shell.set_title(id as i32, title);
+        }
+        let text = |key: &str| value[key].as_str().map(String::from);
+        let place = value["place"].as_i64().unwrap_or(0);
+        let trashed = value["trashed"] == true;
+        shell.library().put(uid, title.into(), text("icon"), text("parent"), trashed, place);
+    }
+    shell.library().have_put();
+    shell.remove_gone(&gone);
+    shell.library().sync = token.into();
+    shell.refresh();
+    Some(())
+}
+
+// ---- earlier versions ----
+
+/// The open page, and a connection of its own, so that nothing waits for the other thread.
+fn page_and_server() -> Option<(String, Server)> {
+    let server = read_server(&folder()?)?;
+    let uid = crate::with_shell(|shell| {
+        let id = shell.library().current;
+        shell.library().get(id).map(|page| page.uid.clone())
+    });
+    Some((uid.flatten()?, server))
+}
+
+fn load_history() {
+    let Some((uid, server)) = page_and_server() else { return };
+    let offset = pagetools::clock_offset() / 1000;
+    crate::with_app(|app| {
+        let sync = app.global::<SyncUi>();
+        sync.set_versions(ModelRc::default());
+        sync.set_shown(-1);
+        sync.set_preview("".into());
+        sync.set_history_note("Asking the server".into());
+    });
+    crate::os::thread::spawn(move || {
+        let client = Client::new(&server.address, &server.token);
+        let all = client.and_then(|c| c.history(&Key::page(&uid)).map_err(|fail| fail.to_string()));
+        on_window(move |sync| {
+            let all = match all {
+                Ok(all) => all,
+                Err(why) => return sync.set_history_note(why.into()),
+            };
+            sync.set_history_note(if all.is_empty() { "This page was not synced yet" } else { "" }.into());
+            let rows: Vec<PastVersion> = all
+                .iter()
+                .map(|past| PastVersion {
+                    version: past.version as i32,
+                    when: notes_sync::when(past.by.at + offset).into(),
+                    who: match past.by.via.as_str() {
+                        "app" => past.by.device.as_str().into(),
+                        via => format!("{}, with \"{via}\"", past.by.device).into(),
+                    },
+                })
+                .collect();
+            sync.set_versions(ModelRc::from(rows.as_slice()));
+        });
+    });
+}
+
+/// Shows a version in the panel, or puts it into the page. That is an edit like any other, so
+/// what was there before is a version, too.
+fn look_at(version: i32, restore: bool) {
+    let Some((uid, server)) = page_and_server() else { return };
+    crate::os::thread::spawn(move || {
+        let key = Key::page(&uid);
+        let item = Client::new(&server.address, &server.token)
+            .and_then(|client| client.past(&key, version as u64).map_err(|fail| fail.to_string()))
+            .and_then(|item| item.ok_or("This version is not there any more".into()));
+        let _ = slint::invoke_from_event_loop(move || {
+            let note = match item {
+                Err(why) => why,
+                Ok(item) if restore => {
+                    let done = crate::act(|shell| {
+                        let (_, token) = read_page(&shell.page_json(&uid)?)?;
+                        put_page(shell, &uid, &item.value, &token)
+                    });
+                    let done = done.flatten().is_some();
+                    let said = ["The page is not open, so nothing was changed", "This version is back in the page"];
+                    said[usize::from(done)].to_string()
+                }
+                Ok(item) => {
+                    let file = page_file(&item.value, "".into(), "").to_string();
+                    let text = notes_model::from_json(&file).map(|doc| doc.plain_text());
+                    crate::with_app(|app| {
+                        let sync = app.global::<SyncUi>();
+                        sync.set_shown(version);
+                        sync.set_preview(text.unwrap_or_default().trim().into());
+                    });
+                    String::new()
+                }
+            };
+            crate::with_app(|app| app.global::<SyncUi>().set_history_note(note.into()));
+        });
+    });
+}

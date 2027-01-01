@@ -1,0 +1,211 @@
+// The login page's controls, brought over from BlendFleet.
+
+import { Motion, Theme } from "theme.slint";
+
+// One line of text in a box of its line height.
+export component Line inherits Text {
+    in property <length> line: 16px;
+    height: line;
+    color: Theme.text;
+    font-size: 12px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// Waiting: a wave runs through a row of dots.
+export global Wave {
+    /// how high dot `i` is now, 0 to 1
+    public pure function up(i: int) -> float {
+        return pow(max(0, sin(360deg * (mod(animation-tick(), 1200ms) / 1200ms - i * 0.11))), 1.5);
+    }
+}
+
+// Anything that can be pressed: hover wash, press scale, focus ring, Enter and Space.
+export component Press {
+    in property <length> radius;
+    in property <brush> fill;
+    in property <float> scale-to: 0.964;
+    in property <string> label;
+    callback clicked;
+    // Tab or Shift+Tab. The app under this page would otherwise get the keyboard.
+    callback next(back: bool);
+    public function select() { fs.focus(); }
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+    fs := FocusScope {
+        x: 0;
+        width: 0;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
+            if (e.text == Key.Tab || e.text == Key.Backtab) { root.next(e.text == Key.Backtab); return accept; }
+            return reject;
+        }
+    }
+    // the scaled part sits inside: a transform on a component's own root is not applied in a list
+    Rectangle {
+        property <float> s: !Motion.still && touch.pressed ? root.scale-to : 1;
+        animate s { duration: Theme.press; easing: Theme.ease; }
+        width: 100%;
+        height: 100%;
+        transform-scale-x: s * 100%;
+        transform-scale-y: s * 100%;
+        border-radius: root.radius;
+        background: root.fill;
+        @children
+        Rectangle {
+            border-radius: root.radius;
+            background: Theme.picked;
+            opacity: touch.has-hover ? 1 : 0;
+            animate opacity { duration: 120ms; }
+        }
+        if fs.has-focus: Rectangle {
+            x: -4px; y: -4px;
+            width: root.width + 8px;
+            height: root.height + 8px;
+            border-radius: root.radius + 4px;
+            border-width: 2px;
+            border-color: Theme.mark;
+        }
+    }
+}
+
+export component Field {
+    // Nobody can see the window.
+    in property <bool> unseen;
+    in property <string> label;
+    in property <string> value;
+    in property <bool> bad;
+    in property <bool> secret;
+    // the dots of a secret: a wave runs through them; at `fold` 1 they are gone, in their middle
+    in property <bool> waiting;
+    in property <float> fold;
+    property <float> swell: waiting && !Motion.still ? 1 : 0;
+    animate swell { delay: root.waiting ? 300ms : 0ms; duration: 200ms; easing: Theme.ease; }
+    property <int> count: secret ? input.text.character-count : 0;
+    // more than there are, so that a dot can come and go without the others being made anew
+    property <int> pool: secret ? ceil(max(1, count) / 32) * 32 : 0;
+    in property <color> fill: Theme.popover;
+    in property <length> inset: 14px;
+    in property <length> outset: 14px;
+    in property <length> size: 13px;
+    callback edited(string);
+    // Tab or Shift+Tab.
+    callback next(back: bool);
+    callback accepted();
+    // what the program writes wins, except over what was just typed
+    changed value => { if (input.text != value) { input.text = value; } }
+    init => { input.text = value; }
+    public function select() { input.focus(); input.select-all(); }
+    out property <string> text: input.text;
+    public function clear() { input.text = ""; }
+    height: 34px;
+    Rectangle {
+        border-radius: root.height / 2;
+        background: root.fill;
+        border-width: 1px;
+        border-color: root.bad ? Theme.danger : input.has-focus ? Theme.border-focus : Theme.border-strong;
+    }
+    // what is longer than the field slides under its edges; the margin is for the caret
+    Rectangle {
+        x: root.inset - 2px;
+        width: root.width - root.inset - root.outset + 4px;
+        clip: true;
+        input := TextInput {
+            property <length> slid;
+            // where the caret goes, without its glide
+            property <length> spot;
+            x: 2px + min(0px, max(parent.width - 4px - self.width, slid));
+            width: max(parent.width - 4px, self.preferred-width);
+            height: root.height;
+            single-line: true;
+            input-type: root.secret ? InputType.password : InputType.text;
+            accessible-label: root.label;
+            // its own password dots only come and go; ours are drawn in their places
+            color: root.secret ? transparent : Theme.text;
+            // they are as large as a letter O
+            font-size: root.secret && self.text != "" ? root.size * 0.6 : root.size;
+            font-weight: 500;
+            vertical-alignment: center;
+            selection-background-color: Theme.selection;
+            selection-foreground-color: root.secret ? transparent : Theme.text;
+            // its own caret can only jump, so another is drawn below
+            text-cursor-width: 0px;
+            cursor-position-changed(at) => {
+                if (at.x + slid < 0px) { slid = -at.x; }
+                else if (at.x + slid > parent.width - 4px) { slid = parent.width - 4px - at.x; }
+                spot = at.x;
+                root.typed = true;
+                root.lit = true;
+                if (self.has-focus) { blink.restart(); }
+            }
+            edited => { root.edited(self.text); }
+            accepted => { root.accepted(); }
+            key-pressed(e) => {
+                if (e.text == Key.Tab || e.text == Key.Backtab) { root.next(e.text == Key.Backtab); return accept; }
+                return reject;
+            }
+            changed has-focus => {
+                root.settled = false;
+                root.lit = true;
+                if (self.has-focus) { self.select-all(); }
+            }
+            // the letters became dots, or the other way: the caret's place is another
+            changed font-size => { root.place(); }
+            changed input-type => { root.place(); }
+        }
+        for i in root.pool: Rectangle {
+            property <float> on: i < root.count ? 1 : 0;
+            animate on { duration: Motion.still ? 0ms : 140ms; easing: Theme.ease; }
+            property <float> up: root.swell > 0 && i < root.count ? root.swell * Wave.up(i) : 0;
+            property <length> own: input.x + (i + 0.5) * root.step;
+            property <length> middle: input.x + root.count * root.step / 2;
+            x: own + (middle - own) * root.fold - self.width / 2;
+            y: (parent.height - self.height) / 2 - 5px * up;
+            width: root.size * 0.46 * on * (1 - root.fold) * (1 + 0.12 * up);
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Theme.text;
+            visible: on > 0 && root.fold < 1;
+            opacity: 1 - 0.45 * root.swell * (1 - up);
+        }
+        // The caret: it glides to where the next letter goes, and is there well before the one
+        // after. Solid while you type, then it fades out and in.
+        Rectangle {
+            x: input.x + input.spot - 0.75px;
+            animate x { duration: root.settled && !Motion.still ? 90ms : 0ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            y: (parent.height - self.height) / 2;
+            width: 1.5px;
+            height: Math.round(root.size * 1.35 / 1px) * 1px;
+            border-radius: 0.75px;
+            background: Theme.text;
+            visible: input.has-focus && !input.has-selection && !root.waiting;
+            opacity: root.lit ? 1 : 0;
+            animate opacity { duration: root.typed || Motion.still ? 0ms : 180ms; easing: ease-in-out; }
+        }
+    }
+    // how far apart they are; kept while the last one leaves
+    property <length> step: 8px;
+    changed count => { if (count > 0) { step = input.preferred-width / count; } }
+    property <bool> lit: true;
+    property <bool> typed;
+    property <bool> settled;        // the caret has a place to glide from
+    function place() { input.set-selection-offsets(input.anchor-position-byte-offset, input.cursor-position-byte-offset); }
+    blink := Timer {
+        interval: 530ms;
+        running: input.has-focus && !root.unseen;
+        triggered => { root.typed = false; root.lit = !root.lit; }
+    }
+    Timer {
+        interval: 60ms;
+        running: input.has-focus && !root.settled;
+        triggered => { root.settled = true; }
+    }
+}

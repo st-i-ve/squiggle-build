@@ -1,0 +1,20 @@
+[package]
+name = "notes-server"
+description = "Keeps the notes of one person's devices in step, and their old versions."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+notes-sync = { path = "../notes-sync" }
+axum = { version = "0.8", default-features = false, features = ["http1", "query", "tokio"] }
+clap = { version = "4.6", features = ["derive", "env"] }
+http-body-util = "0.1"
+# SQLite is built in, so the server is one file.
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tokio = { version = "1.44", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "time"] }
+tokio-util = { version = "0.7", features = ["io"] }

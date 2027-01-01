@@ -1,0 +1,897 @@
+// The blocks of a page. Rust has placed and measured everything; this only draws it.
+// `BlockBack` is what is drawn. `BlockFront` holds the parts that can be clicked, and lies above
+// the area that takes the mouse for the text.
+
+import { PageIcon } from "page-icon.slint";
+import { Motion, Theme } from "theme.slint";
+import { Icon, Icons } from "icons.slint";
+import { IconButton } from "parts.slint";
+import { TickBox } from "tick.slint";
+import { TableBlock, TableView } from "table.slint";
+import { DatabaseBlock, DatabaseView } from "database.slint";
+import { CodeOptions, MediaMark, PdfBlock, PdfView, Pic, PicImage, ServiceMark } from "rich.slint";
+
+// The parts beyond text that a block can have.
+export enum Extra { none, code, todo, toggle, callout, picture, file, bookmark, page-link, table, database, unknown }
+
+// One piece of text with a single style, already placed by the layout code.
+export struct Frag {
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    text: string,
+    size: length,
+    weight: int,
+    italic: bool,
+    mono: bool,
+    // A heading: it has a font of its own.
+    head: bool,
+    ink: color,
+}
+
+// Any coloured box: bullet, code background, underline, selection.
+// A letter that was just typed: covered for one frame, then it clears.
+export struct Ink {
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    on: bool,
+}
+
+export struct Deco {
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    radius: length,
+    fill: color,
+    line: color,
+    line-w: length,
+}
+
+// Equations, code options, link cards, media and PDF: see rich.slint.
+export struct RichView {
+    pics: [Pic],
+    // Line numbers of code.
+    numbers: [Frag],
+    // Code without line wrap: its text and selection, seen through a window that is `shift` along.
+    clip: bool,
+    clip-x: length,
+    clip-w: length,
+    shift: length,
+    frags: [Frag],
+    marks: [Deco],
+    // See CodeOptions.
+    preview: int,
+    wrap: bool,
+    lines: bool,
+    // See ServiceMark. `address` is empty for a site that is not known.
+    service: int,
+    address: string,
+    // See MediaMark.
+    media: int,
+    pdf: PdfView,
+}
+
+export struct BlockView {
+    id: int,
+    shown: bool,
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    frags: [Frag],
+    decos: [Deco],
+    marks: [Deco],
+    label: string,
+    // Selected as a whole.
+    picked: bool,
+    // The change that is shown now came from the mouse, so it may move.
+    glide: bool,
+    // The box of this to-do was clicked a moment ago.
+    ticked: bool,
+    // New on the screen: fades in from the next frame on.
+    fresh: bool,
+    extra: Extra,
+    // How high the first line of a toggle is.
+    lead: length,
+    // A ticked to-do, a closed toggle, code that was just copied.
+    on: bool,
+    title: string,
+    note: string,
+    icon: int,
+    picture: image,
+    // The part of the picture that shows, from 0 to 1.
+    crop-x: float,
+    crop-y: float,
+    crop-w: float,
+    crop-h: float,
+    // The line below a picture.
+    caption: string,
+    // The picture is a whiteboard on another page, whose name is `title`.
+    board: bool,
+    table: TableView,
+    database: DatabaseView,
+    rich: RichView,
+    // Not 0 while the caret should go into the cells: from above (1) or from below (-1).
+    enter: int,
+}
+
+component DecoBox inherits Rectangle {
+    in property <Deco> deco;
+    x: root.deco.x;
+    y: root.deco.y;
+    width: root.deco.w;
+    height: root.deco.h;
+    background: root.deco.fill;
+    border-radius: root.deco.radius;
+    border-width: root.deco.line-w;
+    border-color: root.deco.line;
+}
+
+// What src/player.rs plays now.
+export global Player {
+    // The id of its block, or -1.
+    in property <int> block: -1;
+    in property <bool> playing;
+    in property <float> part;
+    in property <string> time;
+    callback seek(part: float);
+}
+
+// Over the card of a sound file.
+component Sound inherits Rectangle {
+    in property <BlockView> block;
+    callback press;
+    property <bool> here: Player.block == root.block.id;
+    Rectangle {
+        x: 7px;
+        y: (parent.height - 28px) / 2;
+        width: 28px;
+        height: 28px;
+        accessible-role: button;
+        accessible-label: (root.here && Player.playing ? "Pause " : "Play ") + root.block.title;
+        accessible-action-default => { root.press(); }
+        Rectangle {
+            border-radius: 14px;
+            background: Theme.accent;
+            opacity: touch.has-hover ? 0.88 : 1;
+            transform-scale: touch.pressed && !Motion.still ? 0.9 : 1;
+            animate opacity { duration: Theme.hover-in; easing: ease-out; }
+            animate transform-scale { duration: Theme.tick; easing: Theme.ease; }
+            Icon {
+                x: root.here && Player.playing ? 7px : 8px;
+                y: 7px;
+                size: 14px;
+                source: root.here && Player.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg");
+                tint: Theme.on-accent;
+            }
+        }
+        touch := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => {
+                Motion.pointer = true;
+                root.press();
+            }
+        }
+    }
+    if root.here: Rectangle {
+        x: 0px;
+        y: parent.height - 9px;
+        width: parent.width;
+        height: 9px;
+        Rectangle {
+            x: 6px;
+            y: line.has-hover || line.pressed ? 2px : 4px;
+            width: parent.width - 12px;
+            height: line.has-hover || line.pressed ? 5px : 3px;
+            animate y, height { duration: Theme.tick; easing: Theme.ease; }
+            border-radius: self.height / 2;
+            background: Theme.raised;
+            Rectangle {
+                x: 0px;
+                width: parent.width * clamp(Player.part, 0, 1);
+                animate width { duration: 200ms; easing: linear; enabled: Player.playing; }
+                border-radius: self.height / 2;
+                background: Theme.accent;
+            }
+        }
+        line := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => { Player.seek((self.mouse-x - 6px) / max(1px, self.width - 12px)); }
+        }
+    }
+    if root.here: Text {
+        x: parent.width - self.width - 14px;
+        y: 4px;
+        text: Player.time;
+        font-size: 11px;
+        color: Theme.muted;
+    }
+}
+
+component FragText inherits Text {
+    in property <Frag> frag;
+    // The text of a ticked to-do dims while the tick is drawn.
+    in property <bool> moving;
+    animate color { duration: 150ms; easing: ease-out; enabled: root.moving; }
+    x: root.frag.x;
+    y: root.frag.y;
+    width: root.frag.w;
+    height: root.frag.h;
+    text: root.frag.text;
+    font-family: root.frag.mono ? Theme.mono : root.frag.head ? Theme.head-font : Theme.page-font;
+    letter-spacing: root.frag.head ? root.frag.size * Theme.head-track : 0px;
+    font-size: root.frag.size;
+    font-weight: root.frag.weight;
+    font-italic: root.frag.italic;
+    color: root.frag.ink;
+    // The block around it carries the text for screen readers.
+    accessible-role: none;
+}
+
+// Files, bookmarks and links to pages.
+component Card inherits Rectangle {
+    in property <BlockView> block;
+    property <bool> two-lines: root.block.extra == Extra.bookmark;
+    property <bool> known: root.two-lines && root.block.rich.address != "";
+    property <length> left: root.block.extra == Extra.page-link ? 24px : root.known ? 62px : 40px;
+    if root.known: ServiceMark {
+        x: 13px;
+        y: (parent.height - self.height) / 2;
+        service: root.block.rich.service;
+    }
+    if root.block.rich.media > 0: MediaMark {
+        x: 14px;
+        y: (parent.height - self.height) / 2;
+        media: root.block.rich.media;
+    }
+    if root.block.extra == Extra.page-link: PageIcon {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        size: 20px;
+        tile: true;
+        icon: root.block.icon;
+    }
+    if root.block.extra != Extra.page-link && !root.known && root.block.rich.media == 0: Icon {
+        x: 14px;
+        y: (parent.height - self.height) / 2;
+        source: root.block.extra == Extra.file ? Icons.paperclip
+            : root.block.extra == Extra.bookmark ? Icons.bookmark : Icons.info;
+    }
+    title := Text {
+        x: root.left;
+        y: root.two-lines ? 11px : (parent.height - self.height) / 2;
+        width: min(self.preferred-width, max(0px, parent.width - root.left - (root.two-lines ? 12px : note.width + 24px)));
+        text: root.block.title;
+        overflow: elide;
+        font-size: root.block.extra == Extra.page-link ? 15px : 14px;
+        color: Theme.text;
+        accessible-role: none;
+    }
+    if root.block.extra == Extra.page-link: Rectangle {
+        x: root.left;
+        y: title.y + title.height;
+        width: title.width;
+        height: 1px;
+        background: Theme.faint;
+    }
+    note := Text {
+        x: root.two-lines ? root.left : parent.width - self.width - 14px;
+        y: root.two-lines ? 33px : (parent.height - self.height) / 2;
+        width: root.two-lines ? max(0px, parent.width - root.left - 12px) : self.preferred-width;
+        text: root.known ? root.block.note + "  " + root.block.rich.address : root.block.note;
+        overflow: elide;
+        font-size: 12px;
+        color: Theme.muted;
+        accessible-role: none;
+    }
+}
+
+export component BlockBack inherits Rectangle {
+    in property <BlockView> block;
+    in property <bool> pointed;
+    if root.block.picked: Rectangle {
+        x: -4px;
+        y: -3px;
+        width: parent.width + 8px;
+        height: parent.height + 6px;
+        border-radius: 6px;
+        background: Theme.picked;
+    }
+    for d in root.block.decos: DecoBox { deco: d; }
+    if root.block.extra == Extra.picture && root.block.caption != "": Text {
+        x: 0px;
+        y: parent.height - 22px;
+        width: parent.width;
+        height: 18px;
+        text: root.block.caption;
+        overflow: elide;
+        horizontal-alignment: center;
+        font-size: 13px;
+        color: Theme.muted;
+    }
+    if root.block.extra == Extra.picture: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height - (root.block.caption == "" ? 0px : 28px);
+        border-radius: 6px;
+        clip: true;
+        background: root.block.picture.width > 0 ? transparent : Theme.surface1;
+        Image {
+            x: -root.block.crop-x * self.width;
+            y: -root.block.crop-y * self.height;
+            width: parent.width / max(0.01, root.block.crop-w);
+            height: parent.height / max(0.01, root.block.crop-h);
+            source: root.block.picture;
+            image-fit: contain;
+            accessible-role: image;
+            accessible-label: root.block.title;
+        }
+        Text {
+            visible: root.block.picture.width == 0;
+            x: 14px;
+            y: 12px;
+            text: root.block.note;
+            font-size: 13px;
+            color: Theme.muted;
+        }
+        if root.block.board: Rectangle {
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: root.pointed ? Theme.border-focus : Theme.border-strong;
+            animate border-color { duration: Theme.hover-in; easing: ease-out; }
+        }
+        // The name of the whiteboard, which a click opens.
+        if root.block.board && root.block.title != "": Rectangle {
+            x: 10px;
+            y: parent.height - 38px;
+            width: min(board-name.preferred-width + 42px, parent.width - 20px);
+            height: 28px;
+            border-radius: 7px;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            background: root.pointed ? Theme.raised : Theme.popover;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+            Icon {
+                x: 9px;
+                y: 7px;
+                size: 14px;
+                source: @image-url("icons/shapes.svg");
+                tint: Theme.text;
+            }
+            board-name := Text {
+                x: 31px;
+                width: parent.width - 41px;
+                height: parent.height;
+                vertical-alignment: center;
+                overflow: elide;
+                text: root.block.title;
+                font-size: 13px;
+                color: Theme.text;
+            }
+        }
+    }
+    if (root.block.extra == Extra.file && !root.block.rich.pdf.on) || root.block.extra == Extra.bookmark || root.block.extra == Extra.page-link || root.block.extra == Extra.unknown: Card {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        block: root.block;
+    }
+    if root.block.extra == Extra.todo: TickBox {
+        x: 0px;
+        y: 11.5px * Theme.text-scale - 7.5px;
+        on: root.block.on;
+        moving: root.block.ticked;
+    }
+    for m in root.block.marks: DecoBox { deco: m; }
+    for f in root.block.frags: FragText { frag: f; moving: root.block.extra == Extra.todo && root.block.ticked; }
+    for p in root.block.rich.pics: PicImage { pic: p; }
+    for n in root.block.rich.numbers: FragText { frag: n; }
+    if root.block.rich.clip: Rectangle {
+        x: root.block.rich.clip-x;
+        y: 0px;
+        width: root.block.rich.clip-w;
+        height: parent.height;
+        clip: true;
+        Rectangle {
+            x: -root.block.rich.clip-x - root.block.rich.shift;
+            y: 0px;
+            for m in root.block.rich.marks: DecoBox { deco: m; }
+            for f in root.block.rich.frags: FragText { frag: f; }
+        }
+    }
+}
+
+// One corner of a picture. Pulling it keeps the shape of the picture.
+component Corner inherits Rectangle {
+    in property <bool> right;
+    in property <bool> bottom;
+    in property <length> picture-w;
+    in property <length> picture-h;
+    // How much of the pull the corner itself follows: half, for a picture in the middle.
+    in property <float> share: 1;
+    out property <bool> held: area.pressed;
+    callback resize(width: int);
+    x: (root.right ? root.picture-w : 0px) - self.width / 2;
+    y: (root.bottom ? root.picture-h : 0px) - self.height / 2;
+    width: 20px;
+    height: 20px;
+    Rectangle {
+        width: area.has-hover || area.pressed ? 13px : 10px;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: 2px;
+        border-color: Theme.accent;
+        background: Theme.page;
+        animate width { duration: Theme.hover-in; easing: ease-out; }
+    }
+    area := TouchArea {
+        mouse-cursor: root.right == root.bottom ? MouseCursor.nwse-resize : MouseCursor.nesw-resize;
+        moved => {
+            Motion.pointer = false;
+            // The corner comes along, so this is only the way since the last time, along the
+            // line between two corners.
+            root.resize(round((root.picture-w + root.picture-w / 1px
+                * (((self.mouse-x - self.pressed-x) * (root.right ? 1 : -1) / root.share) / 1px * (root.picture-w / 1px)
+                    + ((self.mouse-y - self.pressed-y) * (root.bottom ? 1 : -1)) / 1px * (root.picture-h / 1px))
+                / ((root.picture-w / 1px) * (root.picture-w / 1px) + (root.picture-h / 1px) * (root.picture-h / 1px)) * 1px) / 1px));
+        }
+    }
+}
+
+component ScaleButton inherits Rectangle {
+    in property <string> label;
+    callback clicked;
+    height: 26px;
+    border-radius: 5px;
+    background: area.has-hover ? Theme.hover : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    transform-scale: area.pressed && !Motion.still ? 0.97 : 1;
+    animate transform-scale { duration: Theme.press; easing: Theme.ease; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Text {
+        text: root.label;
+        font-size: 12px;
+        color: area.has-hover ? Theme.text : Theme.muted;
+        accessible-role: none;
+    }
+    area := TouchArea {
+        clicked => {
+            Motion.pointer = true;
+            root.clicked();
+        }
+    }
+}
+
+// For a picture that is selected or under the pointer: corners and an edge to pull it larger or
+// smaller. When it is selected, also its size, its place and its caption.
+component PictureTools inherits Rectangle {
+    in property <BlockView> block;
+    callback act(name: string);
+    callback action(name: string, value: int);
+    // Left, top, width and height in thousandths of what shows now.
+    callback crop(part: string);
+    property <bool> cutting;
+    // What is cut off on each side, from 0 to 1.
+    property <float> cut-l;
+    property <float> cut-t;
+    property <float> cut-r;
+    property <float> cut-b;
+    property <bool> right: root.block.icon == 2;
+    property <float> share: root.block.icon == 1 ? 0.5 : 1;
+    property <length> picture-h: root.height - (root.block.caption == "" ? 0px : 28px);
+    property <float> shown;
+    init => { root.shown = 1; }
+    opacity: root.shown;
+    animate opacity { duration: 120ms; easing: ease-out; }
+
+    if root.block.picked: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: root.picture-h;
+        border-radius: 6px;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+    Rectangle {
+        x: root.right ? -5px : parent.width - 5px;
+        y: 16px;
+        width: 10px;
+        height: root.picture-h - 32px;
+        Rectangle {
+            width: 4px;
+            height: max(0px, min(48px, parent.height / 2));
+            border-radius: 2px;
+            background: grip.has-hover || grip.pressed ? Theme.accent : Theme.page;
+            border-width: 1px;
+            border-color: Theme.accent;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+        }
+        grip := TouchArea {
+            mouse-cursor: MouseCursor.ew-resize;
+            moved => {
+                // The edge comes along, so this is only the way since the last time. A picture
+                // in the middle grows on both sides.
+                Motion.pointer = false;
+                root.action("width", round((root.width + (self.mouse-x - self.pressed-x) * (root.right ? -1 : 1) / root.share) / 1px));
+            }
+        }
+    }
+    tl := Corner { picture-w: root.width; picture-h: root.picture-h; share: root.share; resize(w) => { root.action("width", w); } }
+    tr := Corner { right: true; picture-w: root.width; picture-h: root.picture-h; share: root.share; resize(w) => { root.action("width", w); } }
+    bl := Corner { bottom: true; picture-w: root.width; picture-h: root.picture-h; share: root.share; resize(w) => { root.action("width", w); } }
+    br := Corner { right: true; bottom: true; picture-w: root.width; picture-h: root.picture-h; share: root.share; resize(w) => { root.action("width", w); } }
+
+    if grip.pressed || tl.held || tr.held || bl.held || br.held: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: root.picture-h - 34px;
+        width: size.preferred-width + 16px;
+        height: 24px;
+        border-radius: 6px;
+        background: #000000b0;
+        size := Text {
+            text: round(root.width / 1px) + " × " + round(root.picture-h / 1px);
+            font-size: 12px;
+            color: white;
+        }
+    }
+    if root.cutting && root.block.picked: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: root.picture-h;
+        property <length> l: self.width * root.cut-l;
+        property <length> t: self.height * root.cut-t;
+        property <length> r: self.width * root.cut-r;
+        property <length> b: self.height * root.cut-b;
+        TouchArea { }
+        // What goes is dark.
+        Rectangle { x: 0px; y: 0px; width: parent.width; height: parent.t; background: #00000090; }
+        Rectangle { x: 0px; y: parent.height - parent.b; width: parent.width; height: parent.b; background: #00000090; }
+        Rectangle { x: 0px; y: parent.t; width: parent.l; height: parent.height - parent.t - parent.b; background: #00000090; }
+        Rectangle { x: parent.width - parent.r; y: parent.t; width: parent.r; height: parent.height - parent.t - parent.b; background: #00000090; }
+        Rectangle {
+            x: parent.l;
+            y: parent.t;
+            width: parent.width - parent.l - parent.r;
+            height: parent.height - parent.t - parent.b;
+            border-width: 2px;
+            border-color: white;
+            for third in 2: Rectangle {
+                x: parent.width * (third + 1) / 3;
+                width: 1px;
+                background: #ffffff60;
+            }
+            for third in 2: Rectangle {
+                y: parent.height * (third + 1) / 3;
+                height: 1px;
+                background: #ffffff60;
+            }
+        }
+        TouchArea {
+            x: parent.l - 8px;
+            width: 16px;
+            mouse-cursor: MouseCursor.ew-resize;
+            moved => { root.cut-l = clamp(root.cut-l + (self.mouse-x - self.pressed-x) / parent.width, 0, 0.95 - root.cut-r); }
+        }
+        TouchArea {
+            x: parent.width - parent.r - 8px;
+            width: 16px;
+            mouse-cursor: MouseCursor.ew-resize;
+            moved => { root.cut-r = clamp(root.cut-r - (self.mouse-x - self.pressed-x) / parent.width, 0, 0.95 - root.cut-l); }
+        }
+        TouchArea {
+            y: parent.t - 8px;
+            height: 16px;
+            mouse-cursor: MouseCursor.ns-resize;
+            moved => { root.cut-t = clamp(root.cut-t + (self.mouse-y - self.pressed-y) / parent.height, 0, 0.95 - root.cut-b); }
+        }
+        TouchArea {
+            y: parent.height - parent.b - 8px;
+            height: 16px;
+            mouse-cursor: MouseCursor.ns-resize;
+            moved => { root.cut-b = clamp(root.cut-b - (self.mouse-y - self.pressed-y) / parent.height, 0, 0.95 - root.cut-t); }
+        }
+    }
+    if root.cutting && root.block.picked: Rectangle {
+        x: max(4px, (parent.width - self.width) / 2);
+        y: -42px;
+        width: 200px;
+        height: 32px;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        background: Theme.popover;
+        TouchArea { }
+        ScaleButton {
+            x: 3px;
+            y: 3px;
+            width: 58px;
+            label: "Cancel";
+            clicked => { root.cutting = false; }
+        }
+        ScaleButton {
+            x: 62px;
+            y: 3px;
+            width: 76px;
+            label: "All of it";
+            clicked => {
+                root.cutting = false;
+                root.action("uncrop", 0);
+            }
+        }
+        ScaleButton {
+            x: 139px;
+            y: 3px;
+            width: 58px;
+            label: "Crop";
+            clicked => {
+                root.cutting = false;
+                root.crop(round(root.cut-l * 1000) + " " + round(root.cut-t * 1000) + " " + round((1 - root.cut-l - root.cut-r) * 1000) + " " + round((1 - root.cut-t - root.cut-b) * 1000));
+            }
+        }
+    }
+    if root.block.picked && !root.cutting: Rectangle {
+        x: max(4px, (parent.width - self.width) / 2);
+        y: -42px;
+        width: 303px;
+        height: 32px;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        background: Theme.popover;
+        TouchArea { }
+        for part[i] in [25, 50, 75, 100]: ScaleButton {
+            x: 3px + i * 39px;
+            y: 3px;
+            width: 38px;
+            label: part + "%";
+            clicked => { root.action("scale", part); }
+        }
+        Rectangle {
+            x: 162px;
+            y: 7px;
+            width: 1px;
+            height: 18px;
+            background: Theme.border-strong;
+        }
+        for picture[i] in [Icons.align-left, Icons.align-center, Icons.align-right]: IconButton {
+            x: 166px + i * 27px;
+            y: 3px;
+            icon: picture;
+            on: root.block.icon == i;
+            tip: true;
+            label: i == 0 ? "On the left" : i == 1 ? "In the middle" : "On the right";
+            clicked => { root.action("align", i); }
+        }
+        IconButton {
+            x: 247px;
+            y: 3px;
+            icon: Icons.pencil;
+            tip: true;
+            label: "Caption";
+            clicked => { root.act("caption"); }
+        }
+        IconButton {
+            x: 274px;
+            y: 3px;
+            icon: @image-url("icons/crop.svg");
+            tip: true;
+            label: "Crop";
+            clicked => {
+                root.cut-l = 0;
+                root.cut-t = 0;
+                root.cut-r = 0;
+                root.cut-b = 0;
+                root.cutting = true;
+            }
+        }
+    }
+}
+
+export component BlockFront inherits Rectangle {
+    in property <BlockView> block;
+    // The pointer is on it, and it can be changed.
+    in property <bool> pointed;
+    // The part of the page that is on the screen, from the top of this block.
+    in property <length> view-top;
+    in property <length> view-height;
+    callback act(name: string, x: length, y: length);
+    callback action(name: string, a: int, b: int, text: string);
+    callback ask(name: string, a: float, b: float, text: string) -> int;
+    callback common-key(event: KeyEvent) -> bool;
+    callback leave(direction: int);
+
+    if root.block.extra == Extra.table: TableBlock {
+        property <int> from: root.block.enter;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        view: root.block.table;
+        view-top: root.view-top;
+        view-height: root.view-height;
+        action(name, a, b, text) => { root.action(name, a, b, text); }
+        ask(name, a, b, text) => { return root.ask(name, a, b, text); }
+        common-key(event) => { return root.common-key(event); }
+        leave(direction) => { root.leave(direction); }
+        init => { if self.from != 0 { self.enter(self.from); } }
+        changed from => { if self.from != 0 { self.enter(self.from); } }
+    }
+
+    if root.block.extra == Extra.database: DatabaseBlock {
+        property <int> from: root.block.enter;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        view: root.block.database;
+        view-top: root.view-top;
+        view-height: root.view-height;
+        action(name, a, b, text) => { root.action(name, a, b, text); }
+        ask(name, a, b, text) => { return root.ask(name, a, b, text); }
+        common-key(event) => { return root.common-key(event); }
+        leave(direction) => { root.leave(direction); }
+        init => { if self.from != 0 { self.enter(self.from); } }
+        changed from => { if self.from != 0 { self.enter(self.from); } }
+    }
+
+    if root.block.extra == Extra.picture && (root.block.picked || (root.pointed && root.block.picture.width > 0)): PictureTools {
+        width: parent.width;
+        height: parent.height;
+        block: root.block;
+        act(name) => { root.act(name, 0px, 0px); }
+        action(name, value) => { root.action(name, value, 0, ""); }
+        crop(part) => { root.action("crop", 0, 0, part); }
+    }
+    if root.block.extra == Extra.file && root.block.rich.media == 1: Sound {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        block: root.block;
+        press => { root.act("play", 0px, 0px); }
+    }
+    if root.block.extra == Extra.toggle && root.block.icon == 1: Rectangle {
+        x: 0px;
+        y: (root.block.lead - 20px) / 2;
+        width: 20px;
+        height: 20px;
+        accessible-role: button;
+        accessible-label: "Press: " + root.block.title;
+        accessible-action-default => { root.act("press", 0px, 0px); }
+        Rectangle {
+            border-radius: 6px;
+            background: add.has-hover ? Theme.accent : Theme.accent.with-alpha(0.16);
+            transform-scale: add.pressed && !Motion.still ? 0.86 : 1;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+            animate transform-scale { duration: Theme.tick; easing: Theme.ease; }
+            Icon {
+                x: 3px;
+                y: 3px;
+                size: 14px;
+                source: Icons.plus;
+                tint: add.has-hover ? Theme.on-accent : Theme.accent;
+            }
+        }
+        add := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => {
+                Motion.pointer = true;
+                root.act("press", 0px, 0px);
+            }
+        }
+    }
+    if root.block.extra == Extra.toggle && root.block.icon == 2: Icon {
+        x: parent.width - 22px;
+        y: (root.block.lead - 14px) / 2;
+        size: 14px;
+        source: Icons.menu[50];
+        tint: Theme.accent;
+        accessible-role: image;
+        accessible-label: "Synced block";
+    }
+    if root.block.extra == Extra.toggle && root.block.icon != 1: IconButton {
+        x: -2px;
+        y: (root.block.lead - 23px) / 2;
+        size: 23px;
+        icon: Icons.chevron-right;
+        turn: root.block.on ? 0deg : 90deg;
+        moving: root.block.glide;
+        label: root.block.on ? "Open" : "Close";
+        clicked => { root.act("fold", 0px, 0px); }
+    }
+    if root.block.extra == Extra.callout: IconButton {
+        x: 9px;
+        y: 11px + 11.5px * (Theme.text-scale - 1);
+        size: 26px;
+        icon: Icons.callout[root.block.icon];
+        label: "Change the icon";
+        clicked => { root.act("icon", 0px, 0px); }
+    }
+    if root.block.extra == Extra.file && root.block.rich.pdf.on: PdfBlock {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        view: root.block.rich.pdf;
+        name: root.block.title;
+        act(name) => { root.act(name, 0px, 0px); }
+        ask(name, a, b, text) => { return root.ask(name, a, b, text); }
+    }
+    if root.block.extra == Extra.code: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: 32px;
+        language := Rectangle {
+            x: 6px;
+            y: 5px;
+            width: name.width + 32px;
+            height: 24px;
+            border-radius: 6px;
+            background: language-area.has-hover ? Theme.raised : transparent;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+            accessible-role: button;
+            accessible-label: "Language: " + root.block.title;
+            accessible-action-default => { root.act("language", self.x, 32px); }
+            name := Text {
+                x: 8px;
+                y: (parent.height - self.height) / 2;
+                text: root.block.title;
+                font-size: 12px;
+                color: Theme.muted;
+                accessible-role: none;
+            }
+            Icon {
+                x: parent.width - 20px;
+                y: 6px;
+                size: 12px;
+                source: Icons.chevron-down;
+            }
+            language-area := TouchArea {
+                clicked => {
+                    Motion.pointer = true;
+                    root.act("language", language.x, 32px);
+                }
+            }
+        }
+        CodeOptions {
+            x: parent.width - 118px;
+            y: 4px;
+            preview: root.block.rich.preview;
+            wrap: root.block.rich.wrap;
+            lines: root.block.rich.lines;
+            act(name) => { root.act(name, 0px, 0px); }
+        }
+        copy := IconButton {
+            x: parent.width - 32px;
+            y: 4px;
+            icon: Icons.copy;
+            faded: root.block.on;
+            label: "Copy the code";
+            clicked => { root.act("copy", 0px, 0px); }
+        }
+        Image {
+            x: copy.x + 5px;
+            y: copy.y + 5px;
+            width: 16px;
+            height: 16px;
+            source: Icons.check;
+            colorize: Theme.tint-5;
+            opacity: root.block.on ? 1 : 0;
+            transform-scale: root.block.on ? 1 : 0.6;
+            animate opacity { duration: Theme.fade-in; easing: Theme.ease; }
+            animate transform-scale { duration: Theme.menu-in; easing: Theme.ease; }
+            accessible-role: none;
+        }
+    }
+}

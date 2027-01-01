@@ -1,0 +1,118 @@
+// The first thing on the screen while the notes open: the squiggle in the middle of an empty
+// window, as Paseo has its logo. It is written once, a light passes over it, and it makes room:
+// for the notes it fades, for the login page it goes to its place there.
+// Rust side: src/welcome.rs. The notes open behind it, so it costs no time of its own.
+
+import { Motion, Theme } from "theme.slint";
+import { Mark, Spot } from "logo.slint";
+
+export global SplashUi {
+    in-out property <bool> open;
+    // The notes or the login page are behind it: from here on it may go.
+    in property <bool> ready;
+}
+
+// The squiggle up to a point of its line: 0 nothing, 1 all of it.
+export component WrittenMark {
+    in property <float> along: 1;
+    in property <brush> ink: Theme.mark;
+    Path {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: Mark.shape;
+        fill: root.ink;
+        stroke-width: 0px;
+        visible: root.along >= 1;
+    }
+    // While it is written: short strokes, each as thick as the squiggle is there.
+    for spot[k] in root.along > 0 && root.along < 1 ? Mark.line : []: Path {
+        property <Spot> next: Mark.line[min(k + 1, Mark.line.length - 1)];
+        property <length> thick: root.width * spot.w / 100;
+        visible: k < root.along * (Mark.line.length - 1);
+        // A Path fits its drawing inside its own stroke, so it is a stroke larger than the box.
+        x: -thick / 2;
+        y: -thick / 2;
+        width: root.width + thick;
+        height: root.height + thick;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: "M" + spot.x + " " + spot.y + "L" + next.x + " " + next.y;
+        stroke: Theme.mark;
+        stroke-width: thick;
+        stroke-line-cap: round;
+    }
+}
+
+export component Splash inherits Rectangle {
+    // The login page is behind it, with the logo there.
+    in property <bool> to-login;
+    in property <length> place-y;
+    in property <length> place-size;
+    // The logo is still here and not on the login page.
+    out property <bool> holds: SplashUi.open;
+
+    property <bool> begun;
+    property <bool> leaving;
+    // Milliseconds. The line takes 700 of them, the light 500.
+    property <float> clock: root.begun ? 1200 : 0;
+    animate clock { duration: root.begun ? 1200ms : 0ms; }
+    property <float> written: Motion.still ? 1 : clamp(root.clock / 700, 0, 1);
+    property <float> light: Motion.still ? 0 : clamp((root.clock - 660) / 540, 0, 1);
+    property <float> dip: 0.47 * sin(180deg * root.light);
+    property <float> gone: root.leaving ? 1 : 0;
+    animate gone { duration: root.leaving ? (root.to-login && !Motion.still ? 380ms : 200ms) : 0ms; easing: Theme.ease; }
+    property <float> way: root.to-login && !Motion.still ? root.gone : 0;
+
+    visible: SplashUi.open;
+    // Timers and not the clock: the way to the notes must not depend on frames being drawn.
+    // The first one waits until the first picture of the notes is done, which would eat the start.
+    Timer {
+        interval: 16ms;
+        running: SplashUi.open && SplashUi.ready && !root.begun;
+        triggered => { root.begun = root.clock >= 0; }
+    }
+    Timer {
+        interval: Motion.still ? 500ms : 1220ms;
+        running: root.begun && !root.leaving;
+        triggered => { root.leaving = root.gone >= 0; }
+    }
+    Timer {
+        interval: root.to-login ? 390ms : 210ms;
+        running: root.leaving && SplashUi.open;
+        triggered => { SplashUi.open = false; }
+    }
+
+    // Nothing behind it can be hit, and a click shortens it.
+    TouchArea {
+        enabled: SplashUi.open;
+        clicked => { if SplashUi.ready { root.begun = true; root.leaving = root.gone >= 0; } }
+        scroll-event(event) => { return EventResult.accept; }
+    }
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        background: Theme.page;
+        opacity: 1 - root.gone;
+    }
+    WrittenMark {
+        property <length> size: 96px + (root.place-size - 96px) * root.way;
+        x: (root.width - self.size) / 2;
+        y: (root.height - self.size) / 2 + (root.place-y + root.place-size / 2 - root.height / 2) * root.way;
+        width: self.size;
+        height: self.size;
+        opacity: root.to-login && !Motion.still ? 1 : 1 - root.gone;
+        along: root.written * root.written * (3 - 2 * root.written);
+        ink: root.light <= 0 || root.light >= 1 ? Theme.mark : @linear-gradient(90deg,
+            Theme.mark 0%,
+            Theme.mark.with-alpha(1 - root.dip) clamp(root.light - 0.16, 0, 1),
+            Theme.mark clamp(root.light, 0, 1),
+            Theme.mark.with-alpha(1 - root.dip) clamp(root.light + 0.16, 0, 1),
+            Theme.mark 100%);
+        accessible-role: image;
+        accessible-label: "Squiggle";
+    }
+}

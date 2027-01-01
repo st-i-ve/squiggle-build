@@ -1,0 +1,968 @@
+// The settings. Rust hands over the sections and their lines (src/shell/settings.rs), so a new
+// setting needs no change here.
+
+import { AboutSlint } from "std-widgets.slint";
+import { Entrance, Motion, Theme } from "theme.slint";
+import { Icon, Icons } from "icons.slint";
+import { ShellIcons } from "shell-icons.slint";
+import { IconButton } from "parts.slint";
+import { Grab, MenuCard } from "menu.slint";
+import { Host } from "host.slint";
+import { Segments, Switch } from "controls.slint";
+import { Avatar, Face } from "account.slint";
+import { ImportCards } from "import.slint";
+import { SoftInput } from "field.slint";
+
+export enum SettingKind {
+    // A heading above the lines that follow.
+    title,
+    // Words only.
+    note,
+    // On or off.
+    toggle,
+    // One of a few, side by side.
+    choice,
+    // One of many, in a menu.
+    menu,
+    // One of a few colours, side by side as round spots.
+    colors,
+    // How the chosen fonts look together.
+    sample,
+    // Does something. `value` is what the button says.
+    button,
+    // A shortcut. `value` is the keys.
+    keys,
+    // The mark that Slint's licence asks for.
+    slint,
+    // A large picture to change, with a name beside it. `name`: person or space.
+    person,
+    // A line to type in. `on`: a password.
+    field,
+    // A workspace of the list. `value` and `more` are its two buttons, `on` the one in this window.
+    space,
+    // Where files are let go, and a card for each app that pages can come from.
+    imports,
+}
+
+export struct SettingRow {
+    kind: SettingKind,
+    name: string,
+    label: string,
+    note: string,
+    value: string,
+    on: bool,
+    options: [string],
+    // One for each option. The first is drawn half black, half white.
+    colors: [color],
+    // The options are fonts: each is written in its own, with a page to try them on beside the menu.
+    // 1: for the text, 2: for headings.
+    fonts: int,
+    index: int,
+    danger: bool,
+    // The second button.
+    more: string,
+    picture: image,
+    pictured: bool,
+    letter: string,
+}
+
+export struct SettingSection {
+    label: string,
+    // -1: the user's picture.
+    icon: int,
+    // The heading above it, if it is the first of a group.
+    group: string,
+    y: length,
+}
+
+export global SettingsUi {
+    in property <[SettingSection]> sections;
+    in property <length> sections-h;
+    // -1: lines from all of them, that were looked for.
+    in property <int> section;
+    in property <[SettingRow]> rows;
+    // The line the keyboard is on, or -1.
+    in-out property <int> current: -1;
+    callback pick-section(index: int);
+    // `index` is the chosen option, or 1 for on and 0 for off.
+    callback change(name: string, index: int);
+    callback press(name: string);
+    callback search(text: string);
+    // Rust opened a section: what was looked for goes.
+    in-out property <int> cleared;
+    public function clear-search() { root.cleared += 1; }
+    // Every letter in a field, and Enter or the end of typing in it.
+    callback typed(name: string, text: string);
+    callback entered(name: string, text: string);
+}
+
+component WordButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> menu;
+    in property <bool> danger;
+    callback clicked;
+    width: word.preferred-width + (root.menu ? 46px : 28px);
+    height: 32px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    background: area.pressed ? Theme.selected : area.has-hover ? Theme.hover : Theme.surface1;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    transform-scale: area.pressed && !Motion.still ? 0.97 : 1;
+    animate transform-scale { duration: Theme.press; easing: Theme.ease; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    word := Text {
+        x: 14px;
+        height: parent.height;
+        vertical-alignment: center;
+        text: root.label;
+        font-size: 13px;
+        color: root.danger ? Theme.danger : Theme.text;
+        accessible-role: none;
+    }
+    if root.menu: Icon {
+        x: parent.width - 24px;
+        y: 9px;
+        size: 14px;
+        source: Icons.chevron-down;
+    }
+    area := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            Motion.pointer = true;
+            root.clicked();
+        }
+    }
+}
+
+// A small page that shows two fonts together. Empty: the ones that are on.
+component FontSample inherits Rectangle {
+    in property <string> head;
+    in property <string> body;
+    in property <length> pad: 18px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.page;
+    clip: true;
+    accessible-role: none;
+    title := Text {
+        x: root.pad;
+        y: 14px;
+        width: parent.width - 2 * root.pad;
+        overflow: elide;
+        text: "Morning pages";
+        font-family: root.head == "" ? Theme.head-font : root.head;
+        font-size: 22px * Theme.text-scale;
+        font-weight: 700;
+        letter-spacing: root.head == "" ? 22px * Theme.text-scale * Theme.head-track : 0px;
+        color: Theme.text;
+    }
+    words := Text {
+        x: root.pad;
+        y: title.y + title.preferred-height + 8px;
+        width: parent.width - 2 * root.pad;
+        wrap: word-wrap;
+        text: "The quick brown fox jumps over the lazy dog, then stops to write it down.";
+        font-family: root.body == "" ? Theme.page-font : root.body;
+        font-size: 15px * Theme.text-scale;
+        color: Theme.text;
+    }
+    Text {
+        x: root.pad;
+        y: words.y + words.preferred-height + 8px;
+        width: parent.width - 2 * root.pad;
+        overflow: elide;
+        text: "0123456789  (?!) & @ %";
+        font-family: words.font-family;
+        font-size: words.font-size;
+        color: Theme.muted;
+    }
+}
+
+// Round spots, one of which is on.
+component Spots inherits Rectangle {
+    in property <SettingRow> item;
+    callback pick(index: int);
+    width: root.item.colors.length * 30px;
+    height: 30px;
+    for color[i] in root.item.colors: spot := Rectangle {
+        property <bool> on: i == root.item.index;
+        x: i * 30px;
+        width: 30px;
+        height: 30px;
+        accessible-role: radio-button;
+        accessible-label: root.item.options[i];
+        accessible-checkable: true;
+        accessible-checked: self.on;
+        accessible-action-default => { root.pick(i); }
+        Rectangle {
+            width: 26px;
+            height: 26px;
+            border-radius: 13px;
+            border-width: 2px;
+            border-color: spot.on ? (i == 0 ? Theme.text : color) : transparent;
+            transform-scale: spot.on || Motion.still ? 1 : 0.8;
+            animate transform-scale { duration: Theme.move; easing: Theme.ease; }
+        }
+        disc := Rectangle {
+            width: 18px;
+            height: 18px;
+            border-radius: 9px;
+            background: i == 0 ? @linear-gradient(90deg, #111113 50%, #ffffff 50%) : color;
+            border-width: i == 0 ? 1px : 0px;
+            border-color: Theme.faint;
+            transform-scale: touch.pressed && !Motion.still ? 0.88 : touch.has-hover && !spot.on && !Motion.still ? 1.12 : 1;
+            animate transform-scale { duration: Theme.press; easing: Theme.ease; }
+        }
+        touch := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => {
+                Motion.pointer = true;
+                root.pick(i);
+            }
+        }
+    }
+}
+
+// A field with a border.
+component Box inherits Rectangle {
+    in property <string> value;
+    in property <string> label;
+    in property <bool> secret;
+    // Where the keyboard goes back to.
+    callback done;
+    callback typed(text: string);
+    callback entered(text: string);
+    height: 34px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.border-focus : area.has-hover ? Theme.border-focus : Theme.border-strong;
+    background: Theme.dark ? Theme.surface1 : Theme.page;
+    public function enter() { input.focus(); }
+    area := TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+    changed value => { if !input.has-focus { input.text = root.value; } }
+    input := SoftInput {
+        x: 11px;
+        y: 5px;
+        width: parent.width - 22px;
+        height: 24px;
+        behind: Theme.dark ? Theme.surface1 : Theme.page;
+        input-type: root.secret ? InputType.password : InputType.text;
+        label: root.label;
+        init => { self.text = root.value; }
+        edited => { root.typed(self.text); }
+        accepted => {
+            root.entered(self.text);
+            root.done();
+        }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                self.text = root.value;
+                root.done();
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+        changed has-focus => {
+            // Clicking elsewhere keeps what was typed. An empty name goes back to the old one.
+            if !self.has-focus && !root.secret {
+                if self.text != root.value { root.entered(self.text); }
+                if self.text == "" { self.text = root.value; }
+            }
+        }
+    }
+}
+
+// Words that do something, without a frame.
+component WordLink inherits Rectangle {
+    in property <string> label;
+    in property <bool> danger;
+    callback clicked;
+    width: words.preferred-width + 12px;
+    height: 24px;
+    border-radius: 6px;
+    background: area.pressed ? Theme.selected : area.has-hover ? Theme.raised : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    words := Text {
+        x: 6px;
+        height: parent.height;
+        vertical-alignment: center;
+        text: root.label;
+        font-size: 13px;
+        color: root.danger ? Theme.danger : area.has-hover ? Theme.text : Theme.muted;
+        accessible-role: none;
+    }
+    area := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            Motion.pointer = true;
+            root.clicked();
+        }
+    }
+}
+
+// The picture of the user or of the workspace, and the name.
+component Person inherits Rectangle {
+    in property <SettingRow> item;
+    callback press(name: string);
+    callback entered(text: string);
+    callback done;
+    property <bool> person: root.item.name == "person";
+    spot := Rectangle {
+        x: 0px;
+        y: 10px;
+        width: 72px;
+        height: 72px;
+        transform-scale: area.pressed && !Motion.still ? 0.97 : 1;
+        animate transform-scale { duration: Theme.press; easing: Theme.ease; }
+        accessible-role: button;
+        accessible-label: "Change the picture";
+        accessible-action-default => { root.press("picture:" + root.item.name); }
+        face := Face {
+            size: 72px;
+            round: root.person;
+            picture: root.item.picture;
+            pictured: root.item.pictured;
+            letter: root.item.letter;
+            strong: root.person && root.item.letter != "";
+        }
+        // Says that it can be changed.
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            border-radius: face.border-radius;
+            background: #00000088;
+            opacity: area.has-hover ? 1 : 0;
+            animate opacity { duration: Theme.hover-in; easing: ease-out; }
+            Icon {
+                size: 20px;
+                source: ShellIcons.camera;
+                tint: #ffffff;
+            }
+        }
+        area := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => {
+                Motion.pointer = true;
+                root.press("picture:" + root.item.name);
+            }
+        }
+    }
+    if root.item.on: Text {
+        x: 92px;
+        y: 8px;
+        text: root.item.label;
+        font-size: 12px;
+        color: Theme.muted;
+    }
+    if root.item.on: Box {
+        x: 92px;
+        y: 26px;
+        width: min(300px, parent.width - 92px);
+        value: root.item.value;
+        label: root.item.label;
+        entered(text) => { root.entered(text); }
+        done => { root.done(); }
+    }
+    change := WordLink {
+        x: 92px - 6px;
+        y: root.item.on ? 64px : 34px;
+        label: root.item.pictured ? "Change picture" : "Add a picture";
+        clicked => { root.press("picture:" + root.item.name); }
+    }
+    if root.item.pictured: WordLink {
+        x: change.x + change.width + 4px;
+        y: change.y;
+        label: "Remove";
+        clicked => { root.press("no-picture:" + root.item.name); }
+    }
+}
+
+// One of the workspaces.
+component SpaceSetting inherits Rectangle {
+    in property <SettingRow> item;
+    callback press(name: string);
+    property <bool> removed: root.item.value == "Put back";
+    Face {
+        x: 0px;
+        y: 10px;
+        size: 32px;
+        picture: root.item.picture;
+        pictured: root.item.pictured;
+        letter: root.item.letter;
+        opacity: root.removed ? 0.5 : 1;
+    }
+    Text {
+        x: 44px;
+        y: root.item.note == "" ? 17px : 8px;
+        width: parent.width - 44px - buttons.width - 12px;
+        overflow: elide;
+        text: root.item.label;
+        font-size: 14px;
+        color: root.removed ? Theme.muted : Theme.text;
+    }
+    Text {
+        x: 44px;
+        y: 28px;
+        width: parent.width - 44px - buttons.width - 12px;
+        overflow: elide;
+        text: root.item.on ? "Open now · " + root.item.note : root.item.note;
+        font-size: 12px;
+        color: Theme.muted;
+    }
+    buttons := Rectangle {
+        property <length> first: root.item.value == "" ? 0px : main.width;
+        property <length> second: root.item.more == "" ? 0px : other.width + 8px;
+        x: parent.width - self.width;
+        width: self.first + self.second;
+        height: parent.height;
+        main := WordButton {
+            visible: root.item.value != "";
+            x: parent.width - self.width;
+            y: 10px;
+            label: root.item.value;
+            clicked => { root.press((root.removed ? "space-back:" : "space-open:") + root.item.name); }
+        }
+        other := WordLink {
+            visible: root.item.more != "";
+            x: 0px;
+            y: 14px;
+            label: root.item.more;
+            danger: root.removed;
+            clicked => { root.press((root.removed ? "space-delete:" : "space-remove:") + root.item.name); }
+        }
+    }
+}
+
+component Line inherits Rectangle {
+    in property <SettingRow> item;
+    in property <bool> lit;
+    callback change(index: int);
+    callback press;
+    // The same for a line with more than one button.
+    callback press-one(name: string);
+    callback done;
+
+    public function show-menu() { popup.show(); }
+
+    property <length> cards-h: 380px;
+    property <bool> two: root.item.note != "" && root.plain;
+    property <bool> plain: root.item.kind == SettingKind.toggle || root.item.kind == SettingKind.choice || root.item.kind == SettingKind.menu
+        || root.item.kind == SettingKind.colors || root.item.kind == SettingKind.button || root.item.kind == SettingKind.keys || root.item.kind == SettingKind.field;
+    height: root.item.kind == SettingKind.title ? 40px
+        : root.item.kind == SettingKind.person ? 96px
+        : root.item.kind == SettingKind.space ? 52px
+        : root.item.kind == SettingKind.imports ? root.cards-h
+        : root.item.kind == SettingKind.field ? 44px
+        : root.item.kind == SettingKind.note ? note.preferred-height + 16px
+        : root.item.kind == SettingKind.keys ? 34px
+        : root.item.kind == SettingKind.slint ? 130px
+        : root.item.kind == SettingKind.sample ? 82px + 62px * Theme.text-scale
+        : root.two ? 38px + under.preferred-height : 52px;
+
+    if root.lit: Rectangle {
+        x: -10px;
+        width: parent.width + 20px;
+        height: parent.height;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: Theme.border-focus;
+    }
+    if root.item.kind == SettingKind.title: Text {
+        x: 0px;
+        y: 14px;
+        text: root.item.label;
+        font-size: 13px;
+        color: Theme.muted;
+    }
+    note := Text {
+        visible: root.item.kind == SettingKind.note;
+        x: 0px;
+        y: 8px;
+        width: parent.width;
+        wrap: word-wrap;
+        text: root.item.note;
+        font-size: 13px;
+        color: Theme.muted;
+    }
+    if root.item.kind == SettingKind.slint: AboutSlint {
+        x: 0px;
+        y: 10px;
+        width: 280px;
+        height: 110px;
+    }
+    if root.item.kind == SettingKind.sample: FontSample {
+        x: 0px;
+        y: 8px;
+        width: parent.width;
+        height: parent.height - 16px;
+    }
+    if root.item.kind == SettingKind.colors: Spots {
+        x: parent.width - self.width + 6px;
+        y: (parent.height - self.height) / 2;
+        item: root.item;
+        pick(i) => { root.change(i); }
+    }
+    if root.item.kind == SettingKind.person: Person {
+        width: parent.width;
+        height: parent.height;
+        item: root.item;
+        press(name) => { root.press-one(name); }
+        entered(text) => { SettingsUi.entered(root.item.name + "-name", text); }
+        done => { root.done(); }
+    }
+    if root.item.kind == SettingKind.space: SpaceSetting {
+        width: parent.width;
+        height: parent.height;
+        item: root.item;
+        press(name) => { root.press-one(name); }
+    }
+    if root.item.kind == SettingKind.imports: ImportCards {
+        width: root.width;
+        init => { root.cards-h = self.high; }
+        changed high => { root.cards-h = self.high; }
+    }
+    if root.item.kind == SettingKind.field: Box {
+        x: parent.width - self.width;
+        y: 5px;
+        width: min(280px, parent.width / 2);
+        secret: root.item.on;
+        label: root.item.label;
+        typed(text) => { SettingsUi.typed(root.item.name, text); }
+        entered(text) => { SettingsUi.typed(root.item.name, text); }
+        done => { root.done(); }
+        // The first of them takes the keyboard.
+        if root.item.name == "password-old": Grab { now => { parent.enter(); } }
+    }
+    if root.plain: Text {
+        x: 0px;
+        y: root.two ? 10px : (parent.height - self.height) / 2;
+        width: parent.width - 190px;
+        overflow: elide;
+        text: root.item.label;
+        font-size: 14px;
+        color: Theme.text;
+    }
+    under := Text {
+        visible: root.two;
+        x: 0px;
+        y: 30px;
+        width: parent.width - (root.item.kind == SettingKind.colors ? 320px : 260px);
+        wrap: word-wrap;
+        text: root.item.note;
+        font-size: 12px;
+        color: root.item.danger ? Theme.danger : Theme.muted;
+    }
+    if root.item.kind == SettingKind.toggle: Switch {
+        x: parent.width - self.width;
+        y: (parent.height - self.height) / 2;
+        on: root.item.on;
+        label: root.item.label;
+        clicked => { root.change(root.item.on ? 0 : 1); }
+    }
+    if root.item.kind == SettingKind.choice: Segments {
+        x: parent.width - self.width;
+        y: (parent.height - self.height) / 2;
+        options: root.item.options;
+        index: root.item.index;
+        label: root.item.label;
+        pick(i) => { root.change(i); }
+    }
+    if root.item.kind == SettingKind.menu || root.item.kind == SettingKind.button: WordButton {
+        x: parent.width - self.width;
+        y: (parent.height - self.height) / 2;
+        label: root.item.kind == SettingKind.menu ? root.item.options[root.item.index] : root.item.value;
+        menu: root.item.kind == SettingKind.menu;
+        clicked => {
+            if root.item.kind == SettingKind.menu { popup.show(); } else { root.press(); }
+        }
+    }
+    if root.item.kind == SettingKind.keys: Rectangle {
+        x: parent.width - self.width;
+        y: 5px;
+        width: keys.preferred-width + 16px;
+        height: 24px;
+        border-radius: 6px;
+        background: Theme.surface1;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        keys := Text {
+            x: 8px;
+            height: parent.height;
+            vertical-alignment: center;
+            text: root.item.value;
+            font-size: 12px;
+            color: Theme.muted;
+        }
+    }
+    popup := PopupWindow {
+        x: root.width - self.width;
+        y: root.height - 6px;
+        width: root.item.fonts > 0 ? 540px : 220px;
+        height: max(root.item.fonts > 0 ? 200px : 0px, root.item.options.length * 28px + 8px);
+        close-policy: close-on-click-outside;
+        MenuCard {
+            property <int> current: root.item.index;
+            // The font under the pointer or the arrow keys, to try before choosing.
+            pure function tried(kind: int) -> string {
+                return root.item.fonts != kind || root.item.options[self.current] == "Same as the text" ? "" : root.item.options[self.current];
+            }
+            if root.item.fonts > 0: FontSample {
+                x: 8px;
+                y: 8px;
+                width: 304px;
+                height: parent.height - 16px;
+                // "Same as the text": both are the font of the text.
+                head: root.item.fonts == 2 && root.item.options[current] == "Same as the text" ? Theme.page-font : tried(2);
+                body: tried(1);
+            }
+            from-right: true;
+            width: 100%;
+            height: 100%;
+            FocusScope {
+                init => { self.focus(); }
+                key-pressed(event) => {
+                    if event.text == Key.DownArrow { parent.current = min(parent.current + 1, root.item.options.length - 1); }
+                    else if event.text == Key.UpArrow { parent.current = max(parent.current - 1, 0); }
+                    else if event.text == Key.Return {
+                        // First the choice: nothing after close() is certain to run.
+                        root.change(parent.current);
+                        root.done();
+                        popup.close();
+                    } else if event.text == Key.Escape {
+                        root.done();
+                        popup.close();
+                    }
+                    return EventResult.accept;
+                }
+            }
+            for option[i] in root.item.options: Rectangle {
+                x: root.item.fonts > 0 ? 320px : 4px;
+                y: 4px + i * 28px;
+                width: parent.width - self.x - 4px;
+                height: 28px;
+                border-radius: 6px;
+                background: i == current || option-area.has-hover ? Theme.raised : transparent;
+                animate background { duration: Theme.hover-in; easing: ease-out; }
+                accessible-role: list-item;
+                accessible-label: option;
+                Text {
+                    x: 10px;
+                    height: parent.height;
+                    vertical-alignment: center;
+                    text: option;
+                    width: parent.width - 36px;
+                    overflow: elide;
+                    font-family: root.item.fonts == 0 ? Theme.font : option == "Same as the text" ? Theme.page-font : option;
+                    font-size: 14px;
+                    color: Theme.text;
+                }
+                if i == root.item.index: Icon {
+                    x: parent.width - 24px;
+                    y: 6px;
+                    source: Icons.check;
+                    tint: Theme.text;
+                }
+                option-area := TouchArea {
+                    changed has-hover => { if self.has-hover { current = i; } }
+                    clicked => {
+                        root.change(i);
+                        root.done();
+                        popup.close();
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    background: Theme.scrim;
+    init => { SettingsUi.current = -1; }
+    Grab { now => { keys.focus(); } }
+    property <int> back: Host.dialog-asked;
+    changed back => { keys.focus(); }
+    property <int> cleared: SettingsUi.cleared;
+    changed cleared => { query.text = ""; }
+
+    function leave() {
+        Host.close-overlay();
+    }
+
+    // What a line looks like to the arrow keys: they stop at everything that does something.
+    pure function active(i: int) -> bool {
+        return SettingsUi.rows[i].kind == SettingKind.toggle || SettingsUi.rows[i].kind == SettingKind.choice
+            || SettingsUi.rows[i].kind == SettingKind.colors
+            || SettingsUi.rows[i].kind == SettingKind.menu || SettingsUi.rows[i].kind == SettingKind.button;
+    }
+    // Only looks a few lines ahead: headings and notes never come in longer runs.
+    pure function next(from: int, by: int) -> int {
+        if from + by >= 0 && from + by < SettingsUi.rows.length && root.active(from + by) { return from + by; }
+        if from + 2 * by >= 0 && from + 2 * by < SettingsUi.rows.length && root.active(from + 2 * by) { return from + 2 * by; }
+        if from + 3 * by >= 0 && from + 3 * by < SettingsUi.rows.length && root.active(from + 3 * by) { return from + 3 * by; }
+        if from + 4 * by >= 0 && from + 4 * by < SettingsUi.rows.length && root.active(from + 4 * by) { return from + 4 * by; }
+        return from;
+    }
+    function turn(by: int) {
+        if SettingsUi.current < 0 { return; }
+        if SettingsUi.rows[SettingsUi.current].kind == SettingKind.toggle {
+            SettingsUi.change(SettingsUi.rows[SettingsUi.current].name, by > 0 ? 1 : 0);
+        } else if SettingsUi.rows[SettingsUi.current].options.length > 0 {
+            SettingsUi.change(SettingsUi.rows[SettingsUi.current].name,
+                max(0, min(SettingsUi.rows[SettingsUi.current].options.length - 1, SettingsUi.rows[SettingsUi.current].index + by)));
+        }
+    }
+    function use() {
+        if SettingsUi.current < 0 { return; }
+        if SettingsUi.rows[SettingsUi.current].kind == SettingKind.button {
+            SettingsUi.press(SettingsUi.rows[SettingsUi.current].name);
+        } else if SettingsUi.rows[SettingsUi.current].kind == SettingKind.toggle {
+            SettingsUi.change(SettingsUi.rows[SettingsUi.current].name, SettingsUi.rows[SettingsUi.current].on ? 0 : 1);
+        } else {
+            SettingsUi.change(SettingsUi.rows[SettingsUi.current].name,
+                mod(SettingsUi.rows[SettingsUi.current].index + 1, max(1, SettingsUi.rows[SettingsUi.current].options.length)));
+        }
+    }
+    function section(by: int) {
+        SettingsUi.pick-section(mod(SettingsUi.section + by, max(1, SettingsUi.sections.length)));
+        SettingsUi.current = -1;
+        list.content-y = 0px;
+        query.text = "";
+    }
+
+    // A click beside the card closes it.
+    TouchArea {
+        scroll-event(event) => { return EventResult.accept; }
+        clicked => { root.leave(); }
+    }
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            Motion.pointer = false;
+            if event.text == Key.Escape || (event.modifiers.control && (event.text == "," || event.text == "w")) {
+                root.leave();
+            } else if event.text == Key.DownArrow {
+                SettingsUi.current = root.next(SettingsUi.current, 1);
+            } else if event.text == Key.UpArrow {
+                SettingsUi.current = root.next(max(SettingsUi.current, 0), -1);
+            } else if event.text == Key.RightArrow {
+                root.turn(1);
+            } else if event.text == Key.LeftArrow {
+                root.turn(-1);
+            } else if event.text == Key.Return || event.text == " " {
+                root.use();
+            } else if event.modifiers.control && event.text == "f" {
+                query.focus();
+            } else if event.text == Key.Tab || event.text == Key.PageDown {
+                root.section(1);
+            } else if event.text == Key.Backtab || event.text == Key.PageUp {
+                root.section(-1);
+            }
+            return EventResult.accept;
+        }
+    }
+
+    card := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: min(860px, parent.width - 64px);
+        height: min(600px, parent.height - 64px);
+        transform-scale: Entrance.scale;
+        background: Theme.popover;
+        border-radius: 12px;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 12px;
+        inside := Rectangle {
+            width: 100%;
+            height: 100%;
+            border-radius: 12px;
+            clip: true;
+            TouchArea { clicked => { keys.focus(); } }
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 200px;
+                height: parent.height;
+                background: Theme.dark ? Theme.surface1 : Theme.side;
+                Rectangle {
+                    x: 8px;
+                    y: 10px;
+                    width: parent.width - 16px;
+                    height: 32px;
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: query.has-focus ? Theme.border-focus : Theme.border-strong;
+                    background: self.behind;
+                    property <color> behind: Theme.dark ? Theme.popover : Theme.page;
+                    TouchArea {
+                        mouse-cursor: MouseCursor.text;
+                        clicked => { query.focus(); }
+                    }
+                    Icon { x: 9px; y: 9px; size: 14px; source: Icons.search; }
+                    query := SoftInput {
+                        x: 30px;
+                        y: 4px;
+                        width: parent.width - 38px;
+                        height: 24px;
+                        font-size: 13px;
+                        behind: parent.behind;
+                        label: "Search settings";
+                        edited => {
+                            SettingsUi.current = -1;
+                            list.content-y = 0px;
+                            SettingsUi.search(self.text);
+                        }
+                        accepted => { keys.focus(); }
+                        key-pressed(event) => {
+                            if event.text == Key.Escape {
+                                if self.text == "" { root.leave(); } else {
+                                    self.text = "";
+                                    SettingsUi.search("");
+                                    keys.focus();
+                                }
+                                return EventResult.accept;
+                            }
+                            if event.text == Key.DownArrow {
+                                keys.focus();
+                                SettingsUi.current = root.next(-1, 1);
+                                return EventResult.accept;
+                            }
+                            return EventResult.reject;
+                        }
+                    }
+                    if query.text == "" && query.preedit-text == "": Text {
+                        x: 30px;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        text: "Search settings";
+                        font-size: 13px;
+                        color: Theme.faint;
+                        accessible-role: none;
+                    }
+                }
+                names := Flickable {
+                x: 0px;
+                y: 48px;
+                width: parent.width;
+                height: parent.height - 48px;
+                content-width: self.width;
+                content-height: SettingsUi.sections-h + 12px;
+                mouse-drag-pan-enabled: false;
+                for item in SettingsUi.sections: Text {
+                    visible: item.group != "";
+                    x: 16px;
+                    y: item.y - 20px;
+                    text: item.group;
+                    font-size: 12px;
+                    color: Theme.faint;
+                }
+                for item[i] in SettingsUi.sections: Rectangle {
+                    x: 8px;
+                    y: item.y;
+                    width: names.width - 16px;
+                    height: 32px;
+                    border-radius: 8px;
+                    background: i == SettingsUi.section ? Theme.selected : item-area.has-hover ? Theme.hover : transparent;
+                    animate background { duration: Theme.hover-in; easing: ease-out; }
+                    accessible-role: tab;
+                    accessible-label: item.label;
+                    accessible-action-default => { SettingsUi.pick-section(i); }
+                    if item.icon < 0: Avatar {
+                        x: 6px;
+                        y: 6px;
+                        size: 20px;
+                    }
+                    if item.icon >= 0: Icon {
+                        x: 8px;
+                        y: 8px;
+                        source: ShellIcons.section[item.icon];
+                        tint: i == SettingsUi.section || item-area.has-hover ? Theme.text : Theme.muted;
+                    }
+                    Text {
+                        x: 34px;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        text: item.label;
+                        font-size: 14px;
+                        color: i == SettingsUi.section || item-area.has-hover ? Theme.text : Theme.muted;
+                        accessible-role: none;
+                    }
+                    item-area := TouchArea {
+                        clicked => {
+                            SettingsUi.pick-section(i);
+                            SettingsUi.current = -1;
+                            list.content-y = 0px;
+                            query.text = "";
+                            keys.focus();
+                        }
+                    }
+                }
+                }
+                Rectangle {
+                    x: parent.width - 1px;
+                    width: 1px;
+                    height: parent.height;
+                    background: Theme.border;
+                }
+            }
+            list := Flickable {
+                x: 200px;
+                y: 0px;
+                width: parent.width - 200px;
+                height: parent.height;
+                content-width: self.width;
+                content-height: max(self.height, lines.preferred-height + 100px);
+                mouse-drag-pan-enabled: false;
+                Text {
+                    x: lines.x;
+                    y: 28px;
+                    text: SettingsUi.section < 0 ? "Search" : SettingsUi.sections[SettingsUi.section].label;
+                    font-size: 22px;
+                    font-weight: 700;
+                    color: Theme.text;
+                }
+                lines := VerticalLayout {
+                    x: (parent.width - self.width) / 2;
+                    y: 68px;
+                    width: min(680px, parent.width - 64px);
+                    height: self.preferred-height;
+                    for row[i] in SettingsUi.rows: Line {
+                        item: row;
+                        lit: i == SettingsUi.current;
+                        change(index) => { SettingsUi.change(row.name, index); }
+                        press => { SettingsUi.press(row.name); }
+                        press-one(name) => { SettingsUi.press(name); }
+                        done => { keys.focus(); }
+                    }
+                }
+            }
+            IconButton {
+                x: parent.width - 44px;
+                y: 12px;
+                size: 28px;
+                icon: Icons.close;
+                label: "Close the settings  Esc";
+                tip: true;
+                clicked => { root.leave(); }
+            }
+        }
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+        }
+    }
+}

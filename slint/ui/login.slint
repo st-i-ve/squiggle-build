@@ -1,0 +1,382 @@
+// The first page: makes a local account, or asks for its password. Brought over from BlendFleet,
+// with its sequences and their times. The background comes from notes-model/src/tiles.rs, the
+// logo from logo.slint, the results of the password check from src/welcome.rs.
+
+import { Motion, Theme } from "theme.slint";
+import { Icon } from "icons.slint";
+import { Mark } from "logo.slint";
+import { WrittenMark } from "splash.slint";
+import { Field, Line, Press, Wave } from "login-parts.slint";
+
+export struct Shade { light: float, path: string }
+// `path`: the drawing there, around 0,0. Without one it is a tile.
+export struct Place { x: length, y: length, path: string }
+
+export global Login {
+    // 0 ready, 1 checking the password, 2 let in, 3 let in without a password
+    in-out property <int> phase;
+    // Nobody can see the window: hidden or minimised.
+    in property <bool> unseen;
+    in property <[Shade]> shades;
+    in property <[Place]> places;
+    // The window's size, the middle of the logo and its size.
+    callback draw(width: length, height: length, x: length, y: length, size: length);
+}
+
+component LoginButton inherits Press {
+    in property <string> text;
+    property <int> phase: Login.phase;
+    width: 340px;
+    height: 46px;
+    radius: 23px;
+    scale-to: 0.975;
+    label: phase == 1 ? "Checking the password" : phase == 2 ? "Logged in" : text;
+    fill: Theme.accent;
+    property <color> on: Theme.on-accent;
+    in property <float> fold;
+    property <float> t: phase == 1 || phase == 2 ? 1 : 0;
+    animate t { duration: 200ms; easing: Theme.ease; }
+    property <float> swell: phase == 1 && !Motion.still ? 1 : 0;
+    animate swell { delay: root.phase == 1 ? 300ms : 0ms; duration: 200ms; easing: Theme.ease; }
+    Line { y: Motion.still ? 0px : -8px * root.t; width: 100%; height: 100%; opacity: 1 - root.t; text: root.text; color: root.on; font-size: 15px; font-weight: 600; letter-spacing: 0.1px; horizontal-alignment: center; }
+    if root.swell > 0 || root.t > 0: Rectangle {
+        y: Motion.still ? 0px : 8px * (1 - root.t);
+        height: 100%;
+        opacity: root.t;
+        for i in 5: Rectangle {
+            property <float> up: root.swell > 0 ? root.swell * Wave.up(i) : 0;
+            x: parent.width / 2 + (i - 2) * 11px * (1 - root.fold) - self.width / 2;
+            y: (parent.height - self.height) / 2 - 5px * up;
+            width: 6px * (1 - root.fold) * (1 + 0.12 * up);
+            height: self.width;
+            border-radius: self.width / 2;
+            background: root.on;
+            opacity: 1 - 0.45 * root.swell * (1 - up);
+        }
+    }
+}
+
+// A drawing that lights up, or a frame that is being rendered, in one place after another.
+component Working {
+    in property <[Place]> places;
+    in property <int> i;
+    in property <duration> since;
+    property <duration> gone: max(0ms, animation-tick() - since - 1400ms - i * 1133ms);
+    property <int> turn: floor(gone / 3400ms);
+    property <float> part: mod(gone, 3400ms) / 3400ms;
+    property <Place> at: places[mod(i + turn * 3, max(1, places.length))];
+    x: at.x; y: at.y;
+    width: 64px; height: 36px;
+    visible: places.length > 0;
+    opacity: clamp(min(part / 0.35, (1 - part) / 0.35), 0, 1);
+    if at.path != "": Path {
+        x: -28px; y: -28px;
+        width: 56px; height: 56px;
+        viewbox-x: -28; viewbox-y: -28;
+        viewbox-width: 56; viewbox-height: 56;
+        commands: at.path;
+        stroke: Theme.mark;
+        stroke-width: 1.75px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: Theme.mark.with-alpha(0.08);
+    }
+    if at.path == "": Rectangle { border-radius: 5px; background: Theme.mark.with-alpha(0.1); }
+    for c in at.path == "" ? 4 : 0: Rectangle {
+        x: Math.mod(c, 2) == 0 ? 0px : 57px;
+        y: c < 2 ? 0px : 29px;
+        width: 7px; height: 7px;
+        opacity: 0.5;
+        Rectangle { x: 0; y: c < 2 ? 0px : 5.5px; width: 7px; height: 1.5px; background: Theme.mark; }
+        Rectangle { x: Math.mod(c, 2) == 0 ? 0px : 5.5px; y: 0; width: 1.5px; height: 7px; background: Theme.mark; }
+    }
+}
+
+// One stroke of the light along the outline of the parts. A Path fits its drawing inside its own
+// stroke, so it is a stroke larger than the mark.
+component Stroke inherits Path {
+    in property <length> mark;
+    x: (mark - self.width) / 2;
+    y: (mark - self.height) / 2;
+    width: mark + self.stroke-width;
+    height: mark + self.stroke-width;
+    viewbox-width: 100; viewbox-height: 100;
+    stroke-line-join: round;
+    stroke-line-cap: round;
+}
+
+export component LoginPage {
+    width: 100%;
+    height: 100%;
+    in property <bool> open;
+    // Off: make an account. On: ask for the password of the one there is.
+    in property <bool> unlock;
+    in property <string> name;
+    callback submit(name: string, password: string);
+    callback skip;
+
+    property <[Place]> places: Login.places;
+    property <int> phase: Login.phase;
+    property <bool> unseen: Login.unseen;
+    property <string> field;           // which one is wrong
+    property <string> message;
+    property <bool> shown;
+    property <bool> right-again;       // typed since the refusal
+    property <string> wrong: right-again ? "" : message;
+    property <duration> since;
+
+    property <float> t: open ? 1 : 0;
+    animate t { duration: open ? 220ms : Motion.still ? 200ms : 160ms; easing: Theme.ease; }
+    visible: t > 0 || flying;
+    opacity: flying ? 1 : t;
+
+    // Let in: the mark turns once, and in the same movement shrinks and travels to its place in the
+    // sidebar, which stays empty until it lands. 820 ms on three curves, across first and then up,
+    // so the way there is bent. The phone's are the same ones.
+    // Without a sidebar it turns and shrinks where it is, and fades.
+    in property <bool> travel: true;
+    in property <length> place-x;        // the middle of its place there
+    in property <length> place-y;
+    in property <length> place-size;
+    property <length> to-x: travel ? place-x : root.width / 2;
+    property <length> to-y: travel ? place-y : root.up + root.size / 2;
+    property <length> to-size: travel ? place-size : root.size * 0.6;
+    out property <bool> flying;
+    callback let-in();
+    property <float> turned: flying ? 1 : 0;
+    animate turned { duration: root.flying ? 820ms : 0ms; easing: cubic-bezier(0.5, 0, 0.2, 1); }
+    property <float> across: flying ? 1 : 0;
+    animate across { duration: root.flying ? 820ms : 0ms; easing: cubic-bezier(0.52, 0, 0.24, 1); }
+    property <float> upward: flying ? 1 : 0;
+    animate upward { duration: root.flying ? 820ms : 0ms; easing: cubic-bezier(0.64, 0, 0.22, 1); }
+    property <float> gone: flying ? 820 : 0;        // ms
+    animate gone { duration: root.flying ? 820ms : 0ms; }
+    property <float> words: 1 - clamp(gone / 120, 0, 1);
+    property <float> sheet: flying ? 1 - clamp((gone - 140) / 200, 0, 1) : 1;
+    property <float> folded: clamp(gone / 130, 0, 1);
+    property <float> fold: 1 - pow(1 - folded, 3);
+    public function arrive() {
+        if (flying || !open) { return; }
+        if (Motion.still) { secret.clear(); let-in(); } else { flying = true; }
+    }
+    // timers and not the clock: the way in must not depend on frames being drawn
+    Timer { interval: 140ms; running: root.flying && root.open; triggered => { secret.clear(); root.let-in(); } }
+    Timer { interval: 820ms; running: root.flying; triggered => { root.flying = false; } }
+
+    // Where the mark and the form stand. At 480 px and more it is BlendFleet's layout; below, the
+    // gaps close and the mark gives way.
+    property <length> extra: unlock ? 0px : 68px;        // the name
+    property <length> tall: 262px + extra;
+    property <length> form: 223px + extra;               // down to the button's edge
+    property <length> link: unlock ? 0px : 36px;
+    property <length> gap: root.height < 480px ? 10px : 20px;
+    out property <length> size: Math.round(max(44px, min(root.height * 0.33, 260px, max(root.height - tall - 136px, root.height - form - gap - link - 24px))) / 1px) * 1px;
+    out property <length> up: Math.round(max(8px, (root.height - 60px - size - tall) / 2, min(48px, (root.height - size - gap - form - link) / 2)) / 1px) * 1px;
+
+    // the line is written, on one clock
+    property <bool> begun;
+    property <float> clock: begun ? 1.4 : 0;
+    animate clock { duration: root.begun && !Motion.still ? 1400ms : 0ms; }
+    // after the window is there, so that its start doesn't eat the start of the line
+    Timer {
+        interval: 16ms;
+        running: root.open && !root.begun;
+        triggered => { root.since = animation-tick(); root.begun = root.clock >= 0; }
+    }
+
+    // The squiggle is written from its start to its end, slower at both.
+    // The opening screen has written it already, and brings it here.
+    in property <bool> brought;
+    property <bool> has-it;
+    changed brought => { if root.brought { root.has-it = true; } }
+    property <float> written: Motion.still || root.flying || root.brought || root.has-it ? 1 : clamp((root.clock - 0.15) / 1.25, 0, 1);
+    property <float> along: written * written * (3 - 2 * written);
+
+    // Then a light goes round their outline, one turn in 5 s: a bright head, and a tail of over
+    // half a turn. Only the angle changes, which costs the graphics chip one number.
+    property <duration> going: max(0ms, animation-tick() - since - 1500ms);
+    property <bool> lit: begun && t > 0 && words > 0 && !unseen;
+    property <float> come: clamp(going / 900ms, 0, 1);
+    property <float> glow: words * (Motion.still ? 1 : come * come * (3 - 2 * come));
+    property <angle> head: 360deg * mod(going, 5000ms) / 5000ms;
+    pure function light(c: color, from: angle, most: float, front: angle) -> brush {
+        return @conic-gradient(from from,
+            c.with-alpha(most) 0deg, c.with-alpha(most * 0.86) front * 0.2, c.with-alpha(most * 0.5) front * 0.47, c.with-alpha(most * 0.16) front * 0.75, c.with-alpha(0) front,
+            c.with-alpha(0) 170deg, c.with-alpha(most * 0.12) 235deg, c.with-alpha(most * 0.26) 280deg,
+            c.with-alpha(most * 0.46) 312deg, c.with-alpha(most * 0.7) 336deg, c.with-alpha(most * 0.9) 351deg, c.with-alpha(most) 360deg);
+    }
+    property <string> outline: Mark.shape;
+
+    property <string> place: open ? root.width / 1px + " " + root.height / 1px + " " + root.size / 1px + " " + root.up / 1px : "";
+    changed place => {
+        if (open) { Login.draw(root.width, root.height, root.width / 2, root.up + root.size / 2, root.size); }
+    }
+
+    public function start() {
+        begun = false;
+        shown = false;
+        has-it = root.brought;
+        flying = false;
+        message = "";
+        name-field.clear();
+        secret.clear();
+        if (unlock) { secret.select(); } else { name-field.select(); }
+    }
+    // The keyboard goes to the field that is wrong. Only a wrong password shakes.
+    public function fail(which: string, text: string, shakes: bool) {
+        field = which;
+        message = text;
+        right-again = false;
+        if (which == "name") { name-field.select(); } else { secret.select(); }
+        if (shakes) { snap = true; shake = 0; snap = false; shake = 1; }
+    }
+    function go() {
+        if (phase != 0 || flying || !open) { return; }
+        if (!unlock && name-field.text == "") { fail("name", "Enter a name", false); }
+        else if (secret.text == "") { fail("password", "Enter a password", false); }
+        else { root.submit(unlock ? root.name : name-field.text, secret.text); }
+    }
+    function pass() { if (phase == 0 && !flying && open) { root.skip(); } }
+    property <bool> snap;
+    property <float> shake: 1;
+    animate shake { duration: snap ? 0ms : 360ms; }
+
+    TouchArea {
+        enabled: root.open;
+        scroll-event(e) => { accept }
+    }
+    // the sheet stands still, so it is painted once and kept
+    Rectangle {
+        width: 100%; height: 100%;
+        opacity: root.sheet;
+        visible: root.sheet > 0;
+        cache-rendering-hint: true;
+        Rectangle { background: Theme.page; }
+        for s in Login.shades: Path {
+            x: 0; y: 0;
+            width: root.width; height: root.height;
+            viewbox-width: root.width / 1px; viewbox-height: root.height / 1px;
+            commands: s.path;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+            stroke-width: Theme.doodles ? 1.5px : 0px;
+            stroke: Theme.doodles ? Theme.mark.with-alpha(s.light * Theme.drawing) : transparent;
+            fill: Theme.doodles ? transparent : Theme.mark.with-alpha(s.light * Theme.tile);
+        }
+    }
+    for i in root.open && !root.flying && !Motion.still && !root.unseen ? 3 : 0: Working { places: root.places; i: i; since: root.since; }
+
+    Rectangle {
+        property <length> now: root.size * pow(root.to-size / root.size, root.across);
+        x: root.width / 2 + (root.to-x - root.width / 2) * root.across - now / 2;
+        y: root.up + root.size / 2 + (root.to-y - root.up - root.size / 2) * root.upward - now / 2;
+        width: now; height: now;
+        visible: !root.brought;
+        opacity: root.travel ? 1 : 1 - clamp((root.gone - 400) / 420, 0, 1);
+        // A small swing on the way out.
+        transform-rotation: -14deg * sin(root.turned * 360deg);
+        // the spill: strokes of the same faint light, each wider than the last; the line covers
+        // what falls on them
+        if root.lit: Rectangle {
+            opacity: root.glow;
+            // Each is a little fainter too: with equal ones the screen's 256 steps round every
+            // stroke the same way, which adds up to a tint in the tail.
+            for k in 12: Stroke {
+                property <float> most: 0.1 - 0.0065 * k;
+                mark: parent.width;
+                commands: root.outline;
+                stroke-width: 40px * pow((k + 1) / 12, 1.4) * self.mark / 260px;
+                stroke: Motion.still ? Theme.mark.with-alpha(most * 0.4) : root.light(Theme.mark, root.head, most, 64deg);
+            }
+        }
+        WrittenMark {
+            width: parent.width;
+            height: parent.height;
+            along: root.begun ? root.along : 0;
+        }
+        // the edge itself
+        if root.lit: Stroke {
+            mark: parent.width;
+            commands: root.outline;
+            stroke-width: max(1px, (Theme.dark ? 1.75px : 2.25px) * self.mark / 260px);
+            stroke: Motion.still ? Theme.mark-light.with-alpha(0.35) : root.light(Theme.mark-light, root.head, 0.95, 36deg);
+            opacity: root.glow;
+        }
+    }
+
+    Rectangle {
+        x: Math.round((root.width - 340px) / 2px) * 1px; y: root.up + root.size + root.gap;
+        width: 340px;
+        height: root.form;
+        opacity: root.words;
+        visible: root.words > 0;
+        Line { x: 0; y: 0; width: 100%; text: root.unlock ? "Log in to Squiggle" : "Create your account"; font-size: 21px; font-weight: 600; line: 28px; letter-spacing: -0.2px; horizontal-alignment: center; }
+        Rectangle {
+            visible: !root.unlock;
+            y: 50px;
+            width: 340px;
+            height: 62px;
+            Line { x: 4px; y: 0; text: "Name"; color: Theme.muted; accessible-role: none; }
+            name-field := Field {
+                x: 0; y: 21px;
+                width: 340px; height: 40px;
+                inset: 16px; outset: 16px;
+                unseen: root.unseen;
+                label: "Name";
+                bad: root.wrong != "" && root.field == "name";
+                edited(t) => { root.right-again = true; }
+                accepted => { secret.select(); }
+                next(back) => { if (back) { skip-link.select(); } else { secret.select(); } }
+            }
+        }
+        Rectangle {
+            x: Motion.still ? 0px : -10px * (1 - root.shake) * sin(root.shake * 1080deg); y: 50px + root.extra;
+            width: 340px;
+            height: 62px;
+            Line { x: 4px; y: 0; width: 332px; text: root.unlock && root.name != "" ? "Password for " + root.name : "Password"; color: Theme.muted; accessible-role: none; }
+            secret := Field {
+                x: 0; y: 21px;
+                width: 340px; height: 40px;
+                inset: 16px; outset: 44px;
+                unseen: root.unseen;
+                label: "Password";
+                secret: !root.shown;
+                waiting: root.phase == 1 && !root.unseen;
+                fold: root.fold;
+                bad: root.wrong != "" && root.field == "password";
+                edited(t) => { root.right-again = true; }
+                accepted => { root.go(); }
+                next(back) => { if (!back) { eye.select(); } else if (root.unlock) { enter.select(); } else { name-field.select(); } }
+            }
+            eye := Press {
+                x: 304px; y: 25px;
+                width: 32px; height: 32px;
+                radius: 16px;
+                label: root.shown ? "Hide the password" : "Show the password";
+                clicked => { root.shown = !root.shown; }
+                next(back) => { if (back) { secret.select(); } else { enter.select(); } }
+                Icon { source: root.shown ? @image-url("icons/eye-off.svg") : @image-url("icons/eye.svg"); }
+            }
+        }
+        Line { x: 4px; y: 115px + root.extra; width: 332px; text: root.wrong; color: Theme.danger; }
+        Line { x: 0; y: 134px + root.extra; width: 100%; line: 34px; text: "The password locks this app on this PC.\nIt doesn't encrypt your notes."; color: Theme.muted; horizontal-alignment: center; }
+        enter := LoginButton {
+            x: 0; y: 177px + root.extra;
+            text: root.unlock ? "Log in" : "Create account";
+            fold: root.fold;
+            clicked => { root.go(); }
+            next(back) => { if (back) { eye.select(); } else if (root.unlock) { secret.select(); } else { skip-link.select(); } }
+        }
+    }
+    skip-link := Press {
+        x: (root.width - self.width) / 2; y: root.height - (root.height < 480px ? 36px : 50px);
+        width: look.preferred-width + 32px; height: 32px;
+        opacity: root.words;
+        visible: root.words > 0 && !root.unlock;
+        radius: 16px;
+        label: look.text;
+        clicked => { root.pass(); }
+        next(back) => { if (back) { enter.select(); } else { name-field.select(); } }
+        look := Line { height: 32px; text: "Continue without an account"; color: Theme.muted; font-size: 13px; font-weight: 600; overflow: clip; }
+    }
+}

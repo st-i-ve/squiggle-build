@@ -1,0 +1,120 @@
+// The rail beside a page: one short line for each heading, the one being read longer and brighter.
+// Lines reach out to the pointer, and the names of the headings appear beside them.
+
+import { Motion, Theme } from "theme.slint";
+import { PageTools } from "pagetools.slint";
+
+export component Rail inherits Rectangle {
+    // The most height it may take.
+    in property <length> most;
+
+    property <int> count: PageTools.outline.length;
+    property <length> step: min(10px, (root.most - 80px) / max(1, root.count));
+    property <int> near: lines.has-hover
+        ? max(0, min(root.count - 1, Math.floor((lines.mouse-y - 12px) / root.step))) : -1;
+    property <bool> open: lines.has-hover || names.has-hover;
+    // The names that fit, and the first of them.
+    property <int> fit: max(1, min(root.count, Math.floor((root.most - 48px) / 28px)));
+    property <int> first;
+    property <int> named: names.has-hover
+        ? max(0, min(root.count - 1, root.first + Math.floor((names.mouse-y - 4px) / 28px))) : root.near;
+
+    function show-around(i: int) {
+        root.first = max(0, min(root.count - root.fit, i - Math.floor(root.fit / 2)));
+    }
+    changed near => { if root.near >= 0 { root.show-around(root.near); } }
+
+    width: 40px;
+    height: root.count * root.step + 24px;
+    accessible-role: none;
+
+    for heading[i] in PageTools.outline: Rectangle {
+        property <bool> here: i == PageTools.outline-at;
+        property <float> pull: root.near < 0 ? 0 : max(0, 1 - Math.abs(i - root.near) / 3);
+        x: 12px;
+        y: 12px + i * root.step + (root.step - self.height) / 2;
+        width: self.here ? 18px : (heading.level == 1 ? 10px : 7px) + self.pull * 8px;
+        height: min(2px, root.step * 0.5);
+        border-radius: 1px;
+        background: self.here ? Theme.text : i == root.named ? Theme.muted : Theme.faint;
+        opacity: self.here || i == root.named ? 1 : 0.6;
+        animate width { duration: Theme.move; easing: Theme.ease; }
+        animate background, opacity { duration: Theme.hover-in; easing: ease-out; }
+        accessible-role: button;
+        accessible-label: heading.title;
+        accessible-action-default => { PageTools.act("heading", i, 0, ""); }
+    }
+    lines := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            Motion.pointer = true;
+            if root.near >= 0 { PageTools.act("heading", root.near, 0, ""); }
+        }
+    }
+
+    card := Rectangle {
+        x: parent.width;
+        y: (parent.height - self.height) / 2;
+        width: 260px;
+        height: root.fit * 28px + 8px;
+        visible: root.open || self.opacity > 0;
+        opacity: root.open ? 1 : 0;
+        // A pointer that only passes by does not open it.
+        animate opacity {
+            delay: root.open ? 120ms : 80ms;
+            duration: root.open ? Theme.fade-in : Theme.fade-out;
+            easing: Theme.ease;
+        }
+        transform-scale: root.open ? 1 : Theme.menu-scale;
+        transform-origin: { x: 0px, y: self.height / 2 };
+        animate transform-scale { delay: root.open ? 120ms : 80ms; duration: root.open ? Theme.menu-in : 0ms; easing: Theme.ease; }
+        background: Theme.popover;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 12px;
+
+        Rectangle {
+            x: 4px;
+            y: 4px;
+            width: parent.width - 8px;
+            height: parent.height - 8px;
+            clip: true;
+            Rectangle {
+                visible: root.named >= 0;
+                y: (root.named - root.first) * 28px;
+                height: 28px;
+                border-radius: 6px;
+                background: Theme.raised;
+                animate y { duration: Theme.hover-in; easing: Theme.ease; }
+            }
+            for heading[i] in PageTools.outline: Text {
+                visible: i >= root.first && i < root.first + root.fit;
+                x: 10px + (heading.level - 1) * 12px;
+                y: (i - root.first) * 28px;
+                width: parent.width - self.x - 10px;
+                height: 28px;
+                vertical-alignment: center;
+                overflow: elide;
+                text: heading.title == "" ? "Untitled" : heading.title;
+                font-size: 13px;
+                color: i == PageTools.outline-at || i == root.named ? Theme.text : Theme.muted;
+                accessible-role: none;
+            }
+        }
+        names := TouchArea {
+            enabled: root.open || card.opacity > 0.5;
+            mouse-cursor: MouseCursor.pointer;
+            scroll-event(event) => {
+                root.first = max(0, min(root.count - root.fit, root.first + (event.delta-y < 0px ? 1 : -1)));
+                return EventResult.accept;
+            }
+            clicked => {
+                Motion.pointer = true;
+                PageTools.act("heading", root.named, 0, "");
+            }
+        }
+    }
+}
