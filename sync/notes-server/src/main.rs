@@ -1,6 +1,5 @@
 //! `notes-server`: see DESIGN.md and README.md.
 
-use std::io::IsTerminal;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -49,23 +48,23 @@ enum Command {
         #[command(subcommand)]
         command: TokenCommand,
     },
-    /// The name and the password that browsers log in with
-    Login {
+    /// The email and the password that new devices log in with. The server never has the password
+    Account {
         #[command(subcommand)]
-        command: LoginCommand,
+        command: AccountCommand,
     },
     /// Copy everything into a new folder, also while the server runs
     Backup { to: PathBuf },
 }
 
 #[derive(Subcommand)]
-enum LoginCommand {
-    /// Set them, or change them. It asks for the password and does not show it
-    Set { name: String },
-    /// Nobody can log in any more. Browsers that are connected stay so: see "token revoke"
-    Off,
-    /// The name
+enum AccountCommand {
+    /// Shows a code for making the account in the app
+    Code,
+    /// The email
     Show,
+    /// For a forgotten password. The notes and the connected devices stay; make the account again
+    Remove,
 }
 
 #[derive(Subcommand)]
@@ -116,7 +115,7 @@ fn run(args: Args) -> Result<(), String> {
             let store = open(Limits::default())?;
             token(&store, command)
         }
-        Command::Login { command } => login(&open(Limits::default())?, command),
+        Command::Account { command } => account(&open(Limits::default())?, command),
         Command::Backup { to } => {
             open(Limits::default())?.backup(&to).map_err(|error| error.to_string())?;
             println!("Copied everything to {}", to.display());
@@ -125,34 +124,22 @@ fn run(args: Args) -> Result<(), String> {
     }
 }
 
-/// From the keyboard, without showing it, or the next line of what another program sends.
-fn password(question: &str) -> Result<String, String> {
-    if std::io::stdin().is_terminal() {
-        return rpassword::prompt_password(question).map_err(|error| error.to_string());
-    }
-    let mut line = String::new();
-    std::io::stdin().read_line(&mut line).map_err(|error| error.to_string())?;
-    Ok(line.trim_end_matches(['\r', '\n']).to_string())
-}
-
-fn login(store: &Store, command: LoginCommand) -> Result<(), String> {
-    match command {
-        LoginCommand::Set { name } => {
-            let first = password("Password for the browser: ")?;
-            if first != password("The same again: ")? {
-                return Err("They were not the same, so nothing changed".into());
-            }
-            store.set_login(&name, &first).map_err(|error| error.to_string())?;
-            println!("{} can log in now", name.trim());
+fn account(store: &Store, command: AccountCommand) -> Result<(), String> {
+    let known = store.account_email().map_err(|error| error.to_string())?;
+    match (command, known) {
+        (AccountCommand::Code, Some(email)) => {
+            return Err(format!("There is an account already: {email}. To start over, remove it first"));
         }
-        LoginCommand::Off => {
-            store.remove_login().map_err(|error| error.to_string())?;
-            println!("Nobody can log in any more");
+        (AccountCommand::Code, None) => {
+            println!("{}", store.new_code().map_err(|error| error.to_string())?);
+            eprintln!("Type this into Squiggle to make your account. It is good for one day.");
         }
-        LoginCommand::Show => match store.login_name().map_err(|error| error.to_string())? {
-            Some(name) => println!("{name}"),
-            None => println!("No login is set"),
-        },
+        (AccountCommand::Show, Some(email)) => println!("{email}"),
+        (AccountCommand::Show, None) => println!("There is no account yet"),
+        (AccountCommand::Remove, _) => {
+            store.remove_account().map_err(|error| error.to_string())?;
+            println!("The account is gone. The notes and the connected devices stay");
+        }
     }
     Ok(())
 }

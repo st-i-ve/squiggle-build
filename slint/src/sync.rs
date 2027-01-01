@@ -311,25 +311,29 @@ fn say_progress(text: &str) {
 /// later, while the notes are open. Returns the name, or what is wrong and whether it is the
 /// password.
 #[cfg(target_family = "wasm")]
-pub async fn log_in(name: &str, password: &str) -> Result<String, (String, bool)> {
-    use notes_sync::client::log_in;
+pub async fn log_in(email: &str, password: &str) -> Result<String, (String, bool)> {
+    use notes_sync::client::Here;
+    use notes_sync::handshake;
     let folder = crate::storage().ok_or(("This browser keeps nothing, so it cannot have your notes".to_string(), false))?;
     let other = |why: String| (why, false);
+    let email = handshake::clean_email(email).map_err(other)?;
     // From a time when the page was closed halfway.
     if let Some(old) = read_server(&folder).and_then(|old| Client::new(&old.address, &old.token).ok()) {
         let _ = old.log_out().await;
     }
-    let asked = notes_sync::proto::Login { name: name.into(), password: password.into(), device: crate::win::browser_name() };
-    let let_in = log_in(&asked).await.map_err(|fail| (fail.to_string(), matches!(fail, Fail::Denied(_))))?;
+    let inside = handshake::log_in(&Here, &email, password, Some(&crate::win::browser_name())).await;
+    let inside = inside.map_err(|fail| (fail.to_string(), matches!(fail, Fail::Denied(_))))?;
     say_progress("Bringing your notes");
-    let server = try_out(&folder, &crate::win::own_server(), &let_in.token).await.map_err(other)?;
+    let server = try_out(&folder, &crate::win::own_server(), &inside.token).await.map_err(other)?;
     let mut client = Client::new(&server.address, &server.token).map_err(other)?;
     if let Err(why) = bring(&folder, &mut client).await {
         let _ = client.log_out().await;
         let _ = crate::os::fs::remove_file(server_file(&folder));
         return Err(other(format!("Your notes did not come: {why}")));
     }
-    Ok(let_in.name)
+    // What the PC put in for its other devices: see `luggage`.
+    let luggage: Value = serde_json::from_slice(&inside.luggage).unwrap_or_default();
+    Ok(luggage["name"].as_str().filter(|name| !name.is_empty()).unwrap_or(&email).to_string())
 }
 
 #[cfg(target_family = "wasm")]

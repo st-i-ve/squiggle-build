@@ -113,7 +113,7 @@ export component LoginPage {
     in property <bool> open;
     // Off: make an account. On: ask for the password of the one there is.
     in property <bool> unlock;
-    // In a browser: the name and the password of the server. There is no way around them.
+    // In a browser: the email and the password of the account on the server. There is no way around them.
     in property <bool> server;
     property <bool> way-around: !unlock && !server;
     in property <string> name;
@@ -237,7 +237,7 @@ export component LoginPage {
     }
     function go() {
         if (phase != 0 || flying || !open) { return; }
-        if (!unlock && name-field.text == "") { fail("name", "Enter a name", false); }
+        if (!unlock && name-field.text == "") { fail("name", root.server ? "Enter your email" : "Enter a name", false); }
         else if (secret.text == "") { fail("password", "Enter a password", false); }
         else { root.submit(unlock ? root.name : name-field.text, secret.text); }
     }
@@ -321,13 +321,13 @@ export component LoginPage {
             y: 50px;
             width: 340px;
             height: 62px;
-            Line { x: 4px; y: 0; text: "Name"; color: Theme.muted; accessible-role: none; }
+            Line { x: 4px; y: 0; text: root.server ? "Email" : "Name"; color: Theme.muted; accessible-role: none; }
             name-field := Field {
                 x: 0; y: 21px;
                 width: 340px; height: 40px;
                 inset: 16px; outset: 16px;
                 unseen: root.unseen;
-                label: "Name";
+                label: root.server ? "Email" : "Name";
                 bad: root.wrong != "" && root.field == "name";
                 edited(t) => { root.right-again = true; }
                 accepted => { secret.select(); }
@@ -364,7 +364,7 @@ export component LoginPage {
             }
         }
         Line { x: 4px; y: 115px + root.extra; width: 332px; text: root.wrong; color: Theme.danger; }
-        Line { x: 0; y: 134px + root.extra; width: 100%; line: 34px; text: root.server ? (Login.progress == "" ? "The name and the password of your own server." : Login.progress) : "The password locks this app " + (Theme.in-browser ? "in this browser" : "on this PC") + ".\nIt doesn't encrypt your notes."; color: Theme.muted; horizontal-alignment: center; }
+        Line { x: 0; y: 134px + root.extra; width: 100%; line: 34px; text: root.server ? (Login.progress == "" ? "Your password stays in this browser. Your server never sees it." : Login.progress) : "The password locks this app " + (Theme.in-browser ? "in this browser" : "on this PC") + ".\nIt doesn't encrypt your notes."; color: Theme.muted; horizontal-alignment: center; }
         enter := LoginButton {
             x: 0; y: 177px + root.extra;
             text: root.unlock || root.server ? "Log in" : "Create account";

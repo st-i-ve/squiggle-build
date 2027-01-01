@@ -9,11 +9,12 @@ use std::time::{Duration, Instant};
 
 use notes_server::http::{check_address, serve};
 use notes_server::store::{Bad, Limits, Store, now};
-use notes_sync::client::{Client, Fail, Remote};
+use notes_sync::client::{Client, Door, Fail, Remote};
 use notes_sync::engine::{Engine, Incoming, Outcome, Report};
 use notes_sync::folder::{Folder, Live, OpenPages, meta_value};
 use notes_sync::merge::is_gone;
-use notes_sync::proto::{Login, Put, PutReply};
+use notes_sync::handshake::{Inside, May};
+use notes_sync::proto::{Put, PutReply};
 use notes_sync::{Key, files, new_uid};
 use serde_json::{Value, json};
 
@@ -95,64 +96,80 @@ fn tokens() {
 }
 
 #[test]
-fn a_login() {
+fn an_account() {
     let dir = Dir::new();
-    let mut store = Store::open(&dir.0, Limits::default()).unwrap();
-    let ask = |name: &str, password: &str| Login { name: name.into(), password: password.into(), device: "Chrome on Windows".into() };
-    assert!(matches!(store.log_in(&ask("robin", "a long password")), Err(Bad::Missing)));
-    assert!(store.set_login("robin", "short").is_err());
-    store.set_login(" Robin ", "a long password").unwrap();
-    assert_eq!(store.login_name().unwrap().as_deref(), Some("Robin"));
+    let store = Store::open(&dir.0, Limits::default()).unwrap();
+    let pc = store.add_device("PC", false).unwrap();
+    let reader = store.add_device("Reader", true).unwrap();
+    let address = start(store);
+    let door = Door::new(&address).unwrap();
+    let (email, old, new) = ("robin@example.com", "a long password", "another password");
+    let denied = |result: Result<Inside, Fail>| matches!(result, Err(Fail::Denied(_)));
 
-    let first = store.log_in(&ask("robin", "a long password")).unwrap();
-    let second = store.log_in(&ask("ROBIN ", "a long password")).unwrap();
-    assert_eq!(first.name, "Robin");
-    assert_eq!(store.device(&first.token).unwrap().name, "Chrome on Windows");
-    assert_eq!(store.device(&second.token).unwrap().name, "Chrome on Windows 2");
-    store.revoke("Chrome on Windows").unwrap();
-    assert!(matches!(store.device(&first.token), Err(Bad::Token)));
-    assert!(store.device(&second.token).is_ok());
+    assert!(!door.has_account().unwrap());
+    assert!(door.log_in(email, old, Some("Phone")).is_err());
+    assert!(door.set_account(May::Code("AAAA-BBBB-CCCC"), email, old, b"").is_err());
+    assert!(door.set_account(May::Device("notes_wrong"), email, old, b"").is_err());
+    assert!(door.set_account(May::Device(&reader), email, old, b"").is_err());
+    door.set_account(May::Device(&pc), email, old, b"my things").unwrap();
+    assert!(door.has_account().unwrap());
+    // The token of a device is not enough to take the account over.
+    assert!(door.set_account(May::Device(&pc), email, new, b"").is_err());
 
-    // A right one in between starts the count again.
-    for _ in 0..4 {
-        assert!(matches!(store.log_in(&ask("robin", "a wrong password")), Err(Bad::Login)));
+    let phone = door.log_in(email, old, Some("Phone")).unwrap();
+    assert_eq!(phone.luggage, b"my things");
+    assert_eq!(Client::new(&address, &phone.token).unwrap().hello().unwrap().device, "Phone");
+    let second = door.log_in(email, old, Some("Phone")).unwrap();
+    assert_eq!(Client::new(&address, &second.token).unwrap().hello().unwrap().device, "Phone 2");
+    assert!(denied(door.log_in(email, new, Some("Thief"))));
+    assert!(denied(door.log_in("sam@example.com", old, Some("Thief"))));
+
+    // Another password. What was sealed with the old one is sealed again.
+    let leave = door.log_in(email, old, None).unwrap();
+    assert!(Client::new(&address, &leave.token).unwrap().hello().is_err());
+    door.set_account(May::Changes(&leave.token), email, new, &leave.luggage).unwrap();
+    assert!(door.set_account(May::Changes(&leave.token), email, old, b"").is_err());
+    assert!(denied(door.log_in(email, old, Some("Tablet"))));
+    assert_eq!(door.log_in(email, new, Some("Tablet")).unwrap().luggage, b"my things");
+    assert!(Client::new(&address, &phone.token).unwrap().hello().is_ok());
+
+    // Nothing that the server keeps has the password or what was sealed.
+    let kept = std::fs::read(dir.0.join("notes.db")).unwrap();
+    let kept = [kept, std::fs::read(dir.0.join("notes.db-wal")).unwrap_or_default()].concat();
+    for secret in [old, new, "my things", &phone.token] {
+        assert!(!kept.windows(secret.len()).any(|part| part == secret.as_bytes()), "{secret}");
     }
-    store.log_in(&ask("robin", "a long password")).unwrap();
+
+    // Too many wrong ones. Who is connected goes on.
     for _ in 0..5 {
-        assert!(matches!(store.log_in(&ask("sam", "a long password")), Err(Bad::Login)));
+        assert!(denied(door.log_in(email, old, Some("Thief"))));
     }
-    assert!(matches!(store.log_in(&ask("robin", "a long password")), Err(Bad::Wait(1..=31))));
-    assert!(store.device(&second.token).is_ok());
-
-    store.remove_login().unwrap();
-    assert!(matches!(store.log_in(&ask("robin", "a long password")), Err(Bad::Missing)));
+    let wait = door.log_in(email, new, Some("Tablet")).err().unwrap();
+    assert!(wait.to_string().starts_with("Too many tries"), "{wait}");
+    assert!(Client::new(&address, &phone.token).unwrap().hello().is_ok());
 }
 
 #[test]
-fn a_login_over_the_wire() {
+fn a_new_server() {
     let dir = Dir::new();
     let store = Store::open(&dir.0, Limits::default()).unwrap();
-    store.set_login("robin", "a long password").unwrap();
-    let address = start(store);
-    let ask = |first: &str, headers: &str, body: &str| {
-        let mut to = TcpStream::connect(&address).unwrap();
-        write!(to, "{first} HTTP/1.1\r\nhost: a\r\nconnection: close\r\n{headers}content-length: {}\r\n\r\n{body}", body.len()).unwrap();
-        let mut answer = String::new();
-        to.read_to_string(&mut answer).unwrap();
-        answer
-    };
-    let json = "content-type: application/json\r\n";
-    let body = r#"{"name":"robin","password":"a long password","device":"Firefox on Linux"}"#;
-    assert!(ask("GET /v1/login", "", "").ends_with(r#"{"ready":true}"#));
-    assert!(ask("POST /v1/login", "content-type: text/plain\r\n", body).starts_with("HTTP/1.1 400"));
-    assert!(ask("POST /v1/login", json, &body.replace("long", "wrong")).starts_with("HTTP/1.1 401"));
-    let answer = ask("POST /v1/login", json, body);
-    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
-    let answer: Value = serde_json::from_str(answer.rsplit("\r\n").next().unwrap()).unwrap();
-    let token = format!("authorization: Bearer {}\r\n", answer["token"].as_str().unwrap());
-    assert!(ask("GET /v1/hello", &token, "").contains("Firefox on Linux"));
-    assert!(ask("POST /v1/logout", &token, "").starts_with("HTTP/1.1 200"));
-    assert!(ask("GET /v1/hello", &token, "").starts_with("HTTP/1.1 401"));
+    let old = store.new_code().unwrap();
+    let code = store.new_code().unwrap();
+    assert_eq!(code.len(), 14);
+    let door = Door::new(&start(store)).unwrap();
+    assert!(door.set_account(May::Code(&old), "robin@example.com", "a long password", b"").is_err());
+    let typed = code.to_lowercase().replace('-', " ");
+    door.set_account(May::Code(&typed), "robin@example.com", "a long password", b"").unwrap();
+    assert!(door.set_account(May::Code(&code), "sam@example.com", "a long password", b"").is_err());
+    door.log_in("robin@example.com", "a long password", Some("PC")).unwrap();
+
+    // A forgotten password: the one who has the server starts over, and the devices stay.
+    let store = Store::open(&dir.0, Limits::default()).unwrap();
+    store.remove_account().unwrap();
+    assert!(!door.has_account().unwrap());
+    let code = store.new_code().unwrap();
+    door.set_account(May::Code(&code), "robin@example.com", "a new password", b"").unwrap();
+    door.log_in("robin@example.com", "a new password", Some("PC")).unwrap();
 }
 
 #[test]
