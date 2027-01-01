@@ -7,6 +7,7 @@ import { Icon, Icons } from "icons.slint";
 import { IconButton, MenuRow, Popover } from "parts.slint";
 import { Host } from "host.slint";
 import { BoardIcons } from "board-icons.slint";
+import { ShellIcons } from "shell-icons.slint";
 import { BoardMore, MiniMap } from "board-more.slint";
 import { BoardOffer, OfferList } from "board-nodes.slint";
 
@@ -86,6 +87,9 @@ export global Whiteboard {
     in property <length> dots-y;
     in property <length> dots-w;
     in property <length> dots-h;
+
+    // The page that the button at the top left goes to. "": the list of all pages.
+    in property <string> back-to;
     in property <[BoardMark]> ports;
     in property <bool> ports-shown;
     in property <[BoardMark]> crossings;
@@ -944,6 +948,13 @@ export component BoardView inherits Rectangle {
         image-fit: fill;
         accessible-role: none;
     }
+    // The dots fade out towards the edges. What is drawn lies above this and does not.
+    property <length> fade-w: min(220px, root.width * 0.24);
+    property <length> fade-h: min(170px, root.height * 0.26);
+    Rectangle { x: 0px; y: 0px; width: root.fade-w; height: 100%; background: @linear-gradient(90deg, Theme.page 0%, Theme.page.with-alpha(0.78) 22%, Theme.page.with-alpha(0.42) 48%, Theme.page.with-alpha(0.13) 74%, Theme.page.with-alpha(0) 100%); }
+    Rectangle { x: parent.width - self.width; y: 0px; width: root.fade-w; height: 100%; background: @linear-gradient(270deg, Theme.page 0%, Theme.page.with-alpha(0.78) 22%, Theme.page.with-alpha(0.42) 48%, Theme.page.with-alpha(0.13) 74%, Theme.page.with-alpha(0) 100%); }
+    Rectangle { x: 0px; y: 0px; width: 100%; height: root.fade-h; background: @linear-gradient(180deg, Theme.page 0%, Theme.page.with-alpha(0.78) 22%, Theme.page.with-alpha(0.42) 48%, Theme.page.with-alpha(0.13) 74%, Theme.page.with-alpha(0) 100%); }
+    Rectangle { x: 0px; y: parent.height - self.height; width: 100%; height: root.fade-h; background: @linear-gradient(0deg, Theme.page 0%, Theme.page.with-alpha(0.78) 22%, Theme.page.with-alpha(0.42) 48%, Theme.page.with-alpha(0.13) 74%, Theme.page.with-alpha(0) 100%); }
     for tile in Whiteboard.tiles: Image {
         x: Whiteboard.tiles-x + tile.x * Whiteboard.tiles-scale;
         y: Whiteboard.tiles-y + tile.y * Whiteboard.tiles-scale;
@@ -1205,6 +1216,23 @@ export component BoardView inherits Rectangle {
     Tools {
         x: (parent.width - self.width) / 2;
         y: parent.height - 58px;
+    }
+
+    // The way back to the page that this whiteboard is in.
+    Bar {
+        x: 12px;
+        y: 12px;
+        width: 36px;
+        height: 36px;
+        IconButton {
+            x: 3px;
+            y: 3px;
+            size: 30px;
+            icon: ShellIcons.chevron-left;
+            tip: true;
+            label: Whiteboard.back-to == "" ? "Back to all pages" : "Back to " + Whiteboard.back-to;
+            clicked => { Host.command("board-back", -1); }
+        }
     }
 
     Bar {

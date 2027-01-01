@@ -495,6 +495,7 @@ fn pressed(name: &str) -> bool {
         "space-delete" => spaces::ask_delete(id),
         "password" => PASSWORD.set(Some(String::new())),
         "password-save" => change_password(),
+        crate::update::BUTTON => crate::update::pressed(),
         _ => return false,
     }
     show();
@@ -876,8 +877,10 @@ fn account() -> Rows {
 }
 
 fn about() -> Rows {
+    let [now, looks] = crate::update::rows();
     vec![
-        note(&format!("Squiggle {}", env!("CARGO_PKG_VERSION"))),
+        now,
+        looks,
         note(
             "Look after Paseo (Apache 2.0). Icons by Lucide (ISC) and Penwobble (MIT). Fonts: Inter, Plus \
              Jakarta Sans and JetBrains Mono (OFL).",

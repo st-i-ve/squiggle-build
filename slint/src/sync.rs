@@ -4,8 +4,9 @@
 //! waits for it. What is in memory, the page list and the open pages, changes on the thread of
 //! the window: see `take`.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -29,6 +30,8 @@ const PAUSE: u64 = 5;
 /// Fewer things than this are over before anybody could read how many they are.
 const WORTH_COUNTING: usize = 40;
 const COUNT_EVERY: Duration = Duration::from_millis(200);
+/// The sign in the header turns at least this long, or it would only flicker.
+const TURNS: Duration = Duration::from_millis(900);
 
 /// Only one thread syncs, also while an old one is still ending.
 static TURN: Mutex<()> = Mutex::new(());
@@ -176,6 +179,7 @@ fn leave() {
     crate::with_app(|app| {
         let sync = app.global::<SyncUi>();
         sync.set_on(false);
+        sync.set_moving(false);
         sync.set_state(SyncState::Off);
         sync.set_line("".into());
         sync.set_address("".into());
@@ -197,6 +201,7 @@ fn start(server: Server) {
     crate::with_app(|app| {
         let sync = app.global::<SyncUi>();
         sync.set_on(true);
+        sync.set_moving(false);
         sync.set_address(server.address.as_str().into());
         sync.set_state(SyncState::Waiting);
         sync.set_line("Connecting".into());
@@ -225,13 +230,21 @@ fn work(
         Err(why) => return on_window(move |sync| show(sync, SyncState::Problem, &why)),
     };
     let mut engine = Engine::open(&folder.join(OWN), "app");
-    let app = Window { folder: folder.into(), stop: stop.clone(), counted: Instant::now() };
+    let moving = Rc::new(Cell::new(None));
+    let app = Window { folder: folder.into(), stop: stop.clone(), counted: Instant::now(), moving: moving.clone() };
     let mut host = Folder::new(folder, open, app);
     let mut failed = 0;
     let mut said = None;
     while !stop.load(Ordering::SeqCst) {
         let round_began = Instant::now();
         let result = engine.round(&mut host, &mut client);
+        if let Some(since) = moving.take() {
+            std::thread::sleep(TURNS.saturating_sub(since.elapsed()));
+            if stop.load(Ordering::SeqCst) {
+                return;
+            }
+            on_window(|sync| sync.set_moving(false));
+        }
         if stop.load(Ordering::SeqCst) {
             return;
         }
@@ -262,6 +275,10 @@ fn work(
                 // Nobody waits for it, and more will be typed in a moment.
                 Ok(false) if result.is_err() => {}
                 Ok(asked) => {
+                    // Whoever asks sees that it happens, also when nothing is new.
+                    if asked {
+                        turn(&moving, stop);
+                    }
                     std::thread::sleep(Duration::from_millis(if asked { 0 } else { 800 }));
                     while woken.try_recv().is_ok() {}
                     break;
@@ -273,7 +290,30 @@ fn work(
     }
 }
 
+/// The sign turns from now on.
+fn turn(moving: &Cell<Option<Instant>>, stop: &Arc<AtomicBool>) {
+    if moving.get().is_none() {
+        moving.set(Some(Instant::now()));
+        let stop = stop.clone();
+        on_window(move |sync| sync.set_moving(!stop.load(Ordering::SeqCst)));
+    }
+}
+
+/// 2670 as "2,670".
+fn grouped(number: usize) -> String {
+    let digits = number.to_string();
+    let mut out = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
 fn show(sync: &SyncUi, state: SyncState, line: &str) {
+    sync.set_count("".into());
     sync.set_state(state);
     sync.set_line(line.into());
 }
@@ -300,6 +340,8 @@ struct Window {
     stop: Arc<AtomicBool>,
     /// When the count was shown last.
     counted: Instant,
+    /// Since when the sign in the header turns in this round.
+    moving: Rc<Cell<Option<Instant>>>,
 }
 
 impl Live for Window {
@@ -324,6 +366,7 @@ impl Live for Window {
     }
 
     fn progress(&mut self, done: usize, of: usize) {
+        turn(&self.moving, &self.stop);
         if of < WORTH_COUNTING || done >= of || self.counted.elapsed() < COUNT_EVERY {
             return;
         }
@@ -331,7 +374,9 @@ impl Live for Window {
         let stop = self.stop.clone();
         on_window(move |sync| {
             if !stop.load(Ordering::SeqCst) {
-                show(sync, SyncState::Waiting, &format!("Syncing {done} of {of}"));
+                let count = format!("{} of {}", grouped(done), grouped(of));
+                show(sync, SyncState::Waiting, &format!("Syncing {count}"));
+                sync.set_count(count.into());
             }
         });
     }

@@ -10,6 +10,7 @@ import { SoftInput } from "field.slint";
 import { Icon, Icons } from "icons.slint";
 import { Splash, SplashUi } from "splash.slint";
 import { SyncMark } from "sync.slint";
+import { UpdateMark } from "update.slint";
 import { Host } from "host.slint";
 import { Overlays } from "overlays.slint";
 import { Panels } from "panels.slint";
@@ -490,7 +491,7 @@ export component App inherits Window {
             behind: Theme.page;
             x: path.x + path.width + 8px;
             y: 6px;
-            width: max(60px, mark.x - self.x - 16px);
+            width: max(60px, update.x - self.x - 16px);
             height: 24px;
             text <=> root.page-title;
             font-size: 14px;
@@ -518,7 +519,7 @@ export component App inherits Window {
             visible: Host.view != "whiteboard";
             x: path.x + path.width + 8px;
             y: (parent.height - self.height) / 2;
-            width: max(0px, mark.x - self.x - 16px);
+            width: max(0px, update.x - self.x - 16px);
             text: Host.view != "" && Host.view-title != "" ? Host.view-title : root.page-title == "" ? "Untitled" : root.page-title;
             overflow: elide;
             color: Theme.text;
@@ -526,6 +527,10 @@ export component App inherits Window {
         // ---- sync ----
         mark := SyncMark {
             x: header.end - 80px - self.width - (root.status == "" ? 0px : note.width + 8px);
+            y: (parent.height - self.height) / 2;
+        }
+        update := UpdateMark {
+            x: mark.x - self.width - (self.width > 0px ? 8px : 0px);
             y: (parent.height - self.height) / 2;
         }
         note := Text {
