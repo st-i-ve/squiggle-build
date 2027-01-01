@@ -1,5 +1,8 @@
-//! Printing is not in the browser yet.
+//! The browser prints, and asks which printer.
 
-pub fn print(_: usize, _: &str, _: Vec<u8>) -> Result<Option<String>, String> {
-    Err("Printing does not work in the browser yet".into())
+use js_sys::Uint8Array;
+
+pub fn print(_: usize, _: &str, pdf: Vec<u8>) -> Result<Option<String>, String> {
+    crate::io::print(Uint8Array::from(pdf.as_slice()));
+    Ok(None)
 }

@@ -191,8 +191,9 @@ pub fn connect(app: &App) {
         });
     });
     ui.on_add_picture(|| {
-        let owner = media::front_window();
-        add_pictures(move || media::choose(owner, true).map(|path| vec![Source::File(path)]));
+        media::chosen(true, |path| {
+            let _ = slint::invoke_from_event_loop(|| add_pictures(|| Some(vec![Source::File(path)])));
+        });
     });
     ui.on_cut_copy_paste(|name| match name.as_str() {
         "paste" => paste(),

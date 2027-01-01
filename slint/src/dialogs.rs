@@ -41,7 +41,7 @@ fn show(dialog: &IFileDialog, owner: usize) -> Result<PathBuf> {
     }
 }
 
-pub fn folder(owner: usize) -> Option<PathBuf> {
+fn folder(owner: usize) -> Option<PathBuf> {
     start_com();
     let ask = || -> Result<PathBuf> {
         // SAFETY: plain calls of an object that lives until the end.
@@ -53,7 +53,7 @@ pub fn folder(owner: usize) -> Option<PathBuf> {
 }
 
 /// A file to read. `endings` such as "*.zip;*.md".
-pub fn open(owner: usize, label: &str, endings: &str) -> Option<PathBuf> {
+fn open(owner: usize, label: &str, endings: &str) -> Option<PathBuf> {
     start_com();
     let (label, endings) = (HSTRING::from(label), HSTRING::from(endings));
     let ask = || -> Result<PathBuf> {
@@ -155,7 +155,7 @@ pub fn front_window() -> usize {
 }
 
 /// Windows' own dialog. `None` if it was cancelled.
-pub fn choose(owner: usize, picture: bool) -> Option<PathBuf> {
+fn choose(owner: usize, picture: bool) -> Option<PathBuf> {
     let filter = if picture {
         w!("Pictures\0*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp\0")
     } else {
@@ -210,4 +210,29 @@ fn shell_open(what: Vec<u16>) {
             SW_SHOWNORMAL,
         );
     }
+}
+
+// ---- asks, and goes on with what was chosen ----
+// On a thread of its own. Nothing happens if the user changed their mind.
+
+fn then(ask: impl FnOnce(usize) -> Option<PathBuf> + Send + 'static, then: impl FnOnce(PathBuf) + Send + 'static) {
+    let owner = front_window();
+    std::thread::spawn(move || {
+        if let Some(path) = ask(owner) {
+            then(path);
+        }
+    });
+}
+
+pub fn chosen(picture: bool, work: impl FnOnce(PathBuf) + Send + 'static) {
+    then(move |owner| choose(owner, picture), work);
+}
+
+pub fn folder_chosen(work: impl FnOnce(PathBuf) + Send + 'static) {
+    then(folder, work);
+}
+
+pub fn file_chosen(label: &str, endings: &'static str, work: impl FnOnce(PathBuf) + Send + 'static) {
+    let label = label.to_string();
+    then(move |owner| open(owner, &label, endings), work);
 }

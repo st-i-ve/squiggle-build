@@ -58,6 +58,7 @@ pub fn fit(app: &App) {
         }
     };
     fill();
+    crate::io::listen();
     listen("resize", fill);
     listen("pagehide", || drop(crate::save_and_wait()));
     disk::on_trouble(|why| crate::say(&format!("This browser could not keep your last changes yet: {why}")));

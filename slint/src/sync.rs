@@ -33,25 +33,6 @@ use crate::ui::{App, Host, PastVersion, SyncState, SyncUi};
 
 /// Inside the notes folder: what the engine remembers, and the address and token.
 const OWN: &str = "sync";
-
-/// Talking to the server takes a while. On Windows that happens on a thread of its own. In a
-/// browser it waits for the answer in between.
-#[cfg(not(target_family = "wasm"))]
-macro_rules! aside {
-    ($work:block) => { drop(crate::os::thread::spawn(move || $work)) };
-}
-#[cfg(target_family = "wasm")]
-macro_rules! aside {
-    ($work:block) => { wasm_bindgen_futures::spawn_local(async move $work) };
-}
-#[cfg(not(target_family = "wasm"))]
-macro_rules! answer {
-    ($asked:expr) => { $asked };
-}
-#[cfg(target_family = "wasm")]
-macro_rules! answer {
-    ($asked:expr) => { $asked.await };
-}
 const PAUSE: u64 = 5;
 /// Fewer things than this are over before anybody could read how many they are.
 const WORTH_COUNTING: usize = 40;
@@ -281,7 +262,70 @@ fn work(
         ($woken:expr, $until:expr) => { $woken.recv_timeout($until.saturating_duration_since(Instant::now())) };
     }
     let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
-BODY}
+    let mut client = match Client::new(&server.address, &server.token) {
+        Ok(client) => client,
+        Err(why) => return on_window(move |sync| show(sync, SyncState::Problem, &why)),
+    };
+    let mut engine = Engine::open(&folder.join(OWN), "app");
+    let moving = Rc::new(Cell::new(None));
+    let app = Window { folder: folder.into(), stop: stop.clone(), counted: Instant::now(), moving: moving.clone() };
+    let mut host = Folder::new(folder, open, app);
+    let mut failed = 0;
+    let mut said = None;
+    while !stop.load(Ordering::SeqCst) {
+        let round_began = Instant::now();
+        let result = round!(engine, &mut host, &mut client);
+        if let Some(since) = moving.take() {
+            rest!(TURNS.saturating_sub(since.elapsed()));
+            if stop.load(Ordering::SeqCst) {
+                return;
+            }
+            on_window(|sync| sync.set_moving(false));
+        }
+        if stop.load(Ordering::SeqCst) {
+            return;
+        }
+        let offline = matches!(result, Err(Fail::Offline(_)));
+        failed = if offline { failed + 1 } else { 0 };
+        let pause = match &result {
+            Ok(report) if report.waiting > 0 => 2,
+            Ok(_) => PAUSE,
+            Err(Fail::Offline(_)) => (PAUSE << failed.min(4)).min(60),
+            Err(Fail::OtherServer) => 1,
+            Err(_) => 30,
+        };
+        let now = describe(&result);
+        // A count may have taken its place.
+        if said.as_ref() != Some(&now) || round_began.elapsed() > COUNT_EVERY {
+            said = Some(now.clone());
+            let stop = stop.clone();
+            on_window(move |sync| {
+                if !stop.load(Ordering::SeqCst) {
+                    show(sync, now.0, &now.1);
+                }
+            });
+        }
+
+        let until = Instant::now() + Duration::from_secs(pause);
+        loop {
+            match next!(woken, until) {
+                // Nobody waits for it, and more will be typed in a moment.
+                Ok(false) if result.is_err() => {}
+                Ok(asked) => {
+                    // Whoever asks sees that it happens, also when nothing is new.
+                    if asked {
+                        turn(&moving, stop);
+                    }
+                    rest!(Duration::from_millis(if asked { 0 } else { 800 }));
+                    while woken.try_recv().is_ok() {}
+                    break;
+                }
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
+    }
+}
 
 #[cfg(target_family = "wasm")]
 async fn work(

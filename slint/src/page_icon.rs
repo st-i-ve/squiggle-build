@@ -167,9 +167,7 @@ pub fn choose(done: impl FnOnce(i32) + Send + 'static) {
     let Some(folder) = FILES.get() else {
         return crate::say("This session saves nothing, so it cannot keep files");
     };
-    let owner = crate::media::front_window();
-    crate::os::thread::spawn(move || {
-        let Some(from) = crate::media::choose(owner, true) else { return };
+    crate::media::chosen(true, move |from| {
         let small = crate::os::fs::read(from).ok().and_then(|bytes| crate::media::small(&bytes, SIDE));
         let kept = small
             .ok_or("This file is not a picture I can read")

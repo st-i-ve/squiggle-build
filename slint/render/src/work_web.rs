@@ -6,6 +6,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::{Order, Picture, draw};
 
+/// Nothing can be caught here: a fault ends the program.
+pub fn guarded<T>(work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    work()
+}
+
 const MOST_WAITING: usize = 64;
 
 type Done = Box<dyn Fn(Order, Result<Picture, String>) + Send>;

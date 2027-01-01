@@ -1356,9 +1356,7 @@ fn choose_cover() {
         return say("This session saves nothing, so it cannot keep files");
     };
     let page = page_now();
-    let owner = crate::media::front_window();
-    crate::os::thread::spawn(move || {
-        let Some(from) = crate::media::choose(owner, true) else { return };
+    crate::media::chosen(true, move |from| {
         let tell = |text: &'static str| {
             let _ = slint::invoke_from_event_loop(move || say(text));
         };

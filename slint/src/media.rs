@@ -12,7 +12,7 @@ use image::{DynamicImage, ImageDecoder, ImageReader};
 use sha2::{Digest, Sha256};
 
 use crate::dialogs;
-pub use crate::dialogs::{choose, front_window};
+pub use crate::dialogs::{chosen, front_window};
 
 /// Pictures are kept no larger than this in memory: the column at twice its size.
 const MOST_WIDE: u32 = 1640;
