@@ -26,7 +26,7 @@ export global SyncUi {
     // How far a long round is, such as "400 of 2,670".
     in property <string> count;
     in property <string> address;
-    // Why the address or the token was not taken.
+    // Why the server was not taken.
     in property <string> problem;
     in property <bool> busy;
 
@@ -36,7 +36,11 @@ export global SyncUi {
     in property <int> shown: -1;
     in property <string> preview;
 
-    callback join(address: string, token: string);
+    // A server without an account: it asks for the code that it shows.
+    in property <bool> new-server;
+
+    // Without an email, `password` is a token.
+    callback join(address: string, email: string, password: string, code: string);
     callback leave;
     callback now;
     callback load-history;
@@ -181,9 +185,12 @@ component WordButton inherits Rectangle {
 }
 
 export component SyncDialog inherits Rectangle {
+    // A browser has logged in before this, or has no account to log in to.
+    property <bool> logs-in: !Theme.in-browser;
+    property <bool> asks-code: root.logs-in && SyncUi.new-server;
     function send() {
         if !SyncUi.busy {
-            SyncUi.join(address.text, token.text);
+            SyncUi.join(address.text, root.logs-in ? email.text : "", password.text, root.asks-code ? code.text : "");
         }
     }
 
@@ -204,6 +211,7 @@ export component SyncDialog inherits Rectangle {
             return EventResult.accept;
         }
     }
+    changed asks-code => { if root.asks-code { code.enter(); } }
     Grab { now => { if SyncUi.on { keys.focus(); } else { address.enter(); } } }
 
     Rectangle {
@@ -248,24 +256,45 @@ export component SyncDialog inherits Rectangle {
             label: "Server address";
             hint: "100.80.1.2:8484";
             text: SyncUi.address;
-            accepted => { token.enter(); }
+            accepted => { if root.logs-in { email.enter(); } else { password.enter(); } }
             closed => { Host.close-overlay(); }
-            next(back) => { token.enter(); }
+            next(back) => { if back || !root.logs-in { password.enter(); } else if root.asks-code { code.enter(); } else { email.enter(); } }
         }
-        token := Field {
+        code := Field {
             x: 20px;
             y: address.y + address.height + 14px;
             width: parent.width - 40px;
-            label: "Token for this device";
-            hint: SyncUi.on ? "Leave empty to keep the one you have" : "notes_...";
+            visible: root.asks-code;
+            label: "Code of the new server";
+            accepted => { root.send(); }
+            closed => { Host.close-overlay(); }
+            next(back) => { if back { address.enter(); } else { email.enter(); } }
+        }
+        email := Field {
+            x: 20px;
+            y: root.asks-code ? code.y + code.height + 14px : address.y + address.height + 14px;
+            width: parent.width - 40px;
+            visible: root.logs-in;
+            label: "Email";
+            hint: SyncUi.on ? "Leave empty to stay logged in as you are" : "";
+            accepted => { password.enter(); }
+            closed => { Host.close-overlay(); }
+            next(back) => { if !back { password.enter(); } else if root.asks-code { code.enter(); } else { address.enter(); } }
+        }
+        password := Field {
+            x: 20px;
+            y: root.logs-in ? email.y + email.height + 14px : address.y + address.height + 14px;
+            width: parent.width - 40px;
+            label: root.logs-in ? "Password" : "Token for this device";
+            hint: root.logs-in ? "" : SyncUi.on ? "Leave empty to keep the one you have" : "notes_...";
             secret: true;
             accepted => { root.send(); }
             closed => { Host.close-overlay(); }
-            next(back) => { address.enter(); }
+            next(back) => { if back && root.logs-in { email.enter(); } else { address.enter(); } }
         }
         wrong := Text {
             x: 20px;
-            y: token.y + token.height + 10px;
+            y: password.y + password.height + 10px;
             width: parent.width - 40px;
             height: self.text == "" ? 0px : self.preferred-height;
             wrap: word-wrap;

@@ -13,6 +13,16 @@ Tests: `cargo test --workspace` in this folder.
 
 ## Set up the server
 
+Put `notes-server`, `install.sh` and, for the version in the browser, the folder `web` into one folder on the server. Then:
+
+```
+sudo bash install.sh
+```
+
+It makes the user, the data folder and the service, and ends with the address and a code. Enter both in Squiggle, with an email and a password of your choice: that makes your account. Where NetBird is not in use, name the private address: `sudo bash install.sh 192.168.1.5:8484`.
+
+### The same by hand
+
 On the server, as root. `100.x.y.z` is its own NetBird address (`netbird status`).
 
 1. Copy the program and make a user and a folder that only it can read:
@@ -52,11 +62,18 @@ It refuses to listen on a public address. If a firewall is on, allow port 8484 o
 
 ## Connect a device
 
-Every device gets its own token. It is shown once, and the server only keeps a hash of it.
+There is one account: an email and a password, the same on every device. The password never leaves the place where it is typed. The server keeps something to check it with (OPAQUE, RFC 9807), which is not the password and not a plain hash of it. The notes themselves are not encrypted on the server, because search and the command `notes` read them there.
 
-- The app: `sudo runuser -u notes -- notes-server --data /var/lib/notes token add PC`, then paste the address and the token into the app under "Sync".
-- A browser: set a name and a password once, with `sudo runuser -u notes -- notes-server --data /var/lib/notes login set <name>`. It asks for the password and does not show it. Every browser that logs in with them becomes a device of its own in `token list`, such as "Chrome on Windows". A new password does not shut out browsers that are connected: `token revoke` does.
-- The command `notes`: make a token the same way, then on that machine:
+- A PC that has notes and is connected already: Settings > Account > "Use this account everywhere". Add the email and type the password of the app once.
+- A new PC: "I have a server: log in" on the first page. It asks for the address, the email and the password, and brings the notes.
+- A browser: open the address of the server and log in.
+- A server without an account asks for a code: `sudo runuser -u notes -- notes-server --data /var/lib/notes account code`. It is good for one day and for one account.
+
+A new password in the settings of the app is the new one everywhere. Devices that are connected stay connected: `token revoke` shuts them out. Forgotten password: `account remove` on the server, then make the account again from a PC that is connected. The notes stay.
+
+Every device gets a token of its own when it logs in. The server only keeps a hash of it.
+
+- The command `notes`: `sudo runuser -u notes -- notes-server --data /var/lib/notes token add claude` prints a token once. Then on that machine:
   ```
   install -d -m 700 ~/.config/notes
   echo 100.x.y.z:8484 > ~/.config/notes/address

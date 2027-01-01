@@ -126,6 +126,15 @@ fn update(dir: &Path, key: &str, value: &str) -> Result<(), String> {
     write(dir, &account)
 }
 
+/// The email of the same account on the server, if it is there too.
+pub fn email(dir: &Path) -> Option<String> {
+    read(dir).ok()??["email"].as_str().map(String::from)
+}
+
+pub fn set_email(dir: &Path, email: &str) -> Result<(), String> {
+    update(dir, "email", email)
+}
+
 pub fn rename(dir: &Path, name: &str) -> Result<(), String> {
     match name.trim() {
         "" => Err("Enter a name".into()),

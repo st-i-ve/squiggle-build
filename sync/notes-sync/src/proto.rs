@@ -99,6 +99,9 @@ pub struct AccountFinish {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LoginReady {
     pub ready: bool,
+    /// The login without a password on the way. Servers before 0.4 have none.
+    #[serde(default)]
+    pub handshake: bool,
 }
 
 /// Answer to `GET /v1/hello`.

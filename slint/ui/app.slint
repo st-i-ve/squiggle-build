@@ -221,6 +221,12 @@ export component App inherits Window {
     in property <bool> login-open;
     in property <bool> login-unlock;
     in property <bool> login-server;
+    // A server without an account asks for the code it shows.
+    in property <bool> login-new-server;
+    // On a PC without notes: it can also bring those of a server.
+    in property <bool> login-fresh;
+    out property <string> login-address: login.address;
+    out property <string> login-code: login.code;
     in property <string> login-name;
 
     // ---- to Rust ----
@@ -262,6 +268,7 @@ export component App inherits Window {
 
     callback login-submit(name: string, password: string);
     callback login-skip;
+    callback login-other(server: bool);
     callback login-let-in;
 
     callback title-edited(text: string);
@@ -1555,6 +1562,9 @@ export component App inherits Window {
         open: root.login-open;
         unlock: root.login-unlock;
         server: root.login-server;
+        new-server: root.login-new-server;
+        fresh: root.login-fresh;
+        other(server) => { root.login-other(server); }
         name: root.login-name;
         // The pen shrinks and fades where it is: nothing in the app repeats it.
         travel: false;

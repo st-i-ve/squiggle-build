@@ -19,14 +19,20 @@ use std::time::Duration;
 use crate::os::Instant;
 
 use notes_sync::client::{Client, Fail};
+#[cfg(not(target_family = "wasm"))]
+use notes_sync::client::Door;
 use notes_sync::engine::{Engine, Incoming, Outcome, Report};
 use notes_sync::folder::{Folder, Live, OpenPages, meta_value, page_file, page_value};
+#[cfg(not(target_family = "wasm"))]
+use notes_sync::handshake::{Inside, May, clean_email};
 use notes_sync::merge::{is_gone, rebase};
 use notes_sync::proto::Hello;
 use notes_sync::{Key, Kind, files};
 use serde_json::{Map, Value, json};
 use slint::{ComponentHandle, ModelRc};
 
+#[cfg(not(target_family = "wasm"))]
+use crate::login;
 use crate::pagetools;
 use crate::shell::Shell;
 use crate::ui::{App, Host, PastVersion, SyncState, SyncUi};
@@ -90,7 +96,15 @@ fn on_window(f: impl FnOnce(&SyncUi) + Send + 'static) {
 
 pub fn connect(app: &App) {
     let sync = app.global::<SyncUi>();
-    sync.on_join(|address, token| join(address.into(), token.into()));
+    sync.on_join(|address, email, password, code| {
+        #[cfg(not(target_family = "wasm"))]
+        if !email.trim().is_empty() {
+            let (address, email) = (address.to_string(), email.to_string());
+            return join_with(Typed { address, code: code.into(), email, password: password.into() });
+        }
+        let _ = (email, code);
+        join(address.into(), password.into());
+    });
     sync.on_leave(leave);
     sync.on_now(|| wake(true));
     sync.on_show_version(|version| look_at(version, false));
@@ -125,6 +139,7 @@ pub fn run(name: &str, page: u32) {
             return;
         }
         sync.set_problem("".into());
+        sync.set_new_server(false);
         sync.set_address(known.map_or_else(crate::win::own_server, |server| server.address).into());
         host.set_overlay("sync".into());
     });
@@ -143,32 +158,53 @@ fn wake(asked: bool) {
 /// Tries the address and the token, and only then keeps them.
 fn join(address: String, token: String) {
     let Some(folder) = folder() else { return };
-    // An empty token field means the one that is known.
+    // An empty field means the token that is known.
     let token = match read_server(&folder) {
         Some(known) if token.trim().is_empty() => known.token,
         _ => token.trim().to_string(),
     };
+    asking();
+    aside!({
+        let result = answer!(try_out(&folder, &address, &token));
+        let _ = slint::invoke_from_event_loop(move || joined(result, false));
+    });
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn join_with(typed: Typed) {
+    let Some(folder) = folder() else { return };
+    let home = crate::account_folder();
+    asking();
+    aside!({
+        let result = join_account(&folder, home.as_deref(), &typed);
+        let _ = slint::invoke_from_event_loop(move || {
+            let wants_code = result.as_ref().is_err_and(|stop| stop.field == "code");
+            joined(result.map_err(|stop| stop.why), wants_code);
+        });
+    });
+}
+
+fn asking() {
     crate::with_app(|app| {
         let sync = app.global::<SyncUi>();
         sync.set_problem("".into());
         sync.set_busy(true);
     });
-    aside!({
-        let result = answer!(try_out(&folder, &address, &token));
-        let _ = slint::invoke_from_event_loop(move || {
-            let server = result.as_ref().ok().cloned();
-            crate::with_app(|app| {
-                let sync = app.global::<SyncUi>();
-                sync.set_busy(false);
-                if let Err(why) = result {
-                    sync.set_problem(why.into());
-                }
-            });
-            if let Some(server) = server {
-                start(server);
-            }
-        });
+}
+
+fn joined(result: Result<Server, String>, wants_code: bool) {
+    let server = result.as_ref().ok().cloned();
+    crate::with_app(|app| {
+        let sync = app.global::<SyncUi>();
+        sync.set_busy(false);
+        sync.set_new_server(wants_code);
+        if let Err(why) = result {
+            sync.set_problem(why.into());
+        }
     });
+    if let Some(server) = server {
+        start(server);
+    }
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -263,14 +299,12 @@ thread_local! {
 }
 
 /// The notes of the server, into a folder that has none yet and that nobody has open.
-#[cfg(target_family = "wasm")]
 struct Bring {
     list: PathBuf,
     library: notes_model::library::Library,
     counted: Instant,
 }
 
-#[cfg(target_family = "wasm")]
 impl Live for Bring {
     fn put(&mut self, token: &str, batch: &[Incoming]) -> Outcome {
         for Incoming { key, now, .. } in batch {
@@ -302,9 +336,11 @@ impl Live for Bring {
     }
 }
 
-#[cfg(target_family = "wasm")]
 fn say_progress(text: &str) {
-    crate::with_app(|app| app.global::<crate::ui::Login>().set_progress(text.into()));
+    let text = text.to_string();
+    let _ = slint::invoke_from_event_loop(move || {
+        crate::with_app(|app| app.global::<crate::ui::Login>().set_progress(text.into()));
+    });
 }
 
 /// Asks the server for a token of this browser's own and brings the notes. Pictures and files come
@@ -355,6 +391,168 @@ async fn bring(folder: &Path, client: &mut Client) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn bring(folder: &Path, client: &mut Client) -> Result<(), String> {
+    let list = folder.join("library.json");
+    let known = crate::os::fs::read_to_string(&list).ok();
+    let library = known.and_then(|json| notes_model::library::Library::from_json(&json).ok()).unwrap_or_default();
+    let live = Bring { list, library, counted: Instant::now() };
+    let mut host = Folder::new(folder, OpenPages::default(), live);
+    let mut engine = Engine::open(&folder.join(OWN), "app");
+    engine.without_files = true;
+    for _ in 0..5 {
+        match engine.round(&mut host, client) {
+            Ok(report) if report.waiting == 0 => return Ok(()),
+            // What does not fit here does not fit later either, and is said there.
+            Ok(report) if !report.problems.is_empty() => return Ok(()),
+            Ok(_) | Err(Fail::OtherServer) => {}
+            Err(fail) => return Err(fail.to_string()),
+        }
+    }
+    Ok(())
+}
+
+/// What a new device finds when it opens the account. Only the password opens it.
+#[cfg(not(target_family = "wasm"))]
+fn luggage(name: &str) -> Vec<u8> {
+    json!({ "name": name }).to_string().into_bytes()
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn device_name() -> String {
+    std::env::var("COMPUTERNAME").unwrap_or_else(|_| "PC".into())
+}
+
+/// What is typed on the login page of a new PC.
+#[cfg(not(target_family = "wasm"))]
+pub struct Typed {
+    pub address: String,
+    pub code: String,
+    pub email: String,
+    pub password: String,
+}
+
+/// Why it did not work, and which field it is about.
+#[cfg(not(target_family = "wasm"))]
+pub struct Stop {
+    pub field: &'static str,
+    pub why: String,
+    /// The server says that the email or the password is wrong.
+    pub denied: bool,
+}
+
+/// Asks the server for a token of this device. On a server without an account, the code that it
+/// shows makes one with `name`. Returns the email as it is kept, too.
+#[cfg(not(target_family = "wasm"))]
+fn enter(typed: &Typed, name: Option<&str>) -> Result<(Inside, String), Stop> {
+    let stop = |field: &'static str| move |why: String| Stop { field, why, denied: false };
+    let email = clean_email(&typed.email).map_err(stop("name"))?;
+    let door = Door::new(&typed.address).map_err(stop("address"))?;
+    let known = door.has_account().map_err(|fail| stop("address")(fail.to_string()))?;
+    if !known {
+        if typed.code.trim().is_empty() {
+            return Err(stop("code")("This server is new. Type the code it shows".into()));
+        }
+        if typed.password.chars().count() < SHORTEST {
+            return Err(stop("password")(format!("Use at least {SHORTEST} characters")));
+        }
+        let name = name.unwrap_or(before_at(&email));
+        let made = door.set_account(May::Code(typed.code.trim()), &email, &typed.password, &luggage(name));
+        made.map_err(|fail| stop("code")(fail.to_string()))?;
+    }
+    let inside = door.log_in(&email, &typed.password, Some(&device_name())).map_err(|fail| {
+        let field = if matches!(fail, Fail::Offline(_)) { "address" } else { "password" };
+        Stop { field, why: fail.to_string(), denied: matches!(fail, Fail::Denied(_)) }
+    })?;
+    Ok((inside, email))
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn before_at(email: &str) -> &str {
+    email.split('@').next().unwrap_or(email)
+}
+
+/// Logs a new PC in and brings the notes into its empty folder. Returns the name and the email.
+/// Takes a while.
+#[cfg(not(target_family = "wasm"))]
+pub fn log_in(folder: &Path, typed: &Typed) -> Result<(String, String), Stop> {
+    let stop = |why: String| Stop { field: "address", why, denied: false };
+    let (inside, email) = enter(typed, None)?;
+    say_progress("Bringing your notes");
+    let server = try_out(folder, &typed.address, &inside.token).map_err(stop)?;
+    let mut client = Client::new(&server.address, &server.token).map_err(stop)?;
+    if let Err(why) = bring(folder, &mut client) {
+        // The next try gets a token of its own, and goes on with what is here already.
+        let _ = client.log_out();
+        let _ = std::fs::remove_file(server_file(folder));
+        return Err(stop(format!("Your notes did not come: {why}")));
+    }
+    let luggage: Value = serde_json::from_slice(&inside.luggage).unwrap_or_default();
+    let name = luggage["name"].as_str().filter(|name| !name.is_empty()).unwrap_or(before_at(&email));
+    Ok((name.to_string(), email))
+}
+
+/// The Sync dialog with an email and a password. If they are also the password of this PC, the two
+/// are one account from now on.
+#[cfg(not(target_family = "wasm"))]
+fn join_account(folder: &Path, home: Option<&Path>, typed: &Typed) -> Result<Server, Stop> {
+    let name = home.and_then(|home| match login::start(home) {
+        login::Start::Locked { name } => Some(name),
+        _ => None,
+    });
+    let (inside, email) = enter(typed, name.as_deref())?;
+    let server = try_out(folder, &typed.address, &inside.token).map_err(|why| Stop { field: "address", why, denied: false })?;
+    if let Some(home) = home
+        && name.is_some()
+        && login::check(home, &typed.password).unwrap_or(false)
+    {
+        let _ = login::set_email(home, &email);
+    }
+    Ok(server)
+}
+
+/// Shorter passwords are not for a server.
+#[cfg(not(target_family = "wasm"))]
+const SHORTEST: usize = 8;
+
+/// Makes the account of this PC the one of its server. The password is the one of this PC, which
+/// the caller has checked.
+#[cfg(not(target_family = "wasm"))]
+pub fn share_account(folder: &Path, name: &str, email: &str, password: &str) -> Result<String, String> {
+    let email = clean_email(email)?;
+    if password.chars().count() < SHORTEST {
+        return Err(format!("Your password needs at least {SHORTEST} characters for this. Change it first"));
+    }
+    let server = read_server(folder).ok_or("Connect to your server first, under Sync")?;
+    let door = Door::new(&server.address)?;
+    if door.has_account().map_err(|fail| fail.to_string())? {
+        // Made by another device of the same person. Then it has to be the same password.
+        return match door.log_in(&email, password, None) {
+            Ok(_) => Ok(email),
+            Err(Fail::Denied(_)) => Err("Your server has an account with another email or password".into()),
+            Err(fail) => Err(fail.to_string()),
+        };
+    }
+    door.set_account(May::Device(&server.token), &email, password, &luggage(name)).map_err(|fail| fail.to_string())?;
+    Ok(email)
+}
+
+/// The new password, for the account on the server. Neither of the two is sent.
+#[cfg(not(target_family = "wasm"))]
+pub fn change_password(folder: &Path, email: &str, old: &str, new: &str) -> Result<(), String> {
+    if new.chars().count() < SHORTEST {
+        return Err(format!("Use at least {SHORTEST} characters"));
+    }
+    let server = read_server(folder).ok_or("The password has to change on your server too, and it is not connected")?;
+    let door = Door::new(&server.address)?;
+    let failed = |fail: Fail| match fail {
+        Fail::Denied(_) => "Your server has another password for this account. Nothing was changed".to_string(),
+        fail => format!("Nothing was changed, because it has to change on your server too. {fail}"),
+    };
+    let inside = door.log_in(email, old, None).map_err(failed)?;
+    door.set_account(May::Changes(&inside.token), email, new, &inside.luggage).map_err(failed)
 }
 
 /// Sends what is left and asks if that does not work, because nothing stays in this browser.
