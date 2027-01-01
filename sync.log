@@ -1,0 +1,162 @@
+    Blocking waiting for file lock on package cache
+    Updating crates.io index
+    Blocking waiting for file lock on package cache
+     Locking 169 packages to highest Rust 1.95 compatible versions
+      Adding chacha20poly1305 v0.10.1 (available: v0.11.0)
+      Adding generic-array v0.14.7 (available: v0.14.9)
+      Adding hkdf v0.12.4 (available: v0.13.0)
+      Adding matchit v0.8.4 (available: v0.8.6)
+      Adding rand v0.8.8 (available: v0.10.5)
+      Adding sha2 v0.10.9 (available: v0.11.3)
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling notes-model v0.1.0 (/home/runner/work/squiggle-build/squiggle-build/slint/notes-model)
+warning: function `write_day` is never used
+   --> /home/runner/work/squiggle-build/squiggle-build/slint/notes-model/src/canvas/nodes.rs:563:4
+    |
+563 | fn write_day(day: Day) -> String {
+    |    ^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+   Compiling notes-sync v0.4.0 (/home/runner/work/squiggle-build/squiggle-build/sync/notes-sync)
+   Compiling notes-server v0.4.0 (/home/runner/work/squiggle-build/squiggle-build/sync/notes-server)
+   Compiling notes-cli v0.4.0 (/home/runner/work/squiggle-build/squiggle-build/sync/notes-cli)
+warning: `notes-model` (lib) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 37.70s
+     Running unittests src/lib.rs (target/debug/build/notes-cli/051a7c94a82ea982/out/notes_cli-051a7c94a82ea982)
+
+running 2 tests
+test markdown::tests::edits_keep_what_markdown_cannot_say ... ok
+test markdown::tests::markdown_means_the_same_blocks ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/debug/build/notes-cli/b8b5c43134e267c9/out/notes-b8b5c43134e267c9)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/notes.rs (target/debug/build/notes-cli/fb9460f8ecfede7b/out/notes-fb9460f8ecfede7b)
+
+running 3 tests
+test dates ... ok
+test rows ... ok
+test pages_and_blocks ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.27s
+
+     Running unittests src/lib.rs (target/debug/build/notes-server/6a6d32bb90037d87/out/notes_server-6a6d32bb90037d87)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/debug/build/notes-server/ab95787d6b474d6f/out/notes_server-ab95787d6b474d6f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/server.rs (target/debug/build/notes-server/03e782ea599b1c54/out/server-03e782ea599b1c54)
+
+running 12 tests
+test addresses ... ok
+test a_backup_is_a_new_server ... ok
+test a_new_server ... ok
+test files_side_by_side ... ok
+test many_at_once ... ok
+test search_and_clean_up ... ok
+test tokens ... ok
+test two_folders ... ok
+test versions ... ok
+test an_account ... ok
+600 pages, one by one: false, there and back: [8.158750653s, 6.107780932s]
+test far_away ... ok
+40 pages, one by one: true, there and back: [11.819943384s, 11.076618353s]
+test an_older_server_gets_them_one_by_one ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 25.49s
+
+     Running unittests src/lib.rs (target/debug/build/notes-sync/83f6eea153025503/out/notes_sync-83f6eea153025503)
+
+running 14 tests
+test client::tests::private_addresses ... ok
+test client::tests::addresses ... ok
+test files::tests::names ... ok
+test client::tests::never_talks_to_a_public_address ... ok
+test handshake::tests::emails ... ok
+test order::tests::additions_and_deletions ... ok
+test order::tests::moves ... ok
+test text::tests::colours_survive_a_markdown_edit ... ok
+test text::tests::deletes ... ok
+test text::tests::collisions ... ok
+test handshake::tests::seals ... ok
+test text::tests::different_words ... ok
+test text::tests::same_spot ... ok
+test text::tests::looks ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/engine.rs (target/debug/build/notes-sync/e06863376975f71b/out/engine-e06863376975f71b)
+
+running 12 tests
+test a_lost_reply_does_not_double_anything ... ok
+test a_new_title_brings_a_deleted_page_back ... ok
+test another_server_or_an_old_backup ... ok
+test hunt ... ignored, takes long
+test a_crash_between_merging_and_saving ... ok
+test records_that_are_saved_late ... ok
+test deleted_for_good ... ok
+test a_page_is_never_sent_before_the_one_it_is_in ... ok
+test typing_goes_on_while_a_merge_arrives ... ok
+test what_arrived_counts_although_the_line_broke ... ok
+test many_pages_need_few_questions ... ok
+test storms ... ok
+
+test result: ok. 11 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 44.59s
+
+     Running tests/merge.rs (target/debug/build/notes-sync/0b22378a546b6cfd/out/merge-0b22378a546b6cfd)
+
+running 19 tests
+test covers ... ok
+test a_collision_shows_both ... ok
+test an_edit_wins_over_a_delete ... ok
+test a_later_version_row_time ... ok
+test data_nobody_told_us_about ... ok
+test icons ... ok
+test different_blocks ... ok
+test ids_for_old_pages ... ok
+test moved_and_edited ... ok
+test page_fields ... ok
+test database_cells ... ok
+test page_records ... ok
+test tables ... ok
+test the_note_goes_below_nested_blocks ... ok
+test database_columns ... ok
+test without_a_common_version_nothing_is_deleted ... ok
+test table_collisions_and_deletes ... ok
+test views_of_a_database ... ok
+test whiteboards ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests notes_cli
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests notes_server
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests notes_sync
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

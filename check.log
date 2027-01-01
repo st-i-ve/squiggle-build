@@ -1,0 +1,64 @@
+    Blocking waiting for file lock on package cache
+    Updating crates.io index
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling notes-speedtest-slint v1.2.0 (/home/runner/work/squiggle-build/squiggle-build/slint)
+    Checking notes-model v0.1.0 (/home/runner/work/squiggle-build/squiggle-build/slint/notes-model)
+    Checking notes-render v0.1.0 (/home/runner/work/squiggle-build/squiggle-build/slint/render)
+warning: function `write_day` is never used
+   --> notes-model/src/canvas/nodes.rs:563:4
+    |
+563 | fn write_day(day: Day) -> String {
+    |    ^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `notes-model` (lib) generated 1 warning
+    Checking notes-sync v0.4.0 (/home/runner/work/squiggle-build/squiggle-build/sync/notes-sync)
+warning: notes-speedtest-slint@1.2.0: 'Theme' is already exported in this file; it will not be re-exported
+warning: notes-speedtest-slint@1.2.0:    --> /home/runner/work/squiggle-build/squiggle-build/slint/ui/app.slint:40:1
+warning: notes-speedtest-slint@1.2.0:     |
+warning: notes-speedtest-slint@1.2.0:  40 | export * from "extensions.slint";
+warning: notes-speedtest-slint@1.2.0:     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+warning: notes-speedtest-slint@1.2.0:     |
+warning: notes-speedtest-slint@1.2.0: Properties of type easing are not supported yet for public API. The property will not be exposed
+warning: notes-speedtest-slint@1.2.0:    --> /home/runner/work/squiggle-build/squiggle-build/slint/ui/theme.slint:118:19
+warning: notes-speedtest-slint@1.2.0:     |
+warning: notes-speedtest-slint@1.2.0: 118 |     out property <easing> ease: cubic-bezier(0.18, 0.85, 0.2, 1);
+warning: notes-speedtest-slint@1.2.0:     |                   ^^^^^^
+warning: notes-speedtest-slint@1.2.0: Properties of type easing are not supported yet for public API. The property will not be exposed
+warning: notes-speedtest-slint@1.2.0:    --> /home/runner/work/squiggle-build/squiggle-build/slint/ui/theme.slint:119:19
+warning: notes-speedtest-slint@1.2.0:     |
+warning: notes-speedtest-slint@1.2.0: 119 |     out property <easing> ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+warning: notes-speedtest-slint@1.2.0:     |                   ^^^^^^
+warning: unused import: `ImageReader`
+  --> src/import.rs:17:27
+   |
+17 | use image::{ImageDecoder, ImageReader};
+   |                           ^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `is_busy` is never used
+   --> src/canvas/tiles.rs:479:12
+    |
+136 | impl Tiles {
+    | ---------- method in this implementation
+...
+479 |     pub fn is_busy(&self) -> bool {
+    |            ^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: variant `Server` is never constructed
+  --> src/login.rs:25:5
+   |
+20 | pub enum Start {
+   |          ----- variant in this enum
+...
+25 |     Server,
+   |     ^^^^^^
+
+warning: `notes-speedtest-slint` (bin "notes-speedtest-slint") generated 3 warnings (run `cargo fix --bin "notes-speedtest-slint" -p notes-speedtest-slint` to apply 1 suggestion)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 28s
