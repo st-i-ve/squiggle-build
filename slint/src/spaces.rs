@@ -451,9 +451,7 @@ fn drop_picture(file: &str) {
 
 /// Asks for a picture: for the user, or for the workspace of this window.
 pub fn choose_picture(person: bool) {
-    let owner = media::front_window();
-    thread::spawn(move || {
-        let Some(from) = media::choose(owner, true) else { return };
+    media::chosen(true, move |from| {
         let kept = keep_picture(&from);
         let _ = slint::invoke_from_event_loop(move || match kept {
             Ok(file) => set_picture(person, &file),

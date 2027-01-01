@@ -44,6 +44,7 @@ struct Disk {
     /// Run once everything is there.
     waiting: Vec<Box<dyn FnOnce() + Send>>,
     trouble: Option<fn(String)>,
+    out: Option<fn(&str, &[u8])>,
 }
 
 static DISK: Mutex<Option<Disk>> = Mutex::new(None);
@@ -94,6 +95,38 @@ pub fn on_trouble(tell: fn(String)) {
     disk().trouble = Some(tell);
 }
 
+/// Called with the name and the bytes of every file that was written into `/out`.
+pub fn on_out(tell: fn(&str, &[u8])) {
+    disk().out = Some(tell);
+}
+
+/// Files that were chosen, and files on their way out.
+fn is_kept(path: &Path) -> bool {
+    !path.starts_with("/in") && !path.starts_with("/out")
+}
+
+/// Hands out what is finished.
+fn hand_out() {
+    let (tell, all) = {
+        let mut disk = disk();
+        let done = |path: &PathBuf| !path.extension().is_some_and(|ending| ending == "tmp" || ending == "part");
+        let ready: Vec<PathBuf> = disk.below(Path::new("/out")).into_iter().filter(done).collect();
+        let mut all = Vec::new();
+        for path in ready {
+            if let Ok((bytes, _)) = disk.file(&path) {
+                disk.nodes.remove(&path);
+                all.push((path.file_name().unwrap_or_default().to_string_lossy().into_owned(), bytes));
+            }
+        }
+        (disk.out, all)
+    };
+    for (name, bytes) in all {
+        if let Some(tell) = tell {
+            tell(&name, &bytes);
+        }
+    }
+}
+
 /// Runs `then` once everything is in the browser's database.
 pub fn when_kept(then: impl FnOnce() + Send + 'static) {
     disk().waiting.push(Box::new(then));
@@ -108,6 +141,7 @@ fn plan(ms: u32) {
 }
 
 fn send() {
+    hand_out();
     let (puts, gone) = (Array::new(), Array::new());
     let waiting = {
         let mut disk = disk();
@@ -115,7 +149,7 @@ fn send() {
         if !disk.going.is_empty() {
             return; // `kept` goes on.
         }
-        disk.going = std::mem::take(&mut disk.changed);
+        disk.going = std::mem::take(&mut disk.changed).into_iter().filter(|path| is_kept(path)).collect();
         for path in &disk.going {
             let name = JsValue::from(path.to_string_lossy().as_ref());
             match disk.nodes.get(path) {

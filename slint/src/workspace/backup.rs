@@ -308,11 +308,9 @@ fn open() {
     if RUNNING.load(Ordering::SeqCst) || !crate::save_and_wait() {
         return;
     }
-    let owner = media::front_window();
     // The page list as it is now. It can only be looked at on this thread.
     let Some(here) = with_shell(|shell| shell.library().to_json()) else { return };
-    work("The backup could not be opened", move || {
-        let Some(path) = media::choose(owner, false) else { return Ok(()) };
+    let job = move |path: PathBuf| {
         let _ = slint::invoke_from_event_loop(|| working("Reading the backup"));
         let here = Library::from_json(&here)?;
         let file = File::open(&path).map_err(words)?;
@@ -335,7 +333,8 @@ fn open() {
         }
         let _ = slint::invoke_from_event_loop(move || show(Opened { backup, pages }));
         Ok(())
-    });
+    };
+    media::chosen(false, |path| work("The backup could not be opened", || job(path)));
 }
 
 fn show(opened: Opened) {

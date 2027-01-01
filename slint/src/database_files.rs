@@ -202,9 +202,7 @@ fn add_picture(uid: String, row: i32, property: i32) {
     let Some(folder) = files() else {
         return say("This session saves nothing, so it cannot keep files");
     };
-    let owner = media::front_window();
-    crate::os::thread::spawn(move || {
-        let Some(from) = media::choose(owner, true) else { return };
+    media::chosen(true, move |from| {
         // Read before it is copied, so that nothing is kept that is not a picture.
         let Some((pixels, _)) = media::read_picture(&from) else {
             let _ = slint::invoke_from_event_loop(|| say("This file is not a picture I can read"));
@@ -227,9 +225,7 @@ fn add_file(uid: String, row: i32, property: i32) {
     let Some(folder) = files() else {
         return say("This session saves nothing, so it cannot keep files");
     };
-    let owner = media::front_window();
-    crate::os::thread::spawn(move || {
-        let Some(from) = media::choose(owner, false) else { return };
+    media::chosen(false, move |from| {
         let kept = media::keep(&from, &folder);
         let _ = slint::invoke_from_event_loop(move || match kept {
             Ok(kept) => {
@@ -257,9 +253,7 @@ fn save_csv(name: String, text: String) {
 }
 
 fn read_csv(block: i32) {
-    let owner = media::front_window();
-    crate::os::thread::spawn(move || {
-        let Some(path) = media::choose(owner, false) else { return };
+    media::chosen(false, move |path| {
         let small = fs::metadata(&path).is_ok_and(|about| about.len() <= MOST_CSV);
         let bytes = if small { fs::read(&path).ok() } else { None };
         // Old spreadsheets write one byte for each letter.

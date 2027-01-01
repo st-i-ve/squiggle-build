@@ -216,14 +216,12 @@ pub fn dropped(path: &Path) {
 fn pick(name: &str, folder: bool) {
     let Some(source) = SOURCES.iter().find(|source| source.kind.name() == name) else { return };
     let kind = source.kind;
-    let owner = media::front_window();
-    work(move || {
-        let label = format!("{} files", kind.name());
-        let path = if folder { dialogs::folder(owner) } else { dialogs::open(owner, &label, source.files) };
-        if let Some(path) = path {
-            look_into(kind, &path);
-        }
-    });
+    let then = move |path: PathBuf| work(move || look_into(kind, &path));
+    if folder {
+        dialogs::folder_chosen(then);
+    } else {
+        dialogs::file_chosen(&format!("{} files", kind.name()), source.files, then);
+    }
 }
 
 /// Reads an export and shows what is in it. On a thread of its own.

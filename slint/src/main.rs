@@ -9,6 +9,8 @@
 // The report in bench.rs is one large json! call.
 #![recursion_limit = "256"]
 
+#[macro_use]
+mod aside;
 mod bench;
 mod boards;
 mod canvas;
@@ -46,7 +48,6 @@ mod spelling;
 mod store;
 mod sync;
 mod table;
-#[cfg_attr(target_family = "wasm", path = "web/unsplash.rs")]
 mod unsplash;
 #[cfg_attr(target_family = "wasm", path = "web/update.rs")]
 mod update;
@@ -77,6 +78,10 @@ use serde_json::json;
 use slint::{
     CloseRequestResponse, ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode,
 };
+
+#[cfg(target_family = "wasm")]
+#[path = "web/io.rs"]
+mod io;
 
 use clipboard::Clip;
 use editor::{Editor, Request};
@@ -781,10 +786,8 @@ fn to_image(pixels: &Pixels) -> Image {
 
 /// Asks for a file, copies it into the notes' folder and puts a block for it into the page.
 fn choose_file(picture: bool) {
-    let owner = media::front_window();
-    add_files(move || {
-        let from = media::choose(owner, picture)?;
-        Some(vec![Source::File(from)])
+    media::chosen(picture, |from| {
+        let _ = slint::invoke_from_event_loop(|| add_files(|| Some(vec![Source::File(from)])));
     });
 }
 

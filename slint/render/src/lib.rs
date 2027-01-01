@@ -6,7 +6,6 @@
 //! outside, so a file made to use up memory while it is drawn can still do so.
 
 pub mod mermaid;
-#[cfg_attr(target_family = "wasm", path = "pdf_web.rs")]
 pub mod pdf;
 pub mod tex;
 #[cfg_attr(target_family = "wasm", path = "work_web.rs")]

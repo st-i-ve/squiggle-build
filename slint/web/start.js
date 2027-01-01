@@ -1,5 +1,6 @@
 import init from "./squiggle.js";
 import { open } from "./disk.js";
+import "./io.js";
 
 // Slint starts its event loop by throwing this, so that it never returns. It is not a fault.
 const loop = "Using exceptions for control flow";
