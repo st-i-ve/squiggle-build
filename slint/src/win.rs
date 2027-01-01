@@ -20,6 +20,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{PCWSTR, w};
 
 use slint::winit_030::winit;
+
+use crate::ui::App;
 use winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
 use winit::window::WindowAttributes;
 
@@ -37,6 +39,29 @@ pub fn report(_: &str) {}
 pub fn asked_for(_: &str) -> bool {
     false
 }
+
+/// What the window before this one wrote. It comes through a pipe, which no other program can read.
+pub fn handed() -> String {
+    let mut line = String::new();
+    let _ = std::io::BufRead::read_line(&mut std::io::stdin().lock(), &mut line);
+    line
+}
+
+/// Only in a browser: the workspace that the page was loaded again for.
+pub fn asked_space() -> Option<String> {
+    None
+}
+
+/// Only in a browser: the server that the page came from.
+pub fn own_server() -> String {
+    String::new()
+}
+
+/// Only in a browser.
+pub fn open_space(_: &str, _: &str) {}
+
+/// Windows gives the window its size.
+pub fn fit(_: &App) {}
 
 /// What only Windows can do for the window.
 pub fn dress(window: WindowAttributes) -> WindowAttributes {

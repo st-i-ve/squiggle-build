@@ -100,7 +100,7 @@ fn state<R>(f: impl FnOnce(&mut State) -> R) -> R {
 
 pub fn load() {
     let Some(dir) = super::folder() else { return state(|s| s.read = true) };
-    let list = match std::fs::read(dir.join(FILE)) {
+    let list = match crate::os::fs::read(dir.join(FILE)) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(Vec::new()),
         Err(_) => None,
         Ok(bytes) => {

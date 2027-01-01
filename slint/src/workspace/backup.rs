@@ -4,9 +4,10 @@
 //! Nothing that is here is ever written over: pages come back beside the ones that are here.
 //! `account.json` stays out of the backup, so the file can be read without the app's password.
 
+use crate::os::OnDisk;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, File};
+use crate::os::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -483,7 +484,7 @@ fn bring_back(
     for (i, file) in wanted.iter().enumerate() {
         meter.step(0.8 * i as f64 / wanted.len() as f64)?;
         let Some(path) = media::kept_path(&folder, file) else { continue };
-        let there = path.exists();
+        let there = path.on_disk();
         if there && same(backup, file, &path)? {
             continue;
         }
@@ -530,7 +531,7 @@ fn bring_back(
         let json = rename(json, &names, &files).unwrap_or_else(|| json.clone());
         let new = &names[uid];
         let path = dir.join("pages").join(format!("{new}.json"));
-        if path.exists() {
+        if path.on_disk() {
             return Err("There is a page here already that is not in your page list.".into());
         }
         written.push(path);

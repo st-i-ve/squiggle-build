@@ -15,7 +15,7 @@ pub fn rows() -> [SettingRow; 1] {
 }
 
 pub fn pressed() {
-    if let Some(window) = web_sys::window().filter(|_| crate::save_and_wait()) {
-        let _ = window.location().reload();
+    if crate::save_and_wait() {
+        crate::win::load_again();
     }
 }

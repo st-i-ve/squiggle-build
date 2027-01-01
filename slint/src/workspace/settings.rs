@@ -103,7 +103,7 @@ pub fn start(bench: bool) {
     if bench {
         settings.set("theme", "dark");
     } else if let Ok(home) = spaces::home() {
-        if let Ok(json) = std::fs::read_to_string(home.join("settings.json")) {
+        if let Ok(json) = crate::os::fs::read_to_string(home.join("settings.json")) {
             settings = Settings::from_json(json.trim_start_matches('\u{feff}'));
         }
     }

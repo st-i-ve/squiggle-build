@@ -16,101 +16,16 @@ use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 use ureq::{Agent, Body, Error};
 
 use crate::files;
+pub use crate::remote::{Fail, Remote};
+use crate::remote::{bundle, in_turn, refusal, taken, understand};
 use crate::proto::{
-    Changes, Found, Hello, Item, Key, PageMeta, Past, Problem, Put, PutReply, Sent, Taken, Wanted,
+    Changes, Found, Hello, Item, Key, PageMeta, Past, Put, PutReply, Taken, Wanted,
 };
 
 /// No answer of the server is longer than this, attachments aside.
 const MOST_JSON: u64 = 256 * 1024 * 1024;
-/// So much is sent in one request, unless a single page is larger.
-const BUNDLE: usize = 1024 * 1024;
 /// So many attachments travel at the same time, each over a connection of its own.
 const SIDE_BY_SIDE: usize = 6;
-
-/// Why a request did not work.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Fail {
-    /// No connection. Try again later.
-    Offline(String),
-    /// The token is wrong, revoked or read-only.
-    Denied(String),
-    /// More than the server takes.
-    TooBig,
-    /// The server's data was replaced: ask for the changes from the start.
-    OtherServer,
-    Other(String),
-}
-
-impl Fail {
-    /// Nothing else will work now either.
-    pub fn stops_all(&self) -> bool {
-        matches!(self, Fail::Offline(_) | Fail::Denied(_) | Fail::OtherServer)
-    }
-}
-
-impl std::fmt::Display for Fail {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Fail::Offline(why) => write!(f, "The server cannot be reached: {why}"),
-            Fail::Denied(why) | Fail::Other(why) => f.write_str(why),
-            Fail::TooBig => f.write_str("Too big for the server"),
-            Fail::OtherServer => f.write_str("The server's data was replaced"),
-        }
-    }
-}
-
-impl std::error::Error for Fail {}
-
-/// What the sync steps need from a server.
-pub trait Remote {
-    fn changes(&mut self, after: u64) -> Result<Changes, Fail>;
-    fn get(&mut self, key: &Key) -> Result<Option<Item>, Fail>;
-    fn put(&mut self, key: &Key, put: &Put) -> Result<PutReply, Fail>;
-    /// Which of these attachments the server does not have.
-    fn missing(&mut self, names: &[String]) -> Result<Vec<String>, Fail>;
-    fn send_file(&mut self, name: &str, from: &Path) -> Result<(), Fail>;
-    /// False: the server does not have it either.
-    fn fetch_file(&mut self, name: &str, to: &Path) -> Result<bool, Fail>;
-
-    // Many at once. Whoever can do better than one after the other does. Every answer is for the
-    // job in the same place. After a failure that stops all, the rest is not tried.
-
-    /// In this order: a page before the ones inside it.
-    fn put_all(&mut self, puts: &[(Key, Put)]) -> Vec<Result<PutReply, Fail>> {
-        in_turn(puts, |(key, put)| self.put(key, put))
-    }
-
-    /// May answer only the first ones, but at least one.
-    fn get_all(&mut self, keys: &[Key]) -> Vec<Result<Option<Item>, Fail>> {
-        in_turn(keys, |key| self.get(key))
-    }
-
-    fn send_files(&mut self, files: &[(String, PathBuf)]) -> Vec<Result<(), Fail>> {
-        in_turn(files, |(name, from)| self.send_file(name, from))
-    }
-
-    fn fetch_files(&mut self, files: &[(String, PathBuf)]) -> Vec<Result<bool, Fail>> {
-        in_turn(files, |(name, to)| self.fetch_file(name, to))
-    }
-}
-
-fn in_turn<T, R>(jobs: &[T], mut work: impl FnMut(&T) -> Result<R, Fail>) -> Vec<Result<R, Fail>> {
-    let mut stop: Option<Fail> = None;
-    let mut out = Vec::with_capacity(jobs.len());
-    for job in jobs {
-        let result = match &stop {
-            Some(fail) => Err(fail.clone()),
-            None => work(job),
-        };
-        if let Err(fail) = &result
-            && fail.stops_all()
-        {
-            stop = Some(fail.clone());
-        }
-        out.push(result);
-    }
-    out
-}
 
 /// The same on several threads.
 fn side_by_side<T: Sync, R: Send>(
@@ -307,16 +222,8 @@ impl Client {
     /// One request for all of these, which together are not too much for one.
     fn send_bundle(&self, bundle: &[String]) -> Result<Vec<Result<PutReply, Fail>>, Fail> {
         let body = format!("[{}]", bundle.join(","));
-        let taken: Vec<Taken> = self.put_bytes("/v1/items", body.as_bytes())?;
-        if taken.len() != bundle.len() {
-            return Err(Fail::Offline("its answer was not complete".into()));
-        }
-        let each = taken.into_iter().map(|taken| match taken {
-            Taken::Accepted(version) => Ok(PutReply::Accepted(version)),
-            Taken::Stale(version) => Ok(PutReply::Stale(version)),
-            Taken::Refused(why) => Err(Fail::Other(why)),
-        });
-        Ok(each.collect())
+        let all: Vec<Taken> = self.put_bytes("/v1/items", body.as_bytes())?;
+        taken(all, bundle.len())
     }
 
     fn send_one(&self, name: &str, from: &Path, limit: u64) -> Result<(), Fail> {
@@ -381,8 +288,7 @@ fn offline(error: Error) -> Fail {
 fn read<T: DeserializeOwned>(response: Response<Body>) -> Result<T, Fail> {
     let mut response = check(response)?;
     let text = response.body_mut().with_config().limit(MOST_JSON).read_to_vec();
-    serde_json::from_slice(&text.map_err(offline)?)
-        .map_err(|_| Fail::Other("The server's answer makes no sense. Is this the right address?".into()))
+    understand(&text.map_err(offline)?)
 }
 
 /// Turns every answer but a good one into an error.
@@ -392,15 +298,7 @@ fn check(mut response: Response<Body>) -> Result<Response<Body>, Fail> {
         return Ok(response);
     }
     let text = response.body_mut().with_config().limit(64 * 1024).read_to_vec().unwrap_or_default();
-    let said = serde_json::from_slice::<Problem>(&text)
-        .map_or_else(|_| format!("The server answered with error {status}"), |p| p.error);
-    Err(match status {
-        401 | 403 => Fail::Denied(said),
-        412 => Fail::OtherServer,
-        413 => Fail::TooBig,
-        500.. => Fail::Offline(said),
-        _ => Fail::Other(said),
-    })
+    Err(refusal(status, &text))
 }
 
 impl Remote for Client {
@@ -443,21 +341,10 @@ impl Remote for Client {
         if hello.batch == 0 || puts.len() < 2 {
             return in_turn(puts, |(key, put)| self.put(key, put));
         }
-        let most = BUNDLE.min(usize::try_from(hello.max_page).unwrap_or(usize::MAX));
         let mut out: Vec<Result<PutReply, Fail>> = Vec::with_capacity(puts.len());
         let mut at = 0;
         while at < puts.len() {
-            let mut bundle: Vec<String> = Vec::new();
-            let mut size = 0;
-            for (key, put) in puts[at..].iter().take(hello.batch) {
-                let sent = Sent { kind: key.kind, id: key.id.clone(), put: put.clone() };
-                let Ok(text) = serde_json::to_string(&sent) else { break };
-                if size + text.len() > most {
-                    break;
-                }
-                size += text.len() + 1;
-                bundle.push(text);
-            }
+            let bundle = bundle(&puts[at..], hello.batch, hello.max_page);
             let result = if bundle.len() < 2 {
                 // Large, or the last one. It also says when a page is too big.
                 let (key, put) = &puts[at];

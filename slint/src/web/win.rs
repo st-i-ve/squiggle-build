@@ -3,6 +3,11 @@
 use std::path::Path;
 
 use slint::winit_030::winit::window::WindowAttributes;
+use slint::{ComponentHandle, PhysicalSize};
+use wasm_bindgen::prelude::*;
+
+use crate::os::disk;
+use crate::ui::App;
 
 /// Errors of the program go to the browser's console, and to the page for the test.
 pub fn begin() {
@@ -37,6 +42,76 @@ pub fn asked_for(word: &str) -> bool {
 
 pub fn dress(window: WindowAttributes) -> WindowAttributes {
     window
+}
+
+/// The app fills the tab, whatever size that has. What was typed is saved when the tab is left.
+pub fn fit(app: &App) {
+    let weak = app.as_weak();
+    let fill = move || {
+        let size = web_sys::window().and_then(|window| {
+            let side = |side: Result<JsValue, JsValue>| side.ok()?.as_f64();
+            Some((side(window.inner_width())?, side(window.inner_height())?, window.device_pixel_ratio()))
+        });
+        if let (Some(app), Some((w, h, dots))) = (weak.upgrade(), size) {
+            let dots = |side: f64| (side * dots).round().max(1.0) as u32;
+            app.window().set_size(PhysicalSize::new(dots(w), dots(h)));
+        }
+    };
+    fill();
+    listen("resize", fill);
+    listen("pagehide", || drop(crate::save_and_wait()));
+    disk::on_trouble(|why| crate::say(&format!("This browser could not keep your last changes yet: {why}")));
+}
+
+fn listen(name: &str, work: impl FnMut() + 'static) {
+    let work = Closure::<dyn FnMut()>::new(work);
+    if let Some(window) = web_sys::window() {
+        let _ = window.add_event_listener_with_callback(name, work.as_ref().unchecked_ref());
+    }
+    work.forget(); // As long as the page.
+}
+
+/// Belongs to this tab only, and is gone with it.
+fn notes() -> Option<web_sys::Storage> {
+    web_sys::window()?.session_storage().ok().flatten()
+}
+
+fn take_note(name: &str) -> Option<String> {
+    let notes = notes()?;
+    let text = notes.get_item(name).ok().flatten();
+    let _ = notes.remove_item(name);
+    text
+}
+
+/// The server that the page came from.
+pub fn own_server() -> String {
+    web_sys::window().and_then(|window| window.location().origin().ok()).unwrap_or_default()
+}
+
+/// What the page before this one wrote.
+pub fn handed() -> String {
+    take_note("handed").unwrap_or_default()
+}
+
+/// The workspace that the page was loaded again for.
+pub fn asked_space() -> Option<String> {
+    take_note("space")
+}
+
+/// Loads the page again with another workspace, once everything is kept.
+pub fn open_space(id: &str, handed: &str) {
+    if let Some(notes) = notes() {
+        let _ = notes.set_item("space", id).and_then(|()| notes.set_item("handed", handed));
+    }
+    load_again();
+}
+
+pub fn load_again() {
+    disk::when_kept(|| {
+        if let Some(window) = web_sys::window() {
+            let _ = window.location().reload();
+        }
+    });
 }
 
 pub fn let_to_front(_: u32) {}

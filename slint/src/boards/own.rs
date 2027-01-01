@@ -1,7 +1,7 @@
 //! The dialog with templates: ours, and those the user saved in the folder `board-templates`.
 
 use std::cell::RefCell;
-use std::fs;
+use crate::os::fs;
 use std::path::PathBuf;
 
 use notes_model::canvas::{Canvas, templates};

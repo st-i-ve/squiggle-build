@@ -6,7 +6,7 @@
 //!
 //! Only an Argon2id hash with its own random salt is stored, never the password.
 
-use std::fs::{self, File};
+use crate::os::fs::{self, File};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 

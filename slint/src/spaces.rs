@@ -9,8 +9,9 @@
 //! In the first folder, for all of them: `spaces.json`, `pictures\`, `account.json` and
 //! `settings.json`.
 
+use crate::os::OnDisk;
 use std::cell::{Cell, RefCell};
-use std::fs;
+use crate::os::fs;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -57,9 +58,8 @@ thread_local! {
 
 /// The program's own folder, which is also the first workspace.
 pub fn home() -> io::Result<PathBuf> {
-    let base = std::env::var_os("APPDATA")
-        .ok_or_else(|| io::Error::other("Windows gave no folder for app data"))?;
-    Ok(Path::new(&base).join("notes-speedtest-slint"))
+    let base = crate::os::app_data().map_err(io::Error::other)?;
+    Ok(base.join("notes-speedtest-slint"))
 }
 
 /// `None` for anything that is not the id of a workspace.
@@ -96,7 +96,7 @@ fn load() -> Spaces {
     };
     // A list that was lost must not hide notes that are still there.
     if let Ok(entries) = fs::read_dir(home.join(FOLDERS)) {
-        let folders = entries.flatten().filter(|entry| entry.path().is_dir());
+        let folders = entries.flatten().filter(|entry| entry.path().is_a_folder());
         spaces.adopt(folders.map(|entry| entry.file_name().to_string_lossy().into_owned()).collect());
     }
     spaces
@@ -132,12 +132,10 @@ pub struct Handed {
 
 /// Reads what the other window wrote. It comes through a pipe, which no other program can read.
 pub fn receive() -> Handed {
-    let mut line = String::new();
-    let _ = BufReader::new(io::stdin()).read_line(&mut line);
-    let json: Value = serde_json::from_str(&line).unwrap_or_default();
+    let json: Value = serde_json::from_str(&crate::win::handed()).unwrap_or_default();
     let numbers: Vec<i32> =
         json["place"].as_array().into_iter().flatten().filter_map(|n| n.as_i64().map(|n| n as i32)).collect();
-    AWAITED.set(true);
+    AWAITED.set(!crate::win::in_browser());
     LARGE.set(json["large"] == true);
     Handed {
         unlocked: json["unlocked"].as_str().map(String::from),
@@ -155,6 +153,9 @@ impl Handed {
 
     /// Puts the window where the other one is.
     pub fn place(&self, app: &App) {
+        if crate::win::in_browser() {
+            return;
+        }
         let window = app.window();
         if let Some([x, y, w, h]) = self.place {
             window.set_position(PhysicalPosition::new(x, y));
@@ -171,7 +172,7 @@ pub fn open(asked: Option<&str>) -> store::Found {
     let mut id = asked.unwrap_or(spaces.current()).to_string();
     let mut lost = None;
     // An empty folder in place of one that is gone would look as if the notes were deleted.
-    let there = |id: &str| id == HOME || (spaces.get(id).is_some() && folder(id).is_some_and(|dir| dir.is_dir()));
+    let there = |id: &str| id == HOME || (spaces.get(id).is_some() && folder(id).is_some_and(|dir| dir.is_a_folder()));
     if !there(&id) {
         if asked.is_some() {
             return failed("the folder of this workspace is gone".into());
@@ -180,7 +181,7 @@ pub fn open(asked: Option<&str>) -> store::Found {
         lost = Some(format!("The folder of the workspace \"{name}\" is gone, so this is the first one"));
         id = HOME.into();
     }
-    let Some(dir) = folder(&id) else { return failed("Windows gave no folder for app data".into()) };
+    let Some(dir) = folder(&id) else { return failed(home().map_or_else(|error| error.to_string(), |_| "there is no such workspace".into())) };
     let _ = HERE.set(id);
     let mut found = store::open(dir);
     if found.message.is_none() {
@@ -254,6 +255,9 @@ fn go(id: &str) {
     let Some(handed) = handed else { return };
     OPENING.set(true);
     let (id, name) = (id.to_string(), space.name.clone());
+    if crate::win::in_browser() {
+        return crate::win::open_space(&id, &handed.to_string());
+    }
     thread::spawn(move || {
         let result = start(&id, &handed.to_string());
         let _ = slint::invoke_from_event_loop(move || arrived(&name, result));
@@ -408,7 +412,7 @@ fn delete(id: &str) -> Result<(), String> {
     let space = spaces.get(id).filter(|space| space.removed && id != HOME && id != here());
     let space = space.ok_or("it is not among the removed ones")?;
     let dir = folder(id).ok_or("its folder is unknown")?;
-    if dir.is_dir() {
+    if dir.is_a_folder() {
         if store::is_open(&dir) {
             return Err("it is open in another window".into());
         }

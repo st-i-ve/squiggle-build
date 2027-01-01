@@ -44,12 +44,74 @@ with open(f"{out}/bench.json", "w") as file:
     file.write(report or json.dumps({"error": failed or "no report after 240 s"}))
 good &= bool(report) and not failed and not json.loads(report).get("error")
 
+# ---- saving, and the size ----
+from selenium.webdriver.common.action_chains import ActionChains
+from selenium.webdriver.common.by import By
+
+FILES = """
+const done = arguments[0];
+const ask = indexedDB.open("squiggle", 1);
+ask.onsuccess = () => {
+  const store = ask.result.transaction("files").objectStore("files"), names = store.getAllKeys(), all = store.getAll();
+  all.onsuccess = () => done(Object.fromEntries(names.result.map((n, i) => [n, new TextDecoder().decode(all.result[i].bytes)])));
+};
+ask.onerror = () => done({});
+"""
+
+
+def check(name, fine, more=""):
+    global good
+    good &= bool(fine)
+    print(("ok   " if fine else "FAIL ") + name, more)
+
+
+def picture(name):
+    chrome.save_screenshot(f"{out}/{name}.png")
+
+
+def keys(*some):
+    ActionChains(chrome).send_keys(*some).perform()
+
+
+def fills():
+    return chrome.execute_script("const c = document.getElementById('canvas').getBoundingClientRect(); return [c.width, c.height, innerWidth, innerHeight]")
+
+
+def stored(text, seconds=15):
+    until = time.time() + seconds
+    while time.time() < until:
+        files = chrome.execute_async_script(FILES)
+        if any(text in all for name, all in files.items() if "/pages/" in name):
+            return files
+        time.sleep(0.5)
+    return None
+
+
 chrome.get(address)
-time.sleep(8)
-chrome.save_screenshot(f"{out}/start.png")
-if read("data-failed"):
-    good = False
-    print("start:", read("data-failed"))
+time.sleep(5)
+picture("start")
+check("starts", not read("data-failed"), read("data-failed") or "")
+w, h, iw, ih = fills()
+check("fills the tab", abs(w - iw) < 2 and abs(h - ih) < 2, f"{w}x{h} in {iw}x{ih}")
+chrome.set_window_size(1600, 1000)
+time.sleep(1.5)
+w, h, iw, ih = fills()
+check("follows a new size", abs(w - iw) < 2 and abs(h - ih) < 2, f"{w}x{h} in {iw}x{ih}")
+picture("large")
+# The opening page asks for an account first. Without one it goes on.
+canvas = chrome.find_element(By.ID, "canvas")
+ActionChains(chrome).move_to_element_with_offset(canvas, 200, 0).click().perform()
+time.sleep(1)
+picture("clicked")
+keys("written in the browser ")
+files = stored("written in the browser")
+check("saves what is typed", files, "" if files else str(sorted(chrome.execute_async_script(FILES)))[:600])
+picture("typed")
+chrome.refresh()
+time.sleep(5)
+picture("again")
+check("is still there after loading again", stored("written in the browser", 2))
+check("nothing went wrong", not read("data-failed"), read("data-failed") or "")
 log("start")
 chrome.quit()
 print(open(f"{out}/bench.json").read())

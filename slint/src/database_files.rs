@@ -1,6 +1,7 @@
 //! What a database wants from outside its block: pictures, CSV files, addresses and pages.
 
-use std::fs;
+use crate::os::OnDisk;
+use crate::os::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -76,7 +77,7 @@ pub fn run() {
             Wish::OpenDatabase(page) => open_page(&Value::String(page)),
             Wish::OpenPicture(file) => {
                 let path = files().and_then(|folder| media::kept_path(&folder, &file));
-                match path.filter(|path| path.is_file()) {
+                match path.filter(|path| path.is_a_file()) {
                     Some(path) => drop(crate::os::thread::spawn(move || media::open_file(&path))),
                     None => say("The copy of this file is gone"),
                 }

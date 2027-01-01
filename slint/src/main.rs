@@ -44,7 +44,6 @@ mod spaces;
 #[cfg_attr(target_family = "wasm", path = "web/spelling.rs")]
 mod spelling;
 mod store;
-#[cfg_attr(target_family = "wasm", path = "web/sync.rs")]
 mod sync;
 mod table;
 #[cfg_attr(target_family = "wasm", path = "web/unsplash.rs")]
@@ -62,6 +61,7 @@ mod ui {
     slint::include_modules!();
 }
 
+use crate::os::OnDisk;
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
@@ -187,6 +187,8 @@ fn parse_args() -> Result<Args, String> {
     if win::in_browser() {
         args.renderer = "femtovg".into();
         args.bench = win::asked_for("bench").then(|| "report".into());
+        args.space = win::asked_space();
+        args.handed = args.space.is_some();
     }
     let mut rest = std::env::args_os().skip(1);
     while let Some(arg) = rest.next() {
@@ -233,6 +235,7 @@ fn run(args: &Args) -> Result<(), Box<dyn std::error::Error>> {
 
     let app = ui::App::new()?;
     APP.set(Some(app.as_weak()));
+    win::fit(&app);
 
     // The bench always gets the test page and never touches the saved files.
     let found = if args.bench.is_some() { Found::default() } else { spaces::open(args.space.as_deref()) };
@@ -709,7 +712,7 @@ fn requests() {
             }
             Request::Play { block, file } => {
                 let path = files().and_then(|folder| media::kept_path(&folder, &file));
-                match path.filter(|path| path.is_file()) {
+                match path.filter(|path| path.is_a_file()) {
                     Some(path) if player::press(block as i32, &path) => {}
                     // Windows has no codec for it, but another program may.
                     Some(path) => drop(crate::os::thread::spawn(move || media::open_file(&path))),
@@ -718,7 +721,7 @@ fn requests() {
             }
             Request::OpenFile(file) => {
                 let path = files().and_then(|folder| media::kept_path(&folder, &file));
-                match path.filter(|path| path.is_file()) {
+                match path.filter(|path| path.is_a_file()) {
                     Some(path) => {
                         crate::os::thread::spawn(move || media::open_file(&path));
                     }
@@ -849,7 +852,7 @@ fn paste(plain: bool) {
             input(|e| e.paste(blocks_from_json(&json)));
         }
         Some(Clip::Files(paths)) => add_files(move || {
-            let files = paths.into_iter().filter(|path| path.is_file());
+            let files = paths.into_iter().filter(|path| path.is_a_file());
             Some(files.map(Source::File).collect())
         }),
         Some(Clip::Picture(bytes)) => add_files(move || Some(vec![Source::Picture(bytes)])),

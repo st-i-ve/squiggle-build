@@ -179,7 +179,7 @@ fn export_board() {
         } else {
             export::png(&items, area, 2.0, Some(paper))
         };
-        let done = bytes.is_some_and(|bytes| std::fs::write(&path, bytes).is_ok());
+        let done = bytes.is_some_and(|bytes| crate::os::fs::write(&path, bytes).is_ok());
         let _ = slint::invoke_from_event_loop(move || {
             let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
             if done { say(&format!("Saved {name}")) } else { say(&format!("Could not save {name}")) }

@@ -1,9 +1,13 @@
 //! Threads and clocks. In a browser there is one thread, and the clock is the browser's own.
 
+#[cfg(target_family = "wasm")]
+pub mod disk;
+
 #[cfg(not(target_family = "wasm"))]
 mod own {
     use std::sync::mpsc::{Sender, channel};
 
+    pub use std::fs;
     pub use std::process::id as process_id;
     pub use std::thread;
     pub use std::time::{Instant, SystemTime};
@@ -34,6 +38,7 @@ mod own {
 mod own {
     use std::sync::{Mutex, PoisonError};
 
+    pub use super::disk as fs;
     pub use web_time::{Instant, SystemTime};
 
     pub fn process_id() -> u32 {
@@ -118,6 +123,35 @@ mod own {
 }
 
 pub use own::*;
+
+/// What `Path` can say about the disk itself, but not in a browser.
+pub trait OnDisk {
+    fn on_disk(&self) -> bool;
+    fn is_a_file(&self) -> bool;
+    fn is_a_folder(&self) -> bool;
+}
+
+impl OnDisk for std::path::Path {
+    fn on_disk(&self) -> bool {
+        fs::metadata(self).is_ok()
+    }
+
+    fn is_a_file(&self) -> bool {
+        fs::metadata(self).is_ok_and(|about| about.is_file())
+    }
+
+    fn is_a_folder(&self) -> bool {
+        fs::metadata(self).is_ok_and(|about| about.is_dir())
+    }
+}
+
+/// Where programs keep their data. An error says why there is no such place.
+pub fn app_data() -> Result<std::path::PathBuf, String> {
+    #[cfg(target_family = "wasm")]
+    return disk::refuses().map_or_else(|| Ok("/".into()), Err);
+    #[cfg(not(target_family = "wasm"))]
+    std::env::var_os("APPDATA").map(Into::into).ok_or_else(|| "Windows gave no folder for app data".into())
+}
 
 /// The time since the start of 1970.
 pub fn since_1970() -> std::time::Duration {

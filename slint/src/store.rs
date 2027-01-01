@@ -11,8 +11,9 @@
 //! Only deleting a page for good deletes files, and a file that cannot be read is never written
 //! over. All saving happens on one thread, so that typing never waits for the disk.
 
+use crate::os::OnDisk;
 use std::collections::{BTreeMap, HashSet};
-use std::fs::{self, File, OpenOptions};
+use crate::os::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -86,17 +87,24 @@ pub fn open(dir: PathBuf) -> Found {
 }
 
 /// Nobody else can have it for as long as it is held.
+#[cfg(not(target_family = "wasm"))]
 fn take_lock(dir: &Path) -> io::Result<File> {
-    let mut how = OpenOptions::new();
+    let mut how = fs::OpenOptions::new();
     how.write(true).create(true).truncate(false);
     #[cfg(windows)]
     std::os::windows::fs::OpenOptionsExt::share_mode(&mut how, 0);
     how.open(dir.join("lock"))
 }
 
+/// Only one tab has the notes: see web/start.js.
+#[cfg(target_family = "wasm")]
+fn take_lock(dir: &Path) -> io::Result<File> {
+    File::create(dir.join("lock"))
+}
+
 /// Whether a window has these notes open.
 pub fn is_open(dir: &Path) -> bool {
-    take_lock(dir).is_err()
+    !crate::win::in_browser() && take_lock(dir).is_err()
 }
 
 impl Store {
@@ -207,7 +215,7 @@ impl Store {
         for page in library.pages() {
             let Some(old) = page.old else { continue };
             let to = self.page_path(&page.uid);
-            if to.try_exists()? {
+            if to.on_disk() {
                 continue;
             }
             let from = self.page_path(&old.to_string());
@@ -240,7 +248,7 @@ impl Store {
     pub fn keep_before(&self, uid: &str, folder: &str) {
         let (from, to) = (self.page_path(uid), self.dir.join(folder));
         let copy = to.join(format!("{uid}.json"));
-        if from.is_file() && !copy.exists() && fs::create_dir_all(&to).is_ok() {
+        if from.is_a_file() && !copy.on_disk() && fs::create_dir_all(&to).is_ok() {
             let _ = fs::copy(from, copy);
         }
     }
@@ -340,7 +348,7 @@ fn read(path: &Path) -> io::Result<Option<String>> {
 fn keep_copy(path: &Path, why: &str) -> io::Result<()> {
     let mut copy = path.with_extension(format!("{why}.json"));
     let mut number = 2;
-    while copy.exists() {
+    while copy.on_disk() {
         copy = path.with_extension(format!("{why}{number}.json"));
         number += 1;
     }
