@@ -267,7 +267,7 @@ fn keep_saving(list_path: PathBuf, open: OpenPages) -> Line<Job> {
     line(move |all: Vec<Job>| {
         for job in all {
             saves.extend(job.saves);
-            list = job.list.or(list);
+            list = job.list.or_else(|| list.take());
             deletes.extend(job.deletes);
             saves.retain(|path, _| !deletes.contains(path));
 
