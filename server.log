@@ -1,0 +1,21 @@
+    Updating crates.io index
+     Locking 169 packages to highest Rust 1.95 compatible versions
+      Adding chacha20poly1305 v0.10.1 (available: v0.11.0)
+      Adding generic-array v0.14.7 (available: v0.14.9)
+      Adding hkdf v0.12.4 (available: v0.13.0)
+      Adding matchit v0.8.4 (available: v0.8.6)
+      Adding rand v0.8.8 (available: v0.10.5)
+      Adding sha2 v0.10.9 (available: v0.11.3)
+   Compiling notes-model v0.1.0 (/home/runner/work/squiggle-build/squiggle-build/slint/notes-model)
+warning: function `write_day` is never used
+   --> /home/runner/work/squiggle-build/squiggle-build/slint/notes-model/src/canvas/nodes.rs:563:4
+    |
+563 | fn write_day(day: Day) -> String {
+    |    ^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+   Compiling notes-sync v0.4.0 (/home/runner/work/squiggle-build/squiggle-build/sync/notes-sync)
+   Compiling notes-server v0.4.0 (/home/runner/work/squiggle-build/squiggle-build/sync/notes-server)
+warning: `notes-model` (lib) generated 1 warning
+    Finished `release` profile [optimized] target(s) in 56.10s

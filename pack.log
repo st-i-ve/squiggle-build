@@ -1,0 +1,22 @@
+total 44884
+drwxr-xr-x 3 runner runner     4096 Jan  1 19:19 snippets
+-rw-r--r-- 1 runner runner   114104 Jan  1 19:19 squiggle.js
+-rw-r--r-- 1 runner runner 45838779 Jan  1 19:19 squiggle_bg.wasm
+-rw-r--r-- 1 runner runner 15285266 Jan  1 19:19 /tmp/squiggle.gz
+
+site:
+total 56068
+-rw-r--r-- 1 runner runner     1945 Jan  1 19:19 disk.js
+-rw-r--r-- 1 runner runner    11030 Jan  1 19:19 icon.png
+-rw-r--r-- 1 runner runner     1011 Jan  1 19:19 index.html
+-rw-r--r-- 1 runner runner     6257 Jan  1 19:19 io.js
+drwxr-xr-x 3 runner runner     4096 Jan  1 19:19 snippets
+-rw-r--r-- 1 runner runner   114104 Jan  1 19:19 squiggle.js
+-rw-r--r-- 1 runner runner 56112636 Jan  1 19:19 squiggle_bg.wasm
+-rw-r--r-- 1 runner runner     1729 Jan  1 19:19 start.js
+-rw-r--r-- 1 runner runner    15739 Jan  1 19:19 words-gb-license.txt
+-rw-r--r-- 1 runner runner     3086 Jan  1 19:19 words-gb-rules.txt
+-rw-r--r-- 1 runner runner   552106 Jan  1 19:19 words-gb.txt
+-rw-r--r-- 1 runner runner    15731 Jan  1 19:19 words-us-license.txt
+-rw-r--r-- 1 runner runner     3086 Jan  1 19:19 words-us-rules.txt
+-rw-r--r-- 1 runner runner   551762 Jan  1 19:19 words-us.txt
