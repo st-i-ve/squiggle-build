@@ -114,5 +114,81 @@ check("is still there after loading again", stored("written in the browser", 2))
 check("nothing went wrong", not read("data-failed"), read("data-failed") or "")
 log("start")
 chrome.quit()
+
+# ---- two browsers and the real server ----
+import os, subprocess, tempfile, urllib.request
+
+data = tempfile.mkdtemp()
+binary = os.environ["NOTES_SERVER"]
+
+
+def token(name):
+    return subprocess.run([binary, "--data", data, "token", "add", name], check=True, capture_output=True, text=True).stdout.strip()
+
+
+first, second = token("first"), token("second")
+served = subprocess.Popen([binary, "--data", data, "serve", "--listen", "127.0.0.1:8484", "--web", sys.argv[3]])
+time.sleep(1)
+address = "http://127.0.0.1:8484/"
+JOIN = """
+const [text, done] = arguments;
+const ask = indexedDB.open("squiggle", 1);
+ask.onupgradeneeded = () => ask.result.createObjectStore("files");
+ask.onsuccess = () => {
+  const change = ask.result.transaction("files", "readwrite");
+  change.objectStore("files").put({ time: Date.now(), bytes: new TextEncoder().encode(text) }, "/notes-speedtest-slint/sync/server.json");
+  change.oncomplete = () => { ask.result.close(); done(true); };
+};
+"""
+
+
+def device(key):
+    """A browser of its own that has joined. Our own files, without the app in them, set it up."""
+    global chrome
+    chrome = webdriver.Chrome(options=options)
+    chrome.set_script_timeout(30)
+    chrome.get(address + "disk.js")
+    chrome.execute_async_script(JOIN, json.dumps({"address": address, "token": key}))
+    chrome.get(address)
+    time.sleep(5)
+    return chrome
+
+
+def on_server(words, seconds=40):
+    until = time.time() + seconds
+    while time.time() < until:
+        ask = urllib.request.Request(address + "v1/search?q=" + words.replace(" ", "%20"), headers={"authorization": "Bearer " + first})
+        if json.load(urllib.request.urlopen(ask)):
+            return True
+        time.sleep(1)
+    return False
+
+
+def type_here(text):
+    canvas = chrome.find_element(By.ID, "canvas")
+    ActionChains(chrome).move_to_element_with_offset(canvas, 200, 0).click().perform()
+    time.sleep(0.5)
+    keys(text)
+
+
+a = device(first)
+picture("sync-a")
+type_here("alpha from one ")
+check("the first browser sends", on_server("alpha from one"))
+picture("sync-a-typed")
+b = device(second)
+check("the second browser gets it", stored("alpha from one", 40))
+picture("sync-b")
+type_here("beta from two ")
+check("the second browser sends", on_server("beta from two"))
+log("sync-b")
+chrome = a
+check("the first browser gets it", stored("beta from two", 40))
+picture("sync-a-after")
+check("nothing went wrong in both", not any(x.execute_script("return document.documentElement.getAttribute('data-failed')") for x in (a, b)))
+log("sync-a")
+a.quit()
+b.quit()
+served.terminate()
 print(open(f"{out}/bench.json").read())
 sys.exit(0 if good else 1)

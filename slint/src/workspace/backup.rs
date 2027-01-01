@@ -334,7 +334,7 @@ fn open() {
         let _ = slint::invoke_from_event_loop(move || show(Opened { backup, pages }));
         Ok(())
     };
-    media::chosen(false, |path| work("The backup could not be opened", || job(path)));
+    media::chosen(false, move |path| work("The backup could not be opened", move || job(path)));
 }
 
 fn show(opened: Opened) {
