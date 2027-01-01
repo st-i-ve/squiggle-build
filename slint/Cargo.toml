@@ -66,6 +66,8 @@ console_error_panic_hook = "0.1"
 getrandom02 = { package = "getrandom", version = "0.2", features = ["js"] }
 gloo-timers = { version = "0.3", features = ["futures"] }
 js-sys = "0.3"
+# Finds misspelled words with the lists in web/words-*.txt.
+spellbook = "0.4"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [

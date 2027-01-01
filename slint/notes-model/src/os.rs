@@ -153,6 +153,11 @@ pub fn app_data() -> Result<std::path::PathBuf, String> {
     std::env::var_os("APPDATA").map(Into::into).ok_or_else(|| "Windows gave no folder for app data".into())
 }
 
+/// What the app says about the place that it runs in: on Windows, or in a browser.
+pub const fn here(pc: &'static str, browser: &'static str) -> &'static str {
+    if cfg!(target_family = "wasm") { browser } else { pc }
+}
+
 /// The time since the start of 1970.
 pub fn since_1970() -> std::time::Duration {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default()

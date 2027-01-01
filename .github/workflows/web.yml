@@ -38,11 +38,12 @@ jobs:
           /tmp/$name/wasm-bindgen --target web --no-typescript --out-dir site --out-name squiggle \
             slint/target/wasm32-unknown-unknown/release/notes-speedtest-slint.wasm 2>&1 | tee out/pack.log
           cp slint/web/* slint/assets/icon.png site/
+          bash .github/words.sh site
           /tmp/$name/wasm-bindgen --target web --no-typescript --remove-name-section --out-dir /tmp/small --out-name squiggle \
             slint/target/wasm32-unknown-unknown/release/notes-speedtest-slint.wasm
           gzip -9 -c /tmp/small/squiggle_bg.wasm > /tmp/squiggle.gz; ls -l /tmp/small | tee -a out/pack.log
           cp -r site /tmp/served; cp -r /tmp/small/* /tmp/served/
-          for f in $(find /tmp/served -name '*.wasm' -o -name '*.js'); do gzip -9 $f; done
+          for f in $(find /tmp/served -name '*.wasm' -o -name '*.js' -o -name 'words-*.txt'); do gzip -9 $f; done
           ls -l site /tmp/squiggle.gz | tee -a out/pack.log
       - id: test
         run: set -o pipefail; pip install -q selenium && NOTES_SERVER=$PWD/sync/target/release/notes-server python3 .github/web-test.py site out /tmp/served 2>&1 | tee out/test.log

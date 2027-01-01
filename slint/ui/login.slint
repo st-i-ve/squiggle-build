@@ -359,7 +359,7 @@ export component LoginPage {
             }
         }
         Line { x: 4px; y: 115px + root.extra; width: 332px; text: root.wrong; color: Theme.danger; }
-        Line { x: 0; y: 134px + root.extra; width: 100%; line: 34px; text: "The password locks this app on this PC.\nIt doesn't encrypt your notes."; color: Theme.muted; horizontal-alignment: center; }
+        Line { x: 0; y: 134px + root.extra; width: 100%; line: 34px; text: "The password locks this app " + (Theme.in-browser ? "in this browser" : "on this PC") + ".\nIt doesn't encrypt your notes."; color: Theme.muted; horizontal-alignment: center; }
         enter := LoginButton {
             x: 0; y: 177px + root.extra;
             text: root.unlock ? "Log in" : "Create account";

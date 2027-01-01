@@ -184,7 +184,7 @@ pub fn run(name: &str, page: u32) {
     });
     if started.is_err() {
         RUNNING.store(false, Ordering::SeqCst);
-        tell("Windows did not let the export start".into());
+        tell("The export could not start".into());
     }
 }
 

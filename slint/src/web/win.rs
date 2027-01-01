@@ -7,7 +7,7 @@ use slint::{ComponentHandle, PhysicalSize};
 use wasm_bindgen::prelude::*;
 
 use crate::os::disk;
-use crate::ui::App;
+use crate::ui::{App, Theme};
 
 /// Errors of the program go to the browser's console, and to the page for the test.
 pub fn begin() {
@@ -46,6 +46,7 @@ pub fn dress(window: WindowAttributes) -> WindowAttributes {
 
 /// The app fills the tab, whatever size that has. What was typed is saved when the tab is left.
 pub fn fit(app: &App) {
+    app.global::<Theme>().set_in_browser(true);
     let weak = app.as_weak();
     let fill = move || {
         let size = web_sys::window().and_then(|window| {
