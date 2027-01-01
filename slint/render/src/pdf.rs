@@ -30,6 +30,7 @@ pub const MOST_PAGES: usize = 5000;
 #[cfg(not(target_family = "wasm"))]
 const PATIENCE: Duration = Duration::from_secs(20);
 /// The letters and pictures kept for the next page are thrown away after this many pages.
+#[cfg(not(target_family = "wasm"))]
 const CLEAN_AFTER: usize = 24;
 
 /// A page and the pixels for one of its points (1/72 inch), in thousandths.
@@ -158,10 +159,10 @@ fn read(path: PathBuf, orders: &Receiver<Wanted>, told: &Sender<News>) -> Result
     Ok(())
 }
 
-fn draw(
-    page: &Page<'_>,
+fn draw<'a>(
+    page: &'a Page<'a>,
     wanted: Wanted,
-    cache: &RenderCache,
+    cache: &RenderCache<'a>,
     settings: &InterpreterSettings,
 ) -> Result<Picture, String> {
     let (w, h) = page.render_dimensions();
@@ -237,8 +238,6 @@ mod browser {
         /// `None` until it is read, or if it cannot be.
         pdf: Option<Pdf>,
         pages: Vec<Wanted>,
-        cache: RenderCache,
-        drawn: usize,
         planned: bool,
     }
 
@@ -254,7 +253,7 @@ mod browser {
 
     impl Reader {
         pub fn open(path: PathBuf, tell: impl Fn(News) + Send + 'static) -> Self {
-            let state = State { pdf: None, pages: Vec::new(), cache: RenderCache::new(), drawn: 0, planned: false };
+            let state = State { pdf: None, pages: Vec::new(), planned: false };
             let reader = Reader { state: Rc::new(RefCell::new(state)), tell: Rc::new(tell) };
             let (weak, tell) = (Rc::downgrade(&reader.state), reader.tell.clone());
             soon(move || {
@@ -293,11 +292,7 @@ mod browser {
                 let wanted = state.pages.remove(0);
                 let page = state.pdf.as_ref().and_then(|pdf| pdf.pages().get(wanted.0));
                 let Some(page) = page else { return };
-                let result = draw(page, wanted, &state.cache, &InterpreterSettings::default());
-                state.drawn += 1;
-                if state.drawn % CLEAN_AFTER == 0 {
-                    state.cache = RenderCache::new();
-                }
+                let result = draw(page, wanted, &RenderCache::new(), &InterpreterSettings::default());
                 News::Page(wanted, result)
             };
             tell(news);
