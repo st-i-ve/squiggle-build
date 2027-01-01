@@ -1,0 +1,1585 @@
+// The whole interface. It only draws what Rust hands it and reports input back:
+// no text layout, no scrolling logic and no editing happens here.
+
+import { AboutSlint, Palette } from "std-widgets.slint";
+import { Motion, Theme } from "theme.slint";
+import { Doodles } from "doodles.slint";
+import { SpaceMenu, SpaceOpening, SpacesUi } from "spaces.slint";
+import { ShellIcons } from "shell-icons.slint";
+import { SoftInput } from "field.slint";
+import { Icon, Icons } from "icons.slint";
+import { Splash, SplashUi } from "splash.slint";
+import { SyncMark } from "sync.slint";
+import { UpdateMark } from "update.slint";
+import { Host } from "host.slint";
+import { Overlays } from "overlays.slint";
+import { Panels } from "panels.slint";
+import { Views } from "views.slint";
+import { TabBar } from "tabs.slint";
+import { PanesUi, SidePane } from "panes.slint";
+import { Frame, FrameButtons, Grip } from "frame.slint";
+import { BlockBack, BlockFront, BlockView, Deco, Extra, Frag, Ink, RichView } from "blocks.slint";
+import { PdfPage, PdfView, Pic } from "rich.slint";
+import { LoginPage } from "login.slint";
+import { Ask, Confirm, ListMenu, ListItem, Toast, Toolbar, ToolState } from "menus.slint";
+import { TableCol, TableRow, TableView } from "table.slint";
+import { DatabaseView, DbCard, DbCell, DbGroup, DbLine, DbOption, DbProp, DbRow, DbRule, DbSort, DbStage, DbTag } from "database.slint";
+import { IconButton, MenuRow, Popover, Tip } from "parts.slint";
+import { RowKind, Sidebar, SideRow } from "sidebar.slint";
+import { LookPicker, MovePicker, PageLayer, PageTools } from "pagetools.slint";
+import { Rail } from "rail.slint";
+import { EntryFields, EntryUi } from "entry.slint";
+import { CoverPicker, IconPicker, PageCover, TopButton } from "pickers.slint";
+import { PageIcon } from "page-icon.slint";
+
+export { DatabaseView, DbCard, DbCell, DbGroup, DbLine, DbOption, DbProp, DbRow, DbRule, DbSort, DbStage, DbTag }
+export { BlockView, Deco, Extra, Frag, Ink, ListItem, Motion, RowKind, SideRow, TableCol, TableRow, TableView, Theme, ToolState }
+export { SplashUi }
+export { PdfPage, PdfView, Pic, RichView }
+
+export * from "extensions.slint";
+
+export struct SearchHit {
+    title: string,
+    line: string,
+    icon: int,
+    // A command, not a page: the icon is one of Icons.menu.
+    command: bool,
+}
+
+// One step of the way to the open page.
+export struct Crumb {
+    // A page. -1: the list of all pages. -2: not a place, such as the trash.
+    id: int,
+    title: string,
+}
+
+// The edge on the left of a column.
+export struct Gutter {
+    // The first block of the row, and which column.
+    row: int,
+    index: int,
+    x: length,
+    y: length,
+    h: length,
+}
+
+// A step of the way to the page: a click goes there.
+component CrumbButton inherits HorizontalLayout {
+    in property <string> label;
+    in property <bool> enabled: true;
+    // The way back from a view, with an arrow.
+    in property <bool> back;
+    callback clicked;
+    Rectangle {
+        width: min(200px, words.preferred-width) + (root.back ? 34px : 16px);
+        Rectangle {
+            y: 5px;
+            height: 26px;
+            border-radius: 6px;
+            background: area.pressed ? Theme.raised : area.has-hover && root.enabled ? Theme.hover : transparent;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+        }
+        if root.back: Icon {
+            x: 6px;
+            y: 10px;
+            source: ShellIcons.chevron-left;
+            tint: area.has-hover ? Theme.text : Theme.muted;
+        }
+        words := Text {
+            x: root.back ? 26px : 8px;
+            width: min(200px, self.preferred-width);
+            height: parent.height;
+            vertical-alignment: center;
+            overflow: elide;
+            text: root.label;
+            color: area.has-hover && root.enabled ? Theme.text : Theme.muted;
+            animate color { duration: Theme.hover-in; easing: ease-out; }
+            accessible-role: none;
+        }
+        area := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: MouseCursor.pointer;
+            accessible-role: button;
+            accessible-label: root.label;
+            accessible-action-default => { root.clicked(); }
+            clicked => {
+                Motion.pointer = true;
+                root.clicked();
+            }
+        }
+    }
+    Text {
+        text: "/";
+        vertical-alignment: center;
+        color: Theme.faint;
+        accessible-role: none;
+    }
+}
+
+export component App inherits Window {
+    // ---- from Rust ----
+    in-out property <string> page-title;
+    // The way to the open page, for the header. The page itself comes after it.
+    in property <[Crumb]> crumbs;
+    in property <int> page-id: -1;
+    in property <int> page-icon;
+    in property <string> status;
+    in property <[SideRow]> side-rows;
+    in property <length> side-height;
+    // Where the open page stands in the sidebar, or below 0: among the pages, and among the favourites.
+    in property <length> side-at: -1px;
+    in property <length> side-star: -1px;
+    // The same among the last ones.
+    in property <length> side-recent: -1px;
+    in property <bool> sidebar-shown: true;
+
+    in property <[SearchHit]> hits;
+    in property <int> hit-index;
+
+    in property <[BlockView]> blocks;
+    in property <length> column-x;
+    in property <length> column-w;
+    in property <length> scroll;
+    in property <length> content-h: 1px;
+
+    in property <length> caret-x;
+    in property <length> caret-y;
+    in property <length> caret-h: 20px;
+    in property <bool> caret-on;
+    in property <bool> caret-glides;
+    // Letters that were just typed.
+    in property <[Ink]> inks;
+    in property <length> input-x;
+    in property <length> input-y;
+
+    // Hidden for one frame, then fades in: a page that was opened with the mouse.
+    in property <bool> page-fresh;
+    // The height of the cover while it comes or goes, and how far everything below it still is
+    // from its place.
+    property <length> cover-shown: PageTools.cover-h;
+    animate cover-shown { duration: PageTools.cover-moves ? Theme.cover : 0ms; easing: Theme.ease; }
+    property <length> cover-off: root.cover-shown - PageTools.cover-h;
+    // Over something that can be clicked.
+    in property <bool> pointing;
+
+    in property <bool> menu-open;
+    in property <length> menu-x;
+    in property <length> menu-y;
+    in property <length> menu-from-y;
+    in property <[ListItem]> menu-items;
+    in property <int> menu-index;
+    in property <length> menu-item-h: 44px;
+    in property <bool> menu-shows-filter;
+    in property <string> menu-filter;
+    in property <int> menu-first;
+    in property <int> menu-total;
+
+    // The two buttons beside the block under the pointer.
+    in property <bool> handle-shown;
+    // The block that the buttons beside the text belong to.
+    in property <int> handle-block: -1;
+    in property <length> handle-x;
+    in property <length> handle-y;
+    // A block on its way to another place.
+    in property <bool> dragging;
+    in property <BlockView> ghost;
+    in property <length> ghost-x;
+    in property <length> ghost-y;
+    in property <bool> drop-shown;
+    in property <length> drop-x;
+    in property <length> drop-y;
+    in property <length> drop-w;
+    in property <length> drop-h: 2px;
+    in property <[Gutter]> gutters;
+
+    in property <bool> tools-open;
+    in property <bool> tools-below;
+    in property <length> tools-x;
+    in property <length> tools-y;
+    in property <ToolState> tools;
+
+    in property <bool> ask-open;
+    in property <length> ask-x;
+    in property <length> ask-y;
+    in property <string> ask-label;
+    in property <string> ask-text;
+    in property <string> ask-problem;
+
+    in property <bool> side-drop-shown;
+    in property <bool> side-drop-inside;
+    in property <length> side-drop-x;
+    in property <length> side-drop-y;
+    in property <string> confirm-title;
+    in property <string> confirm-text;
+    // Goes back to this after each question.
+    in-out property <string> confirm-action: "Delete for good";
+
+    in property <string> toast-text;
+    in property <string> toast-button;
+
+    in property <bool> login-open;
+    in property <bool> login-unlock;
+    in property <bool> login-server;
+    in property <string> login-name;
+
+    // ---- to Rust ----
+    out property <length> page-w: page.width;
+    out property <length> page-h: page.height;
+    out property <bool> input-focused: input.has-focus;
+
+    callback shortcut(text: string, control: bool, shift: bool, alt: bool) -> bool;
+    callback key(text: string, control: bool, shift: bool, alt: bool) -> bool;
+    callback typed(text: string);
+    callback press(x: length, y: length, shift: bool, control: bool);
+    callback press-right(x: length, y: length);
+    callback drag(x: length, y: length);
+    callback double-press(x: length, y: length);
+    callback wheel(delta: length);
+    callback scroll-to(ratio: float);
+    // For long lines of code. Returns false if nothing there can move sideways.
+    callback wheel-sideways(x: length, y: length, delta: length) -> bool;
+    callback menu-hover(index: int);
+    callback menu-pick(index: int);
+    callback menu-wheel(delta: length);
+
+    callback pointer-at(x: length, y: length);
+    callback released;
+    // A click on a part of a block. x and y are the place for a menu.
+    callback block-act(id: int, name: string, x: length, y: length);
+    callback block-action(id: int, name: string, a: int, b: int, text: string);
+    callback block-ask(id: int, name: string, a: float, b: float, text: string) -> int;
+    callback block-leave(id: int, direction: int);
+    callback handle-add;
+    callback handle-menu;
+    callback block-drag(x: length, y: length);
+    callback block-drop;
+    callback gutter-moved(row: int, index: int, by: length);
+    callback tool(name: string, value: int);
+    callback ask-done(text: string);
+    callback ask-cancelled;
+    callback toast-clicked;
+
+    callback login-submit(name: string, password: string);
+    callback login-skip;
+    callback login-let-in;
+
+    callback title-edited(text: string);
+    callback title-done;
+    callback toggle-sidebar;
+    callback new-page(parent: int); // -1: not nested, -2: inside the open page
+    callback open-page(id: int);
+    callback toggle-page(id: int);
+    callback toggle-section(kind: RowKind);
+    callback start-rename(id: int);
+    callback renamed(id: int, text: string);
+    callback rename-done;
+    callback trash-page(id: int);
+    callback restore-page(id: int);
+    pure callback is-favourite(id: int) -> bool;
+    callback toggle-favourite(id: int);
+    // A page dragged in the sidebar. x and y are in its list.
+    callback row-drag(id: int, x: length, y: length);
+    callback row-drop(id: int);
+    callback ask-delete(id: int); // -1: the whole Trash
+    callback confirmed;
+    callback icon-picked(id: int, icon: int);
+    callback icon-own(id: int);
+    callback icon-of(id: int) -> int;
+    callback search-changed(text: string);
+    callback search-move(step: int);
+    callback search-pick(index: int); // -1: the marked one
+
+    public function focus-page() {
+        // The text behind a whiteboard must not get what is typed.
+        if Host.view == "whiteboard" { Host.board-asked += 1; } else { input.focus(); }
+    }
+
+    public function focus-title() {
+        root.close-menus();
+        title-input.focus();
+        title-input.select-all();
+    }
+
+    public function show-search() {
+        root.close-menus();
+        search-input.text = "";
+        root.search-changed("");
+        root.search-open = true;
+        search-input.focus();
+    }
+
+    public function focus-ask() {
+        ask.enter();
+    }
+
+    public function ask-confirm() {
+        root.close-menus();
+        root.confirm-open = true;
+        confirm.enter();
+    }
+
+    public function show-toast() {
+        toast.open = true;
+    }
+
+    public function focus-login() {
+        login.start();
+    }
+
+    // `field`: "name" or "password", the one that is wrong.
+    public function login-fail(field: string, message: string, shakes: bool) {
+        login.fail(field, message, shakes);
+    }
+
+    public function login-leave() {
+        login.arrive();
+    }
+
+    // The clipboard is only reachable through a text input, so ours carries the text there.
+    public function copy-text(text: string) {
+        input.text = text;
+        input.select-all();
+        input.copy();
+        input.text = "";
+    }
+
+    property <bool> about-open;
+    property <bool> confirm-open;
+    property <bool> menu-favourite;
+    property <bool> search-open;
+    property <bool> page-menu-open;
+    property <bool> app-menu-open;
+    property <bool> account-open;
+    // Room for the panel on the right.
+    // A list or another view took the page's place. What is about the page waits until it is back.
+    property <bool> away: Host.view != "" && Host.view-title != "";
+    property <string> panel: root.away ? "" : Host.panel;
+    property <length> panel-w: root.panel == "" ? 0px : min(Host.panel-w, root.width / 2);
+    animate panel-w { duration: root.panel == "" ? Theme.panel-out : Theme.panel-in; easing: Theme.ease; }
+    // A view in place of the page fades in.
+    property <float> view-in: Host.view == "" ? 0 : 1;
+    animate view-in { duration: Host.view == "" ? 0ms : Theme.page-in; easing: Theme.ease; }
+    property <bool> icons-open;
+    property <int> menu-icon;
+    // The page that the page menu or the icon picker is about, and where they stand.
+    property <int> menu-page: -1;
+    property <length> pop-x;
+    property <length> pop-y;
+
+    property <length> sidebar-w: root.sidebar-shown ? 320px : 0px;
+    animate sidebar-w {
+        duration: root.sidebar-shown ? Theme.panel-in : Theme.panel-out;
+        easing: Theme.ease;
+    }
+
+    function close-menus() {
+        root.page-menu-open = false;
+        root.app-menu-open = false;
+        root.account-open = false;
+        root.icons-open = false;
+        root.about-open = false;
+        root.search-open = false;
+    }
+
+    function close-and-focus() {
+        root.close-menus();
+        input.focus();
+    }
+
+    function show-page-menu(id: int, x: length, y: length) {
+        root.close-menus();
+        root.menu-page = id;
+        Host.menu-for(id);
+        root.menu-favourite = root.is-favourite(id);
+        root.pop-x = max(4px, min(x, root.width - 304px));
+        root.pop-y = max(4px, min(y, root.height - 158px - Host.page-commands.length * 28px));
+        root.page-menu-open = true;
+    }
+
+    function show-icons(id: int, x: length, y: length) {
+        root.close-menus();
+        root.menu-page = id;
+        root.pop-x = max(4px, min(x, root.width - 344px));
+        root.pop-y = max(4px, min(y, root.height - 376px));
+        root.menu-icon = root.icon-of(id);
+        root.icons-open = true;
+    }
+
+    // Keys that work wherever the focus is. Every text input asks here first.
+    function common-key(event: KeyEvent) -> bool {
+        Motion.pointer = false;
+        Tip.open = false;
+        if event.text == Key.Escape && (root.page-menu-open || root.app-menu-open || root.account-open || root.icons-open || root.about-open || root.search-open) {
+            root.close-and-focus();
+            return true;
+        }
+        return root.shortcut(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt);
+    }
+
+    title: "Squiggle";
+    no-frame: true;
+    resize-border-width: 5px;
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 720px;
+    min-height: 400px;
+    background: Theme.page;
+    icon: @image-url("../assets/icon.png");
+    default-font-family: Theme.font;
+    default-font-size: 14px;
+    forward-focus: input;
+
+    // Slint's own mark in the "About" box follows this.
+    property <bool> dark: Theme.dark;
+    changed dark => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
+    init => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
+
+    // Two pages side by side: the one that is edited is `page`, the other one is `SidePane`.
+    property <length> both-w: root.width - root.sidebar-w - root.panel-w;
+    property <length> side-w: PanesUi.side-open ? floor(root.both-w / 2 / 1px) * 1px : 0px;
+    property <length> page-x: root.sidebar-w + (PanesUi.side-right ? 0px : root.side-w);
+
+    // Everything on the page's side starts below the header and the tabs.
+    property <length> top-h: 72px;
+
+    tab-bar := TabBar {
+        x: root.sidebar-w;
+        y: 36px;
+        width: parent.width - root.sidebar-w;
+    }
+
+    // ---- header ----
+    header := Rectangle {
+        x: root.sidebar-w;
+        y: 0px;
+        width: parent.width - root.sidebar-w;
+        height: 36px;
+        // Left of the window's own buttons.
+        property <length> end: parent.width - root.sidebar-w - Frame.buttons-w;
+        Grip { }
+        IconButton {
+            visible: !root.sidebar-shown;
+            x: 11px;
+            y: 5px;
+            icon: Icons.panel-left;
+            tip: true;
+            label: "Show sidebar  Ctrl+\\";
+            clicked => { root.toggle-sidebar(); }
+        }
+        // In a list or another view: the way back to the page.
+        property <bool> away: root.away;
+        path := HorizontalLayout {
+            x: root.sidebar-shown ? 8px : 40px;
+            y: 0px;
+            width: self.preferred-width;
+            height: parent.height;
+            if header.away: CrumbButton {
+                back: true;
+                label: root.page-title == "" ? "Untitled" : root.page-title;
+                clicked => { root.open-page(root.page-id); }
+            }
+            if !header.away: HorizontalLayout {
+                for crumb in root.crumbs: CrumbButton {
+                    label: crumb.title;
+                    enabled: crumb.id != -2;
+                    clicked => {
+                        if crumb.id == -1 { Host.command("all-pages", -1); } else { root.open-page(crumb.id); }
+                    }
+                }
+            }
+        }
+        // A whiteboard has its name only here, so here it can be changed.
+        if Host.view == "whiteboard": SoftInput {
+            behind: Theme.page;
+            x: path.x + path.width + 8px;
+            y: 6px;
+            width: max(60px, update.x - self.x - 16px);
+            height: 24px;
+            text <=> root.page-title;
+            font-size: 14px;
+            vertical-alignment: center;
+            ink: Theme.text;
+            label: "Name of the whiteboard";
+            edited => { root.title-edited(self.text); }
+            accepted => { Host.focus-page(); }
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    Host.focus-page();
+                    return EventResult.accept;
+                }
+                return root.common-key(event) ? EventResult.accept : EventResult.reject;
+            }
+        }
+        if Host.view == "whiteboard" && root.page-title == "": Text {
+            x: path.x + path.width + 8px;
+            y: (parent.height - self.height) / 2;
+            text: "Untitled";
+            color: Theme.faint;
+            accessible-role: none;
+        }
+        Text {
+            visible: Host.view != "whiteboard";
+            x: path.x + path.width + 8px;
+            y: (parent.height - self.height) / 2;
+            width: max(0px, update.x - self.x - 16px);
+            text: Host.view != "" && Host.view-title != "" ? Host.view-title : root.page-title == "" ? "Untitled" : root.page-title;
+            overflow: elide;
+            color: Theme.text;
+        }
+        // ---- sync ----
+        mark := SyncMark {
+            x: header.end - 80px - self.width - (root.status == "" ? 0px : note.width + 8px);
+            y: (parent.height - self.height) / 2;
+        }
+        update := UpdateMark {
+            x: mark.x - self.width - (self.width > 0px ? 8px : 0px);
+            y: (parent.height - self.height) / 2;
+        }
+        note := Text {
+            // Not as wide as its text by itself: that width stayed at nothing on whiteboards.
+            x: header.end - self.width - 80px;
+            y: (parent.height - self.height) / 2;
+            width: root.status == "" ? 0px : root.status.character-count < 8 ? 40px : min(260px, header.width / 3);
+            horizontal-alignment: right;
+            overflow: elide;
+            text: root.status;
+            font-size: 12px;
+            color: Theme.faint;
+        }
+        IconButton {
+            visible: !root.away;
+            x: header.end - 70px;
+            y: 5px;
+            icon: Icons.panel-right;
+            on: Host.panel != "";
+            tip: true;
+            label: "Outline and details  Ctrl+Shift+O";
+            clicked => { Host.toggle-panel(Host.panel == "" ? "outline" : Host.panel); }
+        }
+        IconButton {
+            visible: !root.away;
+            x: header.end - 38px;
+            y: 5px;
+            icon: Icons.ellipsis;
+            label: "Page menu";
+            clicked => { root.show-page-menu(-1, header.x + header.end - 230px, 34px); }
+        }
+        Rectangle {
+            x: 0px;
+            y: parent.height - 1px;
+            width: parent.width;
+            height: 1px;
+            background: Theme.border;
+        }
+    }
+
+    // ---- page ----
+    page := Rectangle {
+        visible: Host.view == "";
+        x: root.page-x;
+        y: root.top-h;
+        width: root.both-w - root.side-w;
+        height: parent.height - root.top-h;
+        clip: true;
+
+        Doodles {
+            width: 100%;
+            height: 100%;
+        }
+
+        // Takes the keys and the input method. Rust empties it after every change, so it only
+        // ever shows text that an input method is still composing. It lies under the page's
+        // TouchArea and follows the caret, so candidate windows open in the right place.
+        input := TextInput {
+            x: root.input-x;
+            y: root.input-y;
+            width: 320px;
+            height: 24px;
+            single-line: false;
+            wrap: no-wrap;
+            font-size: 15px;
+            color: Theme.text;
+            text-cursor-width: 0px;
+            accessible-label: "Page editor";
+            key-pressed(event) => {
+                if root.common-key(event) {
+                    return EventResult.accept;
+                }
+                if root.key(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt) {
+                    return EventResult.accept;
+                }
+                return EventResult.reject;
+            }
+            edited => {
+                root.typed(self.text);
+                self.text = "";
+            }
+        }
+
+        content := Rectangle {
+            property <length> rise: root.page-fresh && !Motion.still ? 6px : 0px;
+            animate rise { duration: root.page-fresh ? 0ms : Theme.page-in; easing: Theme.ease; }
+            x: root.column-x;
+            y: self.rise + root.cover-off - root.scroll;
+            width: root.column-w;
+            height: root.content-h;
+            opacity: root.page-fresh ? 0 : 1;
+            animate opacity { duration: root.page-fresh ? 0ms : Theme.fade-in; easing: Theme.ease; }
+
+            for block in root.blocks: BlockBack {
+                visible: block.shown;
+                x: block.x;
+                y: block.y;
+                animate y { duration: Motion.pointer ? Theme.move : Theme.type-move; easing: Theme.ease; enabled: block.glide; }
+                width: block.w;
+                height: block.h;
+                pointed: root.handle-shown && root.handle-block == block.id;
+                opacity: block.fresh ? 0 : 1;
+                animate opacity { duration: block.fresh ? 0ms : Theme.fade-in; easing: Theme.ease; }
+                accessible-role: text;
+                accessible-label: block.label;
+                block: block;
+            }
+
+            for ink in root.inks: Rectangle {
+                x: ink.x;
+                y: ink.y;
+                width: ink.w;
+                height: ink.h;
+                background: Theme.page;
+                opacity: ink.on && !Motion.still ? 0.8 : 0;
+                animate opacity { duration: ink.on ? 0ms : Theme.type-in; easing: ease-out; }
+            }
+
+            // Solid while you type, then it fades out and in.
+            Rectangle {
+                visible: input.has-focus;
+                opacity: root.caret-on ? 1 : 0;
+                animate opacity { duration: root.caret-on ? 0ms : Theme.fade-in; easing: ease-in-out; }
+                x: root.caret-x;
+                y: root.caret-y;
+                animate x, y { duration: Theme.type-move; easing: Theme.ease; enabled: root.caret-glides; }
+                width: 2px;
+                border-radius: 1px;
+                height: root.caret-h;
+                background: Theme.text;
+            }
+        }
+
+        area := TouchArea {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 100%;
+            mouse-cursor: root.pointing ? MouseCursor.pointer : MouseCursor.text;
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                    Motion.pointer = true;
+                    input.focus();
+                    root.press(self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control);
+                } else if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                    Motion.pointer = true;
+                    input.focus();
+                    root.press-right(self.mouse-x, self.mouse-y);
+                } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                    root.released();
+                } else if event.kind == PointerEventKind.move && !self.pressed {
+                    root.pointer-at(self.mouse-x, self.mouse-y);
+                }
+            }
+            moved => { root.drag(self.mouse-x, self.mouse-y); }
+            double-clicked => { root.double-press(self.mouse-x, self.mouse-y); }
+            scroll-event(event) => {
+                if event.modifiers.shift || abs(event.delta-x / 1px) > abs(event.delta-y / 1px) {
+                    if root.wheel-sideways(self.mouse-x, self.mouse-y, event.delta-x != 0px ? event.delta-x : event.delta-y) {
+                        return EventResult.accept;
+                    }
+                }
+                root.wheel(event.delta-y);
+                return EventResult.accept;
+            }
+        }
+
+        // The parts of blocks that can be clicked.
+        Rectangle {
+            x: content.x;
+            y: content.y;
+            width: content.width;
+            height: content.height;
+            for block in root.blocks: BlockFront {
+                visible: block.shown;
+                x: block.x;
+                y: block.y;
+                animate y { duration: Motion.pointer ? Theme.move : Theme.type-move; easing: Theme.ease; enabled: block.glide; }
+                width: block.w;
+                height: block.h;
+                block: block;
+                pointed: root.handle-shown && root.handle-block == block.id;
+                view-top: root.scroll - block.y;
+                view-height: page.height;
+                act(name, x, y) => { root.block-act(block.id, name, block.x + x, block.y + y); }
+                action(name, a, b, text) => { root.block-action(block.id, name, a, b, text); }
+                ask(name, a, b, text) => { return root.block-ask(block.id, name, a, b, text); }
+                leave(direction) => { root.block-leave(block.id, direction); }
+                common-key(event) => {
+                    if root.common-key(event) { return true; }
+                    // Undo is the page's, also from inside a cell.
+                    if event.modifiers.control && !event.modifiers.alt && (event.text == "z" || event.text == "Z" || event.text == "y") {
+                        return root.key(event.text, true, event.modifiers.shift, false);
+                    }
+                    return false;
+                }
+            }
+        }
+
+        for gutter in root.gutters: Rectangle {
+            x: root.column-x + gutter.x;
+            y: gutter.y + root.cover-off - root.scroll;
+            width: 6px;
+            height: gutter.h;
+            Rectangle {
+                x: 2px + (edge.pressed ? edge.mouse-x - edge.pressed-x : 0px);
+                width: 2px;
+                border-radius: 1px;
+                background: edge.has-hover || edge.pressed ? Theme.faint : transparent;
+                animate background { duration: Theme.hover-in; easing: ease-out; }
+            }
+            edge := TouchArea {
+                x: 0px;
+                width: 6px;
+                mouse-cursor: MouseCursor.ew-resize;
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.up {
+                        Motion.pointer = false;
+                        root.gutter-moved(gutter.row, gutter.index, self.mouse-x - self.pressed-x);
+                    }
+                }
+            }
+        }
+
+        // ---- the page's cover, icon and title, above the first block ----
+        PageCover {
+            x: 0px;
+            y: -root.scroll;
+            width: parent.width;
+            scroll: root.scroll;
+            column-x: root.column-x;
+            column-w: root.column-w;
+            shown: root.cover-shown;
+        }
+        // The title is inside, so that the buttons stay while the pointer is on it.
+        top := TouchArea {
+        x: 0px;
+        y: root.cover-shown - root.scroll;
+        width: parent.width;
+        height: 126px;
+        if root.page-icon != 0: Rectangle {
+            // Over the edge of the cover, with the page's colour round it.
+            x: root.column-x - 4px;
+            y: 6px - 34px * root.cover-shown / 176px;
+            width: 68px;
+            height: 68px;
+            border-radius: 20px;
+            background: Theme.page;
+            accessible-role: button;
+            accessible-label: "Change icon";
+            accessible-action-default => { icon-area.clicked(); }
+            PageIcon {
+                x: 4px;
+                y: 4px;
+                size: 60px;
+                tile: true;
+                transform-scale: icon-area.pressed && !Motion.still ? 0.94 : icon-area.has-hover && !Motion.still ? 1.04 : 1;
+                animate transform-scale { duration: Theme.press; easing: Theme.ease; }
+                icon: root.page-icon;
+                tint: Theme.text;
+            }
+            icon-area := TouchArea {
+                enabled: !PageTools.locked;
+                clicked => { root.show-icons(-1, page.x + root.column-x, page.y + top.y + 76px); }
+            }
+        }
+        if top.has-hover && !PageTools.locked: HorizontalLayout {
+            x: root.column-x + (root.page-icon != 0 ? 72px : -8px);
+            y: 46px;
+            height: 26px;
+            width: self.preferred-width;
+            spacing: 4px;
+            if root.page-icon == 0: TopButton {
+                icon: Icons.smile;
+                label: "Add icon";
+                clicked => { root.show-icons(-1, page.x + root.column-x, page.y + top.y + 76px); }
+            }
+            if PageTools.cover-h == 0px: TopButton {
+                icon: Icons.page[34];
+                label: "Add cover";
+                clicked => { PageTools.act("cover", 0, 0, ""); }
+            }
+        }
+        title-input := SoftInput {
+            behind: Theme.page;
+            x: root.column-x;
+            y: 80px;
+            width: root.column-w;
+            height: 40px;
+            text <=> root.page-title;
+            font-family: Theme.head-font;
+            letter-spacing: 32px * Theme.head-track;
+            font-size: 32px;
+            font-weight: 700;
+            vertical-alignment: center;
+            ink: Theme.text;
+            label: "Page title";
+            edited => { root.title-edited(self.text); }
+            accepted => { root.title-done(); }
+            key-pressed(event) => {
+                if root.common-key(event) {
+                    return EventResult.accept;
+                }
+                if event.text == Key.Escape {
+                    input.focus();
+                    return EventResult.accept;
+                }
+                if event.text == Key.DownArrow {
+                    root.title-done();
+                    return EventResult.accept;
+                }
+                return EventResult.reject;
+            }
+        }
+        }
+        Text {
+            visible: root.page-title == "" && title-input.preedit-text == "";
+            x: root.column-x;
+            y: 80px + root.cover-shown - root.scroll;
+            height: 40px;
+            text: "Untitled";
+            font-family: Theme.head-font;
+            letter-spacing: 32px * Theme.head-track;
+            font-size: 32px;
+            font-weight: 700;
+            vertical-alignment: center;
+            color: Theme.raised;
+            accessible-role: none;
+        }
+
+        // Fades in and moves with the text of its page.
+        if EntryUi.shown: EntryFields {
+            x: root.column-x;
+            y: 130px + root.cover-shown - root.scroll;
+            width: root.column-w;
+            opacity: root.page-fresh ? 0 : 1;
+            animate opacity { duration: root.page-fresh ? 0ms : Theme.fade-in; easing: Theme.ease; }
+            leave => { input.focus(); }
+        }
+
+        thumb := Rectangle {
+            property <length> track: parent.height - 4px;
+            visible: root.content-h > page.height;
+            x: parent.width - 10px;
+            width: 8px;
+            height: max(28px, self.track * (page.height / root.content-h));
+            y: 2px + (self.track - self.height) * min(1, root.scroll / max(1px, root.content-h - page.height));
+            border-radius: 4px;
+            background: Theme.raised;
+            opacity: grip.has-hover || grip.pressed ? 1 : 0.6;
+            grip := TouchArea {
+                moved => {
+                    root.scroll-to((thumb.y - 2px + self.mouse-y - self.pressed-y) / max(1px, thumb.track - thumb.height));
+                }
+            }
+        }
+
+        // The headings as short lines, where the text leaves room for them.
+        if PageTools.outline.length > 1 && root.column-x >= 100px && page.height > 200px: Rail {
+            x: 0px;
+            y: (parent.height - self.height) / 2;
+            most: page.height;
+        }
+
+        // ---- the buttons beside a block ----
+        Rectangle {
+            visible: root.handle-shown && !root.dragging;
+            x: root.handle-x;
+            y: root.handle-y + root.cover-off - root.scroll;
+            width: 46px;
+            height: 24px;
+            IconButton {
+                x: 0px;
+                y: 0px;
+                size: 24px;
+                icon: Icons.plus;
+                tint: Theme.faint;
+                tip: true;
+                label: "Add a block below";
+                clicked => {
+                    input.focus();
+                    root.handle-add();
+                }
+            }
+            IconButton {
+                x: 24px;
+                y: 0px;
+                size: 22px;
+                icon: Icons.grip-vertical;
+                tint: Theme.faint;
+                label: "Drag to move, click for the menu";
+            }
+            grip-area := TouchArea {
+                property <bool> moved-far;
+                x: 24px;
+                y: 0px;
+                width: 22px;
+                height: 24px;
+                mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down {
+                        self.moved-far = false;
+                    } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                        if self.moved-far { root.block-drop(); }
+                    }
+                }
+                moved => {
+                    if abs((self.mouse-x - self.pressed-x) / 1px) + abs((self.mouse-y - self.pressed-y) / 1px) > 5 {
+                        self.moved-far = true;
+                    }
+                    if self.moved-far {
+                        Motion.pointer = true;
+                        root.block-drag(root.handle-x + 24px + self.mouse-x, root.handle-y - root.scroll + self.mouse-y);
+                    }
+                }
+                clicked => {
+                    if !self.moved-far {
+                        Motion.pointer = true;
+                        input.focus();
+                        root.handle-menu();
+                    }
+                }
+            }
+        }
+        Rectangle {
+            visible: root.drop-shown;
+            x: root.drop-x;
+            y: root.drop-y - root.scroll;
+            width: root.drop-w;
+            height: root.drop-h;
+            border-radius: 1px;
+            background: Theme.point;
+        }
+        if root.dragging: Rectangle {
+            x: root.ghost-x;
+            y: root.ghost-y;
+            width: root.ghost.w;
+            height: root.ghost.h;
+            opacity: 0.85;
+            transform-scale: Motion.still ? 1 : 1.02;
+            border-radius: 6px;
+            background: Theme.lifted;
+            drop-shadow-color: Theme.shadow-strong;
+            drop-shadow-blur: 20px;
+            drop-shadow-offset-y: 8px;
+            BlockBack {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                block: root.ghost;
+            }
+        }
+
+        Toolbar {
+            open: root.tools-open;
+            x: root.tools-x;
+            y: root.tools-y + (root.tools-open || Motion.still ? 0px : 4px);
+            animate y { duration: Theme.menu-in; easing: Theme.ease; enabled: root.tools-open; }
+            state: root.tools;
+            colors-above: !root.tools-below;
+            tool(name, value) => {
+                Motion.pointer = true;
+                root.tool(name, value);
+            }
+        }
+
+        // The "/" menu and everything else with the same list.
+        ListMenu {
+            open: root.menu-open;
+            x: root.menu-x;
+            y: root.menu-y;
+            from-x: 0px;
+            from-y: root.menu-from-y;
+            items: root.menu-items;
+            index: root.menu-index;
+            item-h: root.menu-item-h;
+            shows-filter: root.menu-shows-filter;
+            filter: root.menu-filter;
+            first: root.menu-first;
+            total: root.menu-total;
+            hover(i) => { root.menu-hover(i); }
+            pick(i) => { root.menu-pick(i); }
+            wheel(delta) => { root.menu-wheel(delta); }
+        }
+
+        ask := Ask {
+            open: root.ask-open;
+            x: root.ask-x;
+            y: root.ask-y;
+            label: root.ask-label;
+            text: root.ask-text;
+            problem: root.ask-problem;
+            done(text) => { root.ask-done(text); }
+            cancelled => { root.ask-cancelled(); }
+        }
+
+        PageLayer {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            column-x: root.column-x;
+            column-w: root.column-w;
+            scroll: root.scroll - root.cover-off;
+            fields-h: EntryUi.shown ? EntryUi.room : 0px;
+        }
+        if PageTools.look-open: TouchArea {
+            clicked => { PageTools.act("look-close", 0, 0, ""); }
+            scroll-event(event) => { return EventResult.accept; }
+        }
+        if PageTools.move-open: TouchArea {
+            clicked => { PageTools.act("move-close", 0, 0, ""); }
+            scroll-event(event) => { return EventResult.accept; }
+        }
+        if PageTools.move-open: MovePicker {
+            x: max(4px, parent.width - self.width - 12px);
+            y: 4px;
+        }
+        if PageTools.look-open: LookPicker {
+            x: max(4px, parent.width - self.width - 12px);
+            y: 4px;
+        }
+        if PageTools.cover-open: TouchArea {
+            clicked => { PageTools.act("cover-close", 0, 0, ""); }
+            scroll-event(event) => { return EventResult.accept; }
+        }
+        if PageTools.cover-open: CoverPicker {
+            x: max(4px, min(parent.width - self.width - 4px, root.column-x + (PageTools.cover-h > 0px ? root.column-w - self.width : 0px)));
+            y: max(4px, min(parent.height - self.height - 4px, (PageTools.cover-h > 0px ? 146px : 76px) - root.scroll));
+        }
+    }
+
+    if Host.view != "": Views {
+        opacity: 0.2 + 0.8 * root.view-in;
+        x: root.page-x;
+        y: root.top-h;
+        width: root.both-w - root.side-w;
+        height: parent.height - root.top-h;
+    }
+    if PanesUi.side-open: SidePane {
+        x: root.sidebar-w + (PanesUi.side-right ? root.both-w - root.side-w : 0px);
+        y: root.top-h;
+        width: root.side-w;
+        height: parent.height - self.y;
+    }
+    if root.panel != "": Panels {
+        x: parent.width - root.panel-w;
+        y: root.top-h;
+        width: root.panel-w;
+        height: parent.height - root.top-h;
+    }
+
+    Sidebar {
+        visible: root.sidebar-w > 0px;
+        x: root.sidebar-w - self.width;
+        y: 0px;
+        height: parent.height;
+        rows: root.side-rows;
+        rows-height: root.side-height;
+        at: root.side-at;
+        star: root.side-star;
+        recent: root.side-recent;
+        space-open: root.account-open;
+        menu-id: root.page-menu-open || root.icons-open ? root.menu-page : -1;
+        hide => { root.toggle-sidebar(); }
+        new-page => { root.new-page(-1); }
+        new-page-in(id) => { root.new-page(id); }
+        search => { root.show-search(); }
+        account-menu => {
+            root.close-menus();
+            root.account-open = true;
+        }
+        app-menu => {
+            root.close-menus();
+            root.app-menu-open = true;
+        }
+        open(id) => { root.open-page(id); }
+        toggle(id) => { root.toggle-page(id); }
+        toggle-section(kind) => { root.toggle-section(kind); }
+        restore(id) => { root.restore-page(id); }
+        delete(id) => { root.ask-delete(id); }
+        drop-shown: root.side-drop-shown;
+        drop-inside: root.side-drop-inside;
+        drop-x: root.side-drop-x;
+        drop-y: root.side-drop-y;
+        drag(id, x, y) => { root.row-drag(id, x, y); }
+        drop(id) => { root.row-drop(id); }
+        menu(id, x, y) => { root.show-page-menu(id, x, y); }
+        renamed(id, text) => { root.renamed(id, text); }
+        rename-done => { root.rename-done(); }
+    }
+
+    // ---- menus: a click anywhere else closes them ----
+    TouchArea {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        visible: root.page-menu-open || root.app-menu-open || root.account-open || root.icons-open;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.close-and-focus();
+            }
+        }
+        scroll-event(event) => {
+            root.close-and-focus();
+            return EventResult.accept;
+        }
+    }
+    // In both, page -1 stands for the open page.
+    Popover {
+        open: root.page-menu-open;
+        from-x: root.pop-x + self.width > root.width - 20px ? self.width : 0px;
+        from-y: 0px;
+        x: root.pop-x;
+        y: root.pop-y;
+        width: 300px;
+        height: (5 + Host.page-commands.length) * 28px + 8px;
+        MenuRow {
+            enabled: root.page-menu-open;
+            x: 4px;
+            width: parent.width - 8px;
+            y: 4px;
+            icon: Icons.file-plus;
+            label: "New page inside";
+            clicked => {
+                root.close-and-focus();
+                root.new-page(root.menu-page == -1 ? -2 : root.menu-page);
+            }
+        }
+        MenuRow {
+            enabled: root.page-menu-open;
+            x: 4px;
+            width: parent.width - 8px;
+            y: 32px;
+            icon: Icons.pencil;
+            label: "Rename";
+            clicked => {
+                root.close-and-focus();
+                root.start-rename(root.menu-page);
+            }
+        }
+        MenuRow {
+            enabled: root.page-menu-open;
+            x: 4px;
+            width: parent.width - 8px;
+            y: 60px;
+            icon: Icons.smile;
+            label: "Change icon";
+            clicked => { root.show-icons(root.menu-page, root.pop-x, root.pop-y); }
+        }
+        MenuRow {
+            enabled: root.page-menu-open;
+            x: 4px;
+            width: parent.width - 8px;
+            y: 88px;
+            icon: Icons.star;
+            label: root.menu-favourite ? "Remove from Favourites" : "Add to Favourites";
+            clicked => {
+                root.close-and-focus();
+                root.toggle-favourite(root.menu-page);
+            }
+        }
+        for command[i] in Host.page-commands: MenuRow {
+            enabled: root.page-menu-open;
+            x: 4px;
+            width: parent.width - 8px;
+            y: 116px + i * 28px;
+            icon: Icons.menu[command.icon];
+            label: command.label;
+            hint: command.keys;
+            clicked => {
+                root.close-and-focus();
+                Host.command(command.name, root.menu-page);
+            }
+        }
+        MenuRow {
+            enabled: root.page-menu-open;
+            x: 4px;
+            width: parent.width - 8px;
+            y: 116px + Host.page-commands.length * 28px;
+            icon: Icons.trash-2;
+            label: "Move to Trash";
+            danger: true;
+            clicked => {
+                root.close-and-focus();
+                root.trash-page(root.menu-page);
+            }
+        }
+    }
+    Popover {
+        open: root.app-menu-open;
+        from-x: self.width;
+        from-y: self.height;
+        x: 50px;
+        y: parent.height - self.height - 40px;
+        width: 312px;
+        height: (1 + Host.app-commands.length) * 28px + 8px;
+        for command[i] in Host.app-commands: MenuRow {
+            enabled: root.app-menu-open;
+            x: 4px;
+            width: parent.width - 8px;
+            y: 4px + i * 28px;
+            icon: Icons.menu[command.icon];
+            label: command.label;
+            hint: command.keys;
+            clicked => {
+                root.close-and-focus();
+                Host.command(command.name, -1);
+            }
+        }
+        MenuRow {
+            enabled: root.app-menu-open;
+            x: 4px;
+            width: parent.width - 8px;
+            y: 4px + Host.app-commands.length * 28px;
+            icon: Icons.info;
+            label: "About";
+            clicked => {
+                root.close-menus();
+                root.about-open = true;
+            }
+        }
+    }
+    if root.icons-open: IconPicker {
+        x: root.pop-x;
+        y: root.pop-y;
+        icon: root.menu-icon;
+        picked(icon) => {
+            root.close-and-focus();
+            root.icon-picked(root.menu-page, icon);
+        }
+        painted(icon) => {
+            root.menu-icon = icon;
+            root.icon-picked(root.menu-page, icon);
+        }
+        pictures: true;
+        own => {
+            root.close-and-focus();
+            root.icon-own(root.menu-page);
+        }
+        closed => { root.close-and-focus(); }
+    }
+
+    // The workspaces and the account, above the row they belong to.
+    SpaceMenu {
+        open: root.account-open;
+        most: parent.height - 60px;
+        x: 8px;
+        y: parent.height - self.height - 44px;
+        chosen => { root.close-and-focus(); }
+    }
+
+    // ---- search ----
+    Rectangle {
+        property <float> there: root.search-open ? 1 : 0;
+        animate there { duration: root.search-open ? Theme.menu-in : Theme.menu-out; easing: Theme.ease; }
+        visible: self.there > 0;
+        opacity: self.there;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: Theme.scrim;
+        TouchArea {
+            enabled: root.search-open;
+            clicked => { root.close-and-focus(); }
+        }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: min(parent.height * 0.14, max(8px, parent.height - self.height - 8px));
+            width: min(600px, parent.width - 48px);
+            height: 53px + max(1, root.hits.length) * 44px + 8px;
+            animate height { duration: Theme.menu-in; easing: Theme.ease; enabled: root.search-open; }
+            transform-scale: 0.97 + 0.03 * there;
+            transform-origin: { x: self.width / 2, y: 0px };
+            background: Theme.popover;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            drop-shadow-color: Theme.shadow;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 12px;
+            clip: true;
+            TouchArea { } // Keeps clicks inside from closing it.
+            Icon {
+                x: 18px;
+                y: 18px;
+                source: Icons.search;
+            }
+            search-input := SoftInput {
+                x: 46px;
+                y: 14px;
+                width: parent.width - 62px;
+                height: 24px;
+                font-size: 15px;
+                vertical-alignment: center;
+                ink: Theme.text;
+                label: "Search pages";
+                edited => { root.search-changed(self.text); }
+                accepted => {
+                    if root.hits.length > 0 {
+                        root.close-and-focus();
+                        root.search-pick(-1);
+                    }
+                }
+                key-pressed(event) => {
+                    if event.text == Key.DownArrow {
+                        root.search-move(1);
+                        return EventResult.accept;
+                    }
+                    if event.text == Key.UpArrow {
+                        root.search-move(-1);
+                        return EventResult.accept;
+                    }
+                    if root.common-key(event) {
+                        return EventResult.accept;
+                    }
+                    return EventResult.reject;
+                }
+            }
+            Text {
+                visible: search-input.text == "" && search-input.preedit-text == "";
+                x: 46px;
+                y: 14px;
+                height: 24px;
+                text: "Search titles and text";
+                font-size: 15px;
+                vertical-alignment: center;
+                color: Theme.faint;
+                accessible-role: none;
+            }
+            Rectangle {
+                x: 0px;
+                y: 52px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.border-strong;
+            }
+            if root.hits.length == 0: Text {
+                x: 18px;
+                y: 57px;
+                height: 44px;
+                text: search-input.text == "" ? "No pages" : "No page has this";
+                vertical-alignment: center;
+                color: Theme.faint;
+            }
+            for hit[i] in root.hits: Rectangle {
+                x: 4px;
+                y: 57px + i * 44px;
+                width: parent.width - 8px;
+                height: 44px;
+                border-radius: 8px;
+                background: i == root.hit-index ? Theme.raised : hit-area.has-hover ? Theme.hover-quiet : transparent;
+                animate background { duration: Theme.hover-in; easing: ease-out; }
+                accessible-role: list-item;
+                accessible-label: hit.title;
+                if hit.command: Icon {
+                    x: 14px;
+                    y: 14px;
+                    source: Icons.menu[hit.icon];
+                }
+                if !hit.command: PageIcon {
+                    x: 11px;
+                    y: 11px;
+                    size: 22px;
+                    tile: true;
+                    icon: hit.icon;
+                }
+                Text {
+                    x: 42px;
+                    y: hit.line == "" ? 12px : 4px;
+                    width: parent.width - 54px;
+                    height: 20px;
+                    text: hit.title;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    color: Theme.text;
+                    accessible-role: none;
+                }
+                Text {
+                    x: 42px;
+                    y: 23px;
+                    width: parent.width - 54px;
+                    height: 16px;
+                    text: hit.line;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    font-size: 12px;
+                    color: Theme.muted;
+                    accessible-role: none;
+                }
+                hit-area := TouchArea {
+                    enabled: root.search-open;
+                    clicked => {
+                        root.close-and-focus();
+                        root.search-pick(i);
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- about: Slint's royalty-free licence asks for this ----
+    Rectangle {
+        visible: root.about-open || self.opacity > 0;
+        opacity: root.about-open ? 1 : 0;
+        animate opacity {
+            duration: root.about-open ? Theme.fade-in : Theme.fade-out;
+            easing: Theme.ease;
+        }
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: Theme.scrim-strong;
+        TouchArea {
+            enabled: root.about-open;
+            clicked => { root.close-and-focus(); }
+        }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 340px;
+            height: 240px;
+            background: Theme.popover;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            Text {
+                x: 24px;
+                y: 20px;
+                text: "Squiggle. A test version.";
+                color: Theme.muted;
+            }
+            Text {
+                x: 24px;
+                y: 42px;
+                width: parent.width - 48px;
+                wrap: word-wrap;
+                text: "Look after Paseo (Apache 2.0). Icons by Lucide (ISC) and Penwobble (MIT). Fonts: Inter, Plus Jakarta Sans and JetBrains Mono (OFL).";
+                font-size: 12px;
+                color: Theme.faint;
+            }
+            AboutSlint {
+                x: 30px;
+                y: 100px;
+                width: 280px;
+                height: 110px;
+            }
+        }
+    }
+
+    Overlays {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+    }
+
+    confirm := Confirm {
+        open: root.confirm-open;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        title: root.confirm-title;
+        text: root.confirm-text;
+        action: root.confirm-action;
+        done => {
+            root.confirm-open = false;
+            root.confirmed();
+            root.confirm-action = "Delete for good";
+            Host.dialog-asked += 1;
+        }
+        cancelled => {
+            root.confirm-open = false;
+            root.confirm-action = "Delete for good";
+            if Host.overlay == "" { input.focus(); } else { Host.dialog-asked += 1; }
+        }
+    }
+
+    toast := Toast {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 64px + self.rise;
+        text: root.toast-text;
+        undo: root.toast-button;
+        clicked => { root.toast-clicked(); }
+    }
+
+    tooltip := Rectangle {
+        visible: Tip.open || self.opacity > 0;
+        opacity: Tip.open ? 1 : 0;
+        transform-scale: Tip.open || Motion.still ? 1 : 0.97;
+        transform-origin: { x: self.width / 2, y: 0px };
+        animate opacity, transform-scale { duration: Tip.open ? Theme.tip-in : 0ms; easing: Theme.ease; }
+        x: max(4px, min(Tip.x - self.width / 2, parent.width - self.width - 4px));
+        y: Tip.y;
+        width: tip-text.width + 16px;
+        height: 26px;
+        border-radius: 6px;
+        background: Theme.raised;
+        tip-text := Text {
+            x: 8px;
+            y: (parent.height - self.height) / 2;
+            text: Tip.text;
+            font-size: 12px;
+            color: Theme.text;
+        }
+    }
+
+    if SpacesUi.opening: SpaceOpening {
+        width: 100%;
+        height: 100%;
+    }
+
+    login := LoginPage {
+        open: root.login-open;
+        unlock: root.login-unlock;
+        server: root.login-server;
+        name: root.login-name;
+        // The pen shrinks and fades where it is: nothing in the app repeats it.
+        travel: false;
+        brought: splash.holds;
+        submit(name, password) => { root.login-submit(name, password); }
+        skip => { root.login-skip(); }
+        let-in => { root.login-let-in(); }
+    }
+    splash := Splash {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        to-login: root.login-open;
+        place-y: login.up;
+        place-size: login.size;
+    }
+    if root.login-open || SplashUi.open: Grip {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: 36px;
+    }
+    if Host.overlay != "board-present" || root.login-open || SplashUi.open: FrameButtons {
+        x: parent.width - self.width;
+        y: 0px;
+    }
+}

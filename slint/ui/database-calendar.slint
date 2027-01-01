@@ -1,0 +1,412 @@
+// The calendar of the database. Rust fills the days (src/database.rs); this draws them and drags.
+
+import { Motion, Theme } from "theme.slint";
+import { Icon } from "icons.slint";
+import { TableIcons } from "table-icons.slint";
+import { DbEntry, Kinds, SmallButton } from "database-parts.slint";
+
+export struct DbDay {
+    date: int,
+    number: int,
+    // In the month that is shown.
+    here: bool,
+    today: bool,
+    entries: [DbEntry],
+    // How many more there are than `entries`.
+    more: int,
+}
+
+component TextButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback clicked;
+    width: label.preferred-width + 16px;
+    height: 24px;
+    border-radius: 6px;
+    background: root.on ? Theme.selected : area.has-hover ? Theme.hover : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    transform-scale: area.pressed && !Motion.still ? 0.97 : 1;
+    animate transform-scale { duration: Theme.press; easing: Theme.ease; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    label := Text {
+        width: parent.width;
+        height: parent.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        text: root.text;
+        font-size: 13px;
+        color: root.on || area.has-hover ? Theme.text : Theme.muted;
+        accessible-role: none;
+    }
+    area := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            Motion.pointer = true;
+            root.clicked();
+        }
+    }
+}
+
+component EntryFace inherits Rectangle {
+    in property <DbEntry> entry;
+    in property <bool> lit;
+    height: 19px;
+    border-radius: 4px;
+    background: root.lit ? Theme.raised : Theme.selected;
+    clip: true;
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 3px;
+        height: parent.height;
+        background: root.entry.tint > 0 ? Theme.tints[root.entry.tint - 1] : Theme.faint;
+    }
+    Text {
+        x: 7px;
+        width: parent.width - 10px;
+        height: parent.height;
+        vertical-alignment: center;
+        overflow: elide;
+        text: root.entry.title == "" ? "Untitled" : root.entry.title;
+        font-size: 12px;
+        color: root.entry.done || root.entry.title == "" ? Theme.faint : Theme.text;
+    }
+}
+
+export component CalendarView inherits Rectangle {
+    in property <[DbDay]> days;
+    // Rows without a date.
+    in property <[DbEntry]> loose;
+    in property <int> loose-count;
+    in property <bool> week;
+    // The date can be changed: it is not a created or edited time.
+    in property <bool> can-plan;
+    in property <bool> has-date;
+    in property <int> today;
+    // The day whose month or week is shown, and where the arrow keys are. 0: today.
+    in property <int> day;
+    in property <bool> focused;
+
+    callback open(id: int);
+    // The properties of an entry, with the right mouse button.
+    callback fields(id: int, x: length, y: length);
+    callback drop(id: int, date: int);
+    callback add(date: int, x: length, y: length);
+    callback more(date: int, x: length, y: length);
+    callback turn(by: int);
+    callback go(date: int);
+    callback set-week(on: bool);
+
+    property <int> at: root.day > 0 ? root.day : root.today;
+    property <bool> side: root.can-plan && root.show-side && root.width > 520px;
+    property <bool> show-side: true;
+    property <length> grid-w: root.width - (root.side ? 188px : 0px);
+    property <length> top: 60px;
+    property <length> day-w: root.grid-w / 7;
+    property <length> day-h: (root.height - root.top) / (root.week ? 1 : 6);
+
+    property <bool> dragging;
+    property <DbEntry> drag;
+    property <length> drag-x;
+    property <length> drag-y;
+    // -1: nowhere. -2: the list of rows without a date.
+    property <int> drop-day: -1;
+
+    function drag-to(entry: DbEntry, x: length, y: length) {
+        root.drag = entry;
+        root.dragging = true;
+        root.drag-x = x;
+        root.drag-y = y;
+        if root.side && x > root.grid-w {
+            root.drop-day = -2;
+        } else if x < 0px || y < root.top || x > root.grid-w || y > root.height {
+            root.drop-day = -1;
+        } else {
+            root.drop-day = clamp(floor((y - root.top) / root.day-h), 0, root.week ? 0 : 5) * 7 + clamp(floor(x / root.day-w), 0, 6);
+        }
+    }
+    function let-go() {
+        if root.dragging {
+            root.dragging = false;
+            Motion.pointer = true;
+            if root.drop-day == -2 {
+                root.drop(root.drag.id, 0);
+            } else if root.drop-day >= 0 {
+                root.drop(root.drag.id, root.days[root.drop-day].date);
+            }
+        }
+    }
+
+    Text {
+        x: 2px;
+        y: 0px;
+        height: 30px;
+        vertical-alignment: center;
+        text: Kinds.months[mod(floor(root.at / 100), 100) - 1] + " " + floor(root.at / 10000);
+        font-size: 15px;
+        font-weight: 600;
+        color: Theme.text;
+    }
+    HorizontalLayout {
+        x: parent.width - self.width;
+        y: 3px;
+        width: self.preferred-width;
+        height: 24px;
+        spacing: 2px;
+        if root.can-plan && root.width > 520px: TextButton {
+            text: "No date (" + root.loose-count + ")";
+            on: root.show-side;
+            clicked => { root.show-side = !root.show-side; }
+        }
+        TextButton {
+            text: "Month";
+            on: !root.week;
+            clicked => { root.set-week(false); }
+        }
+        TextButton {
+            text: "Week";
+            on: root.week;
+            clicked => { root.set-week(true); }
+        }
+        SmallButton {
+            icon: TableIcons.chevron-left;
+            label: root.week ? "Previous week" : "Previous month";
+            clicked => { root.turn(-1); }
+        }
+        TextButton {
+            text: "Today";
+            clicked => { root.go(0); }
+        }
+        SmallButton {
+            icon: TableIcons.chevron-right;
+            label: root.week ? "Next week" : "Next month";
+            clicked => { root.turn(1); }
+        }
+    }
+    for name[i] in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]: Text {
+        x: i * root.day-w + 8px;
+        y: 36px;
+        height: 22px;
+        vertical-alignment: center;
+        text: name;
+        font-size: 12px;
+        color: Theme.faint;
+    }
+
+    for day[i] in root.days: box := Rectangle {
+        property <length> left: mod(i, 7) * root.day-w;
+        property <length> above: root.top + floor(i / 7) * root.day-h;
+        x: self.left;
+        y: self.above;
+        width: root.day-w;
+        height: root.day-h;
+        background: root.dragging && root.drop-day == i ? Theme.selected : day-area.has-hover ? Theme.surface1 : transparent;
+        animate background { duration: Theme.hover-in; easing: ease-out; }
+        accessible-role: groupbox;
+        accessible-label: day.number + ", " + (day.entries.length + day.more) + " entries";
+        day-area := TouchArea {
+            double-clicked => {
+                if root.can-plan {
+                    Motion.pointer = true;
+                    root.add(day.date, box.left, box.above + 26px);
+                }
+            }
+        }
+        // The lines above and to the left; the frame has the others.
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: 1px;
+            background: Theme.border-strong;
+        }
+        if mod(i, 7) > 0: Rectangle {
+            x: 0px;
+            y: 0px;
+            width: 1px;
+            height: parent.height;
+            background: Theme.border;
+        }
+        Rectangle {
+            x: 4px;
+            y: 3px;
+            width: 20px;
+            height: 18px;
+            border-radius: 5px;
+            background: day.today ? Theme.accent : transparent;
+            border-width: root.focused && day.date == root.at ? 1px : 0px;
+            border-color: Theme.text;
+            Text {
+                width: parent.width;
+                height: parent.height;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                text: day.number;
+                font-size: 12px;
+                color: day.today ? Theme.on-accent : day.here ? Theme.text : Theme.faint;
+            }
+        }
+        plus := SmallButton {
+            visible: root.can-plan && !root.dragging && (day-area.has-hover || self.has-hover);
+            x: parent.width - 25px;
+            y: 0px;
+            icon: TableIcons.plus;
+            label: "New on this day";
+            clicked => { root.add(day.date, box.left, box.above + 26px); }
+        }
+        for entry[e] in day.entries: EntryFace {
+            x: 3px;
+            y: 23px + e * 20px;
+            width: parent.width - 6px;
+            entry: entry;
+            lit: touch.has-hover && !root.dragging;
+            opacity: root.dragging && root.drag.id == entry.id ? 0.35 : 1;
+            accessible-role: button;
+            accessible-label: entry.title;
+            touch := TouchArea {
+                mouse-cursor: root.dragging ? MouseCursor.grabbing : MouseCursor.pointer;
+                moved => {
+                    if root.can-plan && (root.dragging || abs((self.mouse-x - self.pressed-x) / 1px) + abs((self.mouse-y - self.pressed-y) / 1px) > 4) {
+                        root.drag-to(entry, box.left + 3px + self.mouse-x, box.above + parent.y + self.mouse-y);
+                    }
+                }
+                clicked => {
+                    if !root.dragging {
+                        Motion.pointer = true;
+                        root.open(entry.id);
+                    }
+                }
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                        Motion.pointer = true;
+                        root.fields(entry.id, box.left, box.above + parent.y + 22px);
+                    }
+                    if event.kind == PointerEventKind.up {
+                        root.let-go();
+                    } else if event.kind == PointerEventKind.cancel {
+                        root.dragging = false;
+                    }
+                }
+            }
+        }
+        if day.more > 0: Text {
+            x: 7px;
+            y: 23px + day.entries.length * 20px;
+            height: 18px;
+            vertical-alignment: center;
+            text: day.more + " more";
+            font-size: 12px;
+            color: more-area.has-hover ? Theme.text : Theme.muted;
+            accessible-role: button;
+            more-area := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => {
+                    Motion.pointer = true;
+                    root.more(day.date, box.left, box.above);
+                }
+            }
+        }
+    }
+    if !root.has-date: Text {
+        x: 0px;
+        y: root.top + 90px;
+        width: root.grid-w;
+        height: 40px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        text: "Add a date property to see rows here";
+        font-size: 14px;
+        color: Theme.muted;
+    }
+
+    if root.side: Rectangle {
+        x: root.grid-w + 8px;
+        y: 34px;
+        width: 180px;
+        height: parent.height - 34px;
+        border-radius: 8px;
+        background: root.dragging && root.drop-day == -2 ? Theme.selected : Theme.surface1;
+        Text {
+            x: 10px;
+            y: 0px;
+            height: 28px;
+            vertical-alignment: center;
+            text: "No date";
+            font-size: 12px;
+            color: Theme.muted;
+        }
+        if root.loose-count == 0: Text {
+            x: 10px;
+            y: 30px;
+            width: parent.width - 20px;
+            wrap: word-wrap;
+            text: "Everything has a date. Drag an entry here to take its date away.";
+            font-size: 12px;
+            color: Theme.faint;
+        }
+        list := Flickable {
+            x: 0px;
+            y: 30px;
+            width: parent.width;
+            height: parent.height - 34px;
+            content-width: self.width;
+            content-height: root.loose.length * 23px + 20px;
+            mouse-drag-pan-enabled: false;
+            for entry[e] in root.loose: EntryFace {
+                x: 6px;
+                y: e * 23px;
+                width: 168px;
+                height: 21px;
+                entry: entry;
+                lit: loose-touch.has-hover && !root.dragging;
+                accessible-role: button;
+                accessible-label: entry.title;
+                loose-touch := TouchArea {
+                    mouse-cursor: root.dragging ? MouseCursor.grabbing : MouseCursor.pointer;
+                    moved => {
+                        if root.dragging || abs((self.mouse-x - self.pressed-x) / 1px) + abs((self.mouse-y - self.pressed-y) / 1px) > 4 {
+                            root.drag-to(entry, root.grid-w + 14px + self.mouse-x, 64px + parent.y + list.content-y + self.mouse-y);
+                        }
+                    }
+                    clicked => {
+                        if !root.dragging {
+                            Motion.pointer = true;
+                            root.open(entry.id);
+                        }
+                    }
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.down && event.button == PointerEventButton.right {
+                            Motion.pointer = true;
+                            root.fields(entry.id, root.grid-w - 170px, 64px + parent.y + list.content-y);
+                        }
+                        if event.kind == PointerEventKind.up {
+                            root.let-go();
+                        } else if event.kind == PointerEventKind.cancel {
+                            root.dragging = false;
+                        }
+                    }
+                }
+            }
+            if root.loose-count > root.loose.length: Text {
+                x: 10px;
+                y: root.loose.length * 23px;
+                height: 18px;
+                text: (root.loose-count - root.loose.length) + " more in the table";
+                font-size: 12px;
+                color: Theme.muted;
+            }
+        }
+    }
+    if root.dragging: EntryFace {
+        x: root.drag-x - 20px;
+        y: root.drag-y - 10px;
+        width: root.day-w - 6px;
+        entry: root.drag;
+        lit: true;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: 18px;
+        drop-shadow-offset-y: 6px;
+    }
+}

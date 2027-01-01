@@ -1,0 +1,469 @@
+// The import dialog: choose what to import, look at what is in it, import, read the report.
+// Nothing is written before "Import" is pressed.
+
+import { Entrance, Motion, Theme } from "theme.slint";
+import { Icon, Icons } from "icons.slint";
+import { Host } from "host.slint";
+import { Grab } from "menu.slint";
+import { IconButton } from "parts.slint";
+
+export struct ImportSource {
+    name: string,
+    label: string,
+    hint: string,
+    // A number in Icons.menu.
+    icon: int,
+    // Whether a whole folder can be chosen instead of a file.
+    folder: bool,
+}
+
+export struct ImportLine {
+    label: string,
+    value: string,
+}
+
+export enum ImportStep { choose, reading, preview, working, done, failed }
+
+export global Importer {
+    in-out property <ImportStep> step;
+    in property <[ImportSource]> sources;
+    // The name of the file.
+    in property <string> file;
+    in property <[ImportLine]> counts;
+    in property <[ImportLine]> notes;
+    // 0 to 1.
+    in property <float> progress;
+    in property <string> doing;
+    in property <string> problem;
+
+    callback pick(name: string, folder: bool);
+    callback start;
+    // Stops what is running, or forgets what was read.
+    callback cancel;
+    callback open-pages;
+    callback open-report;
+}
+
+component Button inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary;
+    callback clicked;
+    height: 34px;
+    width: name.preferred-width + 28px;
+    border-radius: 6px;
+    border-width: root.primary ? 0px : 1px;
+    border-color: Theme.border-strong;
+    background: root.primary ? Theme.text : area.has-hover ? Theme.raised : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    opacity: root.primary && area.has-hover ? 0.9 : 1;
+    transform-scale: area.pressed && !Motion.still ? 0.97 : 1;
+    animate transform-scale { duration: Theme.press; easing: Theme.ease; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    name := Text {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        text: root.label;
+        font-size: 13px;
+        font-weight: root.primary ? 600 : 400;
+        color: root.primary ? Theme.page : Theme.text;
+        accessible-role: none;
+    }
+    area := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Line inherits Rectangle {
+    in property <ImportLine> line;
+    in property <bool> quiet;
+    height: max(24px, label.preferred-height + 8px);
+    label := Text {
+        x: 0px;
+        y: 4px;
+        width: parent.width - 72px;
+        wrap: word-wrap;
+        text: root.line.label;
+        font-size: 13px;
+        color: root.quiet ? Theme.muted : Theme.text;
+    }
+    Text {
+        x: parent.width - 64px;
+        y: 4px;
+        width: 64px;
+        horizontal-alignment: right;
+        text: root.line.value;
+        font-size: 13px;
+        color: root.quiet ? Theme.muted : Theme.text;
+    }
+}
+
+// The import page of the settings.
+export component ImportCards inherits Rectangle {
+    property <int> across: root.width < 480px ? 2 : 3;
+    property <length> card-w: (root.width - (root.across - 1) * 10px) / root.across;
+    property <length> card-h: 92px;
+    property <length> cards-y: 164px;
+    out property <length> high: root.cards-y + ceil(Importer.sources.length / root.across) * (root.card-h + 10px) + 6px;
+    height: root.high;
+
+    Rectangle {
+        y: 8px;
+        height: 118px;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        background: Theme.dark ? Theme.surface1 : Theme.side;
+        Icon { x: (parent.width - self.width) / 2; y: 24px; size: 22px; source: Icons.menu[38]; }
+        Text {
+            y: 56px;
+            width: 100%;
+            horizontal-alignment: center;
+            text: "Drop a file here";
+            font-size: 14px;
+            color: Theme.text;
+        }
+        Text {
+            y: 78px;
+            width: 100%;
+            horizontal-alignment: center;
+            overflow: elide;
+            text: "A .zip, Markdown, HTML or Word file, or a folder of them";
+            font-size: 12px;
+            color: Theme.muted;
+        }
+    }
+    Text { x: 0px; y: 138px; text: "Or choose where it comes from"; font-size: 13px; color: Theme.muted; }
+    for source[i] in Importer.sources: card := Rectangle {
+        x: mod(i, root.across) * (root.card-w + 10px);
+        y: root.cards-y + floor(i / root.across) * (root.card-h + 10px);
+        width: root.card-w;
+        height: root.card-h;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        background: area.pressed ? Theme.selected : area.has-hover ? Theme.raised : transparent;
+        animate background { duration: Theme.hover-in; easing: ease-out; }
+        transform-scale: area.pressed && !Motion.still ? 0.98 : 1;
+        animate transform-scale { duration: Theme.press; easing: Theme.ease; }
+        accessible-role: button;
+        accessible-label: "Import from " + source.label;
+        accessible-action-default => { card.take(); }
+        function take() {
+            Host.overlay = "import";
+            Importer.pick(source.name, false);
+        }
+        Icon { x: 12px; y: 12px; source: Icons.menu[source.icon]; tint: Theme.text; }
+        Text {
+            x: 36px;
+            y: 10px;
+            width: parent.width - 44px;
+            overflow: elide;
+            text: source.label;
+            font-size: 14px;
+            color: Theme.text;
+            accessible-role: none;
+        }
+        Text {
+            x: 12px;
+            y: 36px;
+            width: parent.width - 24px;
+            height: 48px;
+            wrap: word-wrap;
+            overflow: elide;
+            text: source.hint;
+            font-size: 12px;
+            color: Theme.muted;
+            accessible-role: none;
+        }
+        area := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => {
+                Motion.pointer = true;
+                card.take();
+            }
+        }
+    }
+}
+
+export component ImportDialog inherits Rectangle {
+    property <int> marked: 0;
+    property <bool> busy: Importer.step == ImportStep.reading || Importer.step == ImportStep.working;
+    property <length> source-h: 52px;
+
+    function leave() {
+        // Half an import is taken back by Rust. Closing by mistake must not start that.
+        if Importer.step != ImportStep.working {
+            Importer.cancel();
+            Host.close-overlay();
+        }
+    }
+    function main-action() {
+        if Importer.step == ImportStep.choose {
+            Importer.pick(Importer.sources[root.marked].name, false);
+        } else if Importer.step == ImportStep.preview {
+            Importer.start();
+        } else if Importer.step == ImportStep.done {
+            Host.close-overlay();
+            Importer.open-pages();
+        } else if Importer.step == ImportStep.failed {
+            Importer.cancel();
+        }
+    }
+
+    background: Theme.scrim-strong;
+    accessible-role: groupbox;
+    accessible-label: "Import";
+
+    TouchArea {
+        clicked => { root.leave(); }
+        scroll-event(event) => { return EventResult.accept; }
+    }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.leave();
+            } else if event.text == Key.Return {
+                root.main-action();
+            } else if event.text == "f" && Importer.step == ImportStep.choose && Importer.sources[root.marked].folder {
+                Importer.pick(Importer.sources[root.marked].name, true);
+            } else if event.text == Key.DownArrow {
+                root.marked = min(root.marked + 1, Importer.sources.length - 1);
+                pane.content-y = max(min(0px, pane.height - pane.content-height), min(pane.content-y, pane.height - (root.marked + 1) * root.source-h));
+            } else if event.text == Key.UpArrow {
+                root.marked = max(root.marked - 1, 0);
+                pane.content-y = max(pane.content-y, -root.marked * root.source-h);
+            }
+            return EventResult.accept;
+        }
+    }
+    Grab { now => { keys.focus(); } }
+
+    card := Rectangle {
+        width: min(520px, parent.width - 32px);
+        height: min(560px, parent.height - 32px, head.height + body.preferred-height + (foot.visible ? foot.height : 20px));
+        transform-scale: Entrance.scale;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        background: Theme.popover;
+        clip: true;
+        TouchArea { clicked => { keys.focus(); } }
+
+        head := Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: 56px;
+            Text {
+                x: 20px;
+                y: (parent.height - self.height) / 2;
+                width: parent.width - 80px;
+                overflow: elide;
+                text: Importer.step == ImportStep.choose ? "Import" : Importer.step == ImportStep.reading ? "Looking into the file" : Importer.step == ImportStep.preview ? "Ready to import" : Importer.step == ImportStep.working ? "Importing" : Importer.step == ImportStep.done ? "Imported" : "Nothing was imported";
+                font-size: 16px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            if Importer.step != ImportStep.working: IconButton {
+                x: parent.width - self.width - 14px;
+                y: (parent.height - self.height) / 2;
+                icon: Icons.close;
+                label: "Close";
+                clicked => { root.leave(); }
+            }
+        }
+
+        body := Rectangle {
+            x: 0px;
+            y: head.height;
+            width: parent.width;
+            height: parent.height - head.height - (foot.visible ? foot.height : 0px);
+            preferred-height: Importer.step == ImportStep.choose ? Importer.sources.length * root.source-h : root.busy ? 72px : inside.preferred-height;
+
+            pane := Flickable {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                interactive: false;
+                content-width: self.width;
+                content-height: max(self.height, parent.preferred-height);
+
+                if Importer.step == ImportStep.choose: Rectangle {
+                    x: 8px;
+                    y: 0px;
+                    width: parent.width - 16px;
+                    height: Importer.sources.length * root.source-h;
+                    for source[i] in Importer.sources: Rectangle {
+                        x: 0px;
+                        y: i * root.source-h;
+                        width: parent.width;
+                        height: root.source-h;
+                        border-radius: 6px;
+                        background: root.marked == i ? Theme.raised : transparent;
+                        accessible-role: button;
+                        accessible-label: source.label + ". " + source.hint;
+                        accessible-action-default => { Importer.pick(source.name, false); }
+                        Icon {
+                            x: 12px;
+                            y: (parent.height - self.height) / 2;
+                            source: Icons.menu[source.icon];
+                            size: 18px;
+                        }
+                        Text {
+                            x: 44px;
+                            y: 8px;
+                            text: source.label;
+                            font-size: 14px;
+                            color: Theme.text;
+                            accessible-role: none;
+                        }
+                        Text {
+                            x: 44px;
+                            y: 28px;
+                            width: parent.width - (source.folder ? 150px : 56px);
+                            overflow: elide;
+                            text: source.hint;
+                            font-size: 12px;
+                            color: Theme.muted;
+                            accessible-role: none;
+                        }
+                        TouchArea {
+                            mouse-cursor: MouseCursor.pointer;
+                            changed has-hover => {
+                                if self.has-hover { root.marked = i; }
+                            }
+                            clicked => { Importer.pick(source.name, false); }
+                        }
+                        if source.folder: Button {
+                            x: parent.width - self.width - 8px;
+                            y: (parent.height - self.height) / 2;
+                            height: 30px;
+                            label: "Folder";
+                            clicked => { Importer.pick(source.name, true); }
+                        }
+                    }
+                }
+
+                if root.busy: Rectangle {
+                    x: 20px;
+                    y: 0px;
+                    width: parent.width - 40px;
+                    height: 72px;
+                    Text {
+                        x: 0px;
+                        y: 4px;
+                        width: parent.width;
+                        overflow: elide;
+                        text: Importer.doing;
+                        font-size: 13px;
+                        color: Theme.muted;
+                    }
+                    Rectangle {
+                        x: 0px;
+                        y: 34px;
+                        width: parent.width;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: Theme.raised;
+                        accessible-role: progress-indicator;
+                        accessible-label: Importer.doing;
+                        accessible-value: round(Importer.progress * 100) + " %";
+                        Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width * max(0, min(1, Importer.progress));
+                            height: parent.height;
+                            border-radius: 2px;
+                            background: Theme.text;
+                        }
+                    }
+                }
+
+                inside := VerticalLayout {
+                    visible: !root.busy && Importer.step != ImportStep.choose;
+                    x: 20px;
+                    y: 0px;
+                    width: parent.width - 40px;
+                    padding-bottom: 12px;
+                    if inside.visible && Importer.file != "": Text {
+                        text: Importer.file;
+                        overflow: elide;
+                        font-size: 13px;
+                        color: Theme.muted;
+                        height: 26px;
+                    }
+                    if inside.visible && Importer.problem != "": Text {
+                        text: Importer.problem;
+                        wrap: word-wrap;
+                        font-size: 14px;
+                        color: Theme.text;
+                    }
+                    for line in inside.visible ? Importer.counts : []: Line { line: line; }
+                    if inside.visible && Importer.notes.length > 0: Rectangle {
+                        height: 34px;
+                        Text {
+                            x: 0px;
+                            y: 12px;
+                            text: "Different from before";
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: Theme.muted;
+                        }
+                    }
+                    for line in inside.visible ? Importer.notes : []: Line { line: line; quiet: true; }
+                }
+            }
+            // The wheel, because dragging the list is off.
+            TouchArea {
+                visible: Importer.step != ImportStep.choose;
+                scroll-event(event) => {
+                    pane.content-y = max(min(0px, pane.height - pane.content-height), min(0px, pane.content-y + event.delta-y));
+                    return EventResult.accept;
+                }
+            }
+        }
+
+        foot := Rectangle {
+            visible: Importer.step != ImportStep.choose;
+            x: 0px;
+            y: parent.height - self.height;
+            width: parent.width;
+            height: 62px;
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.border;
+            }
+            go := Button {
+                visible: Importer.step == ImportStep.preview || Importer.step == ImportStep.done || Importer.step == ImportStep.failed;
+                x: parent.width - self.width - 20px;
+                y: 14px;
+                primary: true;
+                label: Importer.step == ImportStep.preview ? "Import" : Importer.step == ImportStep.done ? "Open the pages" : "Choose another";
+                clicked => { root.main-action(); }
+            }
+            Button {
+                visible: Importer.step != ImportStep.failed;
+                x: go.visible ? go.x - self.width - 8px : parent.width - self.width - 20px;
+                y: 14px;
+                label: Importer.step == ImportStep.done ? "Report" : Importer.step == ImportStep.preview ? "Back" : "Cancel";
+                clicked => {
+                    if Importer.step == ImportStep.done {
+                        Host.close-overlay();
+                        Importer.open-report();
+                    } else {
+                        Importer.cancel();
+                    }
+                }
+            }
+        }
+    }
+}

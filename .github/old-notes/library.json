@@ -1,0 +1,1 @@
+{"version": 1, "current": 2, "sidebar": true, "pages": [{"id": 1, "title": "KEEPME001 Projects", "open": true, "icon": "star"}, {"id": 2, "title": "KEEPME008 Nested", "parent": 1}, {"id": 3, "title": "KEEPME015 Tables"}, {"id": 8, "title": "KEEPME021 In the trash", "trashed": true}]}

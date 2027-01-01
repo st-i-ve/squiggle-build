@@ -1,0 +1,143 @@
+// The journal's calendar. Rust side: src/workspace/journal.rs.
+
+import { Entrance, Motion, Theme } from "theme.slint";
+import { ShellIcons } from "shell-icons.slint";
+import { Icons } from "icons.slint";
+import { IconButton } from "parts.slint";
+import { Grab } from "menu.slint";
+import { Host } from "host.slint";
+
+export struct CalendarDay {
+    // 2026-12-26
+    date: string,
+    title: string,
+    number: int,
+    // In the month that is shown.
+    inside: bool,
+    today: bool,
+    picked: bool,
+    // It has a page.
+    page: bool,
+}
+
+export global JournalUi {
+    in property <string> month;
+    in property <bool> monday: true;
+    in property <[CalendarDay]> days;
+    callback step(days: int, months: int);
+    // "": the day the keyboard is on.
+    callback open(date: string);
+    callback open-today;
+}
+
+export component Calendar inherits Rectangle {
+    background: Theme.scrim;
+    property <[string]> names: JournalUi.monday ? ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] : ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+    TouchArea {
+        clicked => { Host.close-overlay(); }
+        scroll-event(event) => { return EventResult.accept; }
+    }
+    Grab { now => { keys.focus(); } }
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            Motion.pointer = false;
+            if event.text == Key.Escape { Host.close-overlay(); }
+            else if event.text == Key.LeftArrow { JournalUi.step(-1, 0); }
+            else if event.text == Key.RightArrow { JournalUi.step(1, 0); }
+            else if event.text == Key.UpArrow { JournalUi.step(-7, 0); }
+            else if event.text == Key.DownArrow { JournalUi.step(7, 0); }
+            else if event.text == Key.PageUp { JournalUi.step(0, event.modifiers.shift ? -12 : -1); }
+            else if event.text == Key.PageDown { JournalUi.step(0, event.modifiers.shift ? 12 : 1); }
+            else if event.text == Key.Return { JournalUi.open(""); }
+            else if event.text == "t" { JournalUi.open-today(); }
+            return EventResult.accept;
+        }
+    }
+    card := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: max(24px, (parent.height - self.height) / 3);
+        width: 316px;
+        height: 340px;
+        transform-scale: Entrance.scale;
+        background: Theme.popover;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 12px;
+        TouchArea { }
+        Text { x: 20px; y: 12px; height: 28px; vertical-alignment: center; text: JournalUi.month; font-size: 14px; font-weight: 700; color: Theme.text; }
+        today := Rectangle {
+            x: parent.width - 132px;
+            y: 12px;
+            width: 60px;
+            height: 28px;
+            border-radius: 6px;
+            background: today-area.has-hover ? Theme.raised : transparent;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+            accessible-role: button;
+            accessible-label: "Today";
+            accessible-action-default => { JournalUi.open-today(); }
+            Text { width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; text: "Today"; font-size: 13px; color: Theme.text; accessible-role: none; }
+            today-area := TouchArea { clicked => { JournalUi.open-today(); } }
+        }
+        IconButton { x: parent.width - 68px; y: 13px; icon: ShellIcons.chevron-left; label: "Month before  Page Up"; tip: true; clicked => { JournalUi.step(0, -1); } }
+        IconButton { x: parent.width - 40px; y: 13px; icon: ShellIcons.chevron-left; turn: 180deg; label: "Month after  Page Down"; tip: true; clicked => { JournalUi.step(0, 1); } }
+        for word[i] in root.names: Text {
+            x: 18px + i * 40px;
+            y: 50px;
+            width: 40px;
+            horizontal-alignment: center;
+            text: word;
+            font-size: 12px;
+            color: Theme.faint;
+        }
+        for day[i] in JournalUi.days: cell := Rectangle {
+            x: 18px + mod(i, 7) * 40px;
+            y: 74px + floor(i / 7) * 42px;
+            width: 40px;
+            height: 40px;
+            accessible-role: button;
+            accessible-label: day.title + (day.page ? ", has a page" : "");
+            accessible-action-default => { JournalUi.open(day.date); }
+            Rectangle {
+                x: 2px;
+                y: 2px;
+                width: 36px;
+                height: 36px;
+                border-radius: 8px;
+                background: day.today ? Theme.accent : area.has-hover ? Theme.raised : transparent;
+                animate background { duration: Theme.hover-in; easing: ease-out; }
+                border-width: day.picked ? 1px : 0px;
+                border-color: Theme.muted;
+            }
+            Text {
+                width: 100%;
+                height: 100%;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                text: day.number;
+                font-size: 13px;
+                color: day.today ? Theme.on-accent : day.inside ? Theme.text : Theme.faint;
+                accessible-role: none;
+            }
+            if day.page: Rectangle {
+                x: 18px;
+                y: 31px;
+                width: 4px;
+                height: 4px;
+                border-radius: 2px;
+                background: day.today ? Theme.on-accent : Theme.tint-5;
+            }
+            area := TouchArea {
+                clicked => {
+                    Motion.pointer = true;
+                    JournalUi.open(day.date);
+                }
+            }
+        }
+    }
+}

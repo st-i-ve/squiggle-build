@@ -1,0 +1,584 @@
+// The simple table. Rust places everything (src/table.rs); this draws it and reports what the
+// user does. One text input moves to whichever cell is being edited.
+
+import { Motion, Theme } from "theme.slint";
+import { SoftInput } from "field.slint";
+import { Icon } from "icons.slint";
+import { TableIcons } from "table-icons.slint";
+import { MenuList } from "menu.slint";
+
+// Positions count from the table's own corner, see `top` below.
+export struct TableCol {
+    x: length,
+    w: length,
+}
+
+export struct TableRow {
+    y: length,
+    h: length,
+    cells: [string],
+}
+
+export struct TableView {
+    cols: [TableCol],
+    rows: [TableRow],
+    header: bool,
+    w: length,
+    h: length,
+}
+
+export component TableBlock inherits Rectangle {
+    in property <TableView> view;
+    // The part of this block that is on the screen.
+    in property <length> view-top: 0px;
+    in property <length> view-height: 100000px;
+
+    callback action(name: string, a: int, b: int, text: string);
+    callback ask(name: string, a: float, b: float, text: string) -> int;
+    callback common-key(event: KeyEvent) -> bool;
+    callback leave(direction: int);
+
+    // Room for the column handle above the table and the add button below. Same as in table.rs.
+    property <length> top: 12px;
+    property <length> pad-x: 10px;
+    property <length> pad-y: 8px;
+
+    // The cell being edited, or -1.
+    property <int> active-r: -1;
+    property <int> active-c: -1;
+    property <length> caret-y;
+    // The row and column under the mouse, or the last ones that were.
+    property <int> hover-r;
+    property <int> hover-c;
+    property <bool> hovered: area.has-hover || row-menu.is-open || col-menu.is-open;
+    property <int> sizing: -1;
+    property <length> sizing-x;
+
+    property <length> slide;
+    property <length> max-slide: max(0px, root.view.w + 24px - root.width);
+    property <string> active-text: root.view.rows[root.active-r].cells[root.active-c];
+
+    changed max-slide => { root.slide = min(root.slide, root.max-slide); }
+    // Undo, or a menu, changed the cell under the input.
+    changed active-text => {
+        if root.active-r >= 0 && input.text != root.active-text {
+            input.text = root.active-text;
+        }
+    }
+
+    property <int> row-count: root.view.rows.length;
+    changed row-count => {
+        if root.active-r >= root.row-count {
+            root.edit(root.row-count - 1, max(0, min(root.active-c, root.view.cols.length - 1)), false);
+        }
+    }
+    property <int> col-count: root.view.cols.length;
+    changed col-count => {
+        if root.active-c >= root.col-count && root.active-r >= 0 {
+            root.edit(root.active-r, root.col-count - 1, false);
+        }
+    }
+
+    // Nothing of the page shines through: neither its drawings nor a line of it.
+    Rectangle {
+        x: -8px;
+        y: 4px;
+        width: parent.width + 16px;
+        height: parent.height - 4px;
+        border-radius: 8px;
+        background: Theme.page;
+    }
+
+    public function enter(from: int) {
+        root.edit(from > 0 ? 0 : root.view.rows.length - 1, 0, from > 0);
+    }
+
+    function edit(r: int, c: int, at-start: bool) {
+        root.active-r = r;
+        root.active-c = c;
+        input.text = root.active-text;
+        input.focus();
+        if at-start {
+            input.set-selection-offsets(0, 0);
+        } else {
+            input.set-selection-offsets(1000000, 1000000);
+        }
+        // Bring the cell into view.
+        if root.view.cols[c].x < root.slide {
+            root.slide = root.view.cols[c].x;
+        } else if root.view.cols[c].x + root.view.cols[c].w > root.slide + root.width {
+            root.slide = min(root.max-slide, root.view.cols[c].x + root.view.cols[c].w - root.width);
+        }
+    }
+
+    function stop(direction: int) {
+        root.active-r = -1;
+        root.leave(direction);
+    }
+
+    // The next or previous cell, in reading order. Past the end comes a new row.
+    function step(by: int, add: bool) {
+        if root.active-c + by >= 0 && root.active-c + by < root.view.cols.length {
+            root.edit(root.active-r, root.active-c + by, by > 0);
+        } else if by < 0 && root.active-r > 0 {
+            root.edit(root.active-r - 1, root.view.cols.length - 1, false);
+        } else if by > 0 && (add || root.active-r + 1 < root.view.rows.length) {
+            if root.active-r + 1 == root.view.rows.length {
+                root.action("row-insert", root.active-r + 1, 0, "");
+            }
+            root.edit(root.active-r + 1, 0, true);
+        } else if !add {
+            root.stop(by);
+        }
+    }
+
+    function down(add: bool) {
+        if root.active-r + 1 < root.view.rows.length {
+            root.edit(root.active-r + 1, root.active-c, false);
+        } else if add {
+            root.action("row-insert", root.active-r + 1, 0, "");
+            root.edit(root.active-r + 1, root.active-c, true);
+        } else {
+            root.stop(1);
+        }
+    }
+
+    function handle-key(event: KeyEvent) -> EventResult {
+        if root.common-key(event) {
+            return EventResult.accept;
+        }
+        Motion.pointer = false;
+        if event.modifiers.control {
+            if event.text != "v" {
+                return EventResult.reject;
+            }
+            clipboard.text = "";
+            clipboard.paste();
+            if root.ask("is-grid", 0, 0, clipboard.text) == 0 {
+                return EventResult.reject;
+            }
+            root.action("paste", root.active-r, root.active-c, clipboard.text);
+            return EventResult.accept;
+        }
+        if event.text == Key.Tab {
+            root.step(1, true);
+            return EventResult.accept;
+        }
+        if event.text == Key.Backtab {
+            root.step(-1, true);
+            return EventResult.accept;
+        }
+        if event.text == Key.Escape {
+            root.stop(0);
+            return EventResult.accept;
+        }
+        if event.modifiers.shift {
+            return EventResult.reject; // Selecting, or a line break in the cell.
+        }
+        if event.text == Key.Return {
+            root.down(true);
+            return EventResult.accept;
+        }
+        if event.text == Key.UpArrow && root.caret-y < 12px {
+            if root.active-r > 0 {
+                root.edit(root.active-r - 1, root.active-c, false);
+            } else {
+                root.stop(-1);
+            }
+            return EventResult.accept;
+        }
+        if event.text == Key.DownArrow && root.caret-y > input.preferred-height - 24px {
+            root.down(false);
+            return EventResult.accept;
+        }
+        if event.text == Key.LeftArrow && input.cursor-position-byte-offset == 0 && input.anchor-position-byte-offset == 0 {
+            root.step(-1, false);
+            return EventResult.accept;
+        }
+        if event.text == Key.RightArrow && input.cursor-position-byte-offset == input.anchor-position-byte-offset && input.cursor-position-byte-offset == root.ask("bytes", 0, 0, input.text) {
+            root.step(1, false);
+            return EventResult.accept;
+        }
+        return EventResult.reject;
+    }
+
+    accessible-role: table;
+    accessible-label: "Table";
+
+    // Carries the clipboard's text to Rust, which decides whether it is cells.
+    clipboard := TextInput {
+        visible: false;
+        width: 0px;
+        height: 0px;
+        single-line: false;
+    }
+
+    // Everything the mouse can reach, with room for the row handle on the left.
+    area := TouchArea {
+        x: -14px;
+        y: 0px;
+        width: parent.width + 14px;
+        height: parent.height;
+        mouse-cursor: self.mouse-x < 14px || self.mouse-y < root.top || self.mouse-y > root.top + root.view.h ? MouseCursor.default : MouseCursor.text;
+        changed mouse-x => {
+            root.hover-c = root.ask("col-at", (self.mouse-x - 14px + root.slide) / 1px, 0, "");
+        }
+        changed mouse-y => {
+            root.hover-r = root.ask("row-at", (self.mouse-y - root.top) / 1px, 0, "");
+        }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left && self.mouse-x >= 14px && self.mouse-y >= root.top && self.mouse-y < root.top + root.view.h {
+                Motion.pointer = true;
+                root.edit(
+                    root.ask("row-at", (self.mouse-y - root.top) / 1px, 0, ""),
+                    root.ask("col-at", (self.mouse-x - 14px + root.slide) / 1px, 0, ""), false);
+            }
+        }
+        scroll-event(event) => {
+            if root.max-slide == 0px {
+                return EventResult.reject;
+            }
+            if event.delta-x != 0px {
+                root.slide = clamp(root.slide - event.delta-x, 0px, root.max-slide);
+                return EventResult.accept;
+            }
+            if event.modifiers.shift {
+                root.slide = clamp(root.slide - event.delta-y, 0px, root.max-slide);
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+
+        frame := Rectangle {
+            x: 14px;
+            y: 0px;
+            width: root.width;
+            height: parent.height;
+            clip: true;
+
+            grid := Rectangle {
+                x: -root.slide;
+                y: root.top;
+                width: root.view.w;
+                height: root.view.h;
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: Theme.border-strong;
+
+                if root.view.header: Rectangle {
+                    x: 1px;
+                    y: 1px;
+                    width: parent.width - 2px;
+                    height: root.view.rows[0].h - 1px;
+                    border-top-left-radius: 5px;
+                    border-top-right-radius: 5px;
+                    background: Theme.hover;
+                }
+                for line[r] in root.view.rows: Rectangle {
+                    x: 0px;
+                    y: line.y;
+                    width: parent.width;
+                    height: line.h;
+                    if root.top + line.y < root.view-top + root.view-height && root.top + line.y + line.h > root.view-top: Rectangle {
+                        for cell[c] in line.cells: Text {
+                            visible: !(r == root.active-r && c == root.active-c);
+                            x: root.view.cols[c].x + root.pad-x;
+                            y: root.pad-y;
+                            width: root.view.cols[c].w - 2 * root.pad-x;
+                            height: parent.height - 2 * root.pad-y;
+                            text: cell;
+                            wrap: word-wrap;
+                            overflow: clip;
+                            font-size: 14px;
+                            font-weight: root.view.header && r == 0 ? 700 : 400;
+                            color: Theme.text;
+                        }
+                        if r > 0: Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Theme.border-strong;
+                        }
+                    }
+                }
+                for line[c] in root.view.cols: Rectangle {
+                    x: line.x + line.w - 4px;
+                    y: 0px;
+                    width: 9px;
+                    height: root.view.h;
+                    Rectangle {
+                        x: 3px;
+                        y: 0px;
+                        width: 1px;
+                        height: parent.height;
+                        background: c + 1 < root.view.cols.length ? Theme.border-strong : transparent;
+                    }
+                    Rectangle {
+                        x: 3px;
+                        y: 0px;
+                        width: 2px;
+                        height: parent.height;
+                        background: Theme.accent;
+                        visible: grip.has-hover && root.sizing < 0;
+                    }
+                    grip := TouchArea {
+                        mouse-cursor: MouseCursor.ew-resize;
+                        moved => {
+                            root.sizing = c;
+                            root.sizing-x = clamp(line.w + self.mouse-x - self.pressed-x, 60px, 800px);
+                        }
+                        pointer-event(event) => {
+                            if event.kind == PointerEventKind.up && root.sizing == c {
+                                root.action("col-width", c, round(root.sizing-x / 1px), "");
+                            }
+                            if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                                root.sizing = -1;
+                            }
+                        }
+                    }
+                }
+                // Where the border will be once the mouse is let go.
+                if root.sizing >= 0: Rectangle {
+                    x: root.view.cols[root.sizing].x + root.sizing-x - 1px;
+                    y: 0px;
+                    width: 2px;
+                    height: parent.height;
+                    background: Theme.accent;
+                }
+
+                if root.active-r >= 0: Rectangle {
+                    x: root.view.cols[root.active-c].x;
+                    y: root.view.rows[root.active-r].y;
+                    width: root.view.cols[root.active-c].w;
+                    height: root.view.rows[root.active-r].h;
+                    border-width: 2px;
+                    border-color: Theme.accent;
+                    border-radius: 2px;
+                }
+                input := SoftInput {
+                    behind: Theme.page;
+                    vertical-alignment: TextVerticalAlignment.top;
+                    visible: root.active-r >= 0;
+                    x: root.view.cols[root.active-c].x + root.pad-x;
+                    y: root.view.rows[root.active-r].y + root.pad-y;
+                    width: root.view.cols[root.active-c].w - 2 * root.pad-x;
+                    height: root.view.rows[root.active-r].h - 2 * root.pad-y;
+                    single-line: false;
+                    wrap: word-wrap;
+                    font-size: 14px;
+                    font-weight: root.view.header && root.active-r == 0 ? 700 : 400;
+                    ink: Theme.text;
+                    label: "Table cell";
+                    edited => { root.action("type", root.active-r, root.active-c, self.text); }
+                    cursor-position-changed(at) => { root.caret-y = at.y; }
+                    key-pressed(event) => { return root.handle-key(event); }
+                    changed has-focus => {
+                        // An open menu takes the focus only for a while.
+                        if !self.has-focus && !row-menu.is-open && !col-menu.is-open {
+                            root.active-r = -1;
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- handles: they sit on the edge, so outside the clipped frame ----
+        row-handle := Rectangle {
+            visible: root.hovered && root.sizing < 0;
+            x: 8px;
+            y: root.top + root.view.rows[root.hover-r].y + (root.view.rows[root.hover-r].h - self.height) / 2;
+            width: 12px;
+            height: 22px;
+            border-radius: 4px;
+            background: row-touch.has-hover || row-menu.is-open ? Theme.raised : Theme.popover;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            accessible-role: button;
+            accessible-label: "Row menu";
+            accessible-action-default => { row-menu.show(); }
+            Icon {
+                x: -1px;
+                y: 4px;
+                size: 14px;
+                source: TableIcons.grip-vertical;
+            }
+            row-touch := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => {
+                    Motion.pointer = true;
+                    row-menu.show();
+                }
+            }
+        }
+        col-handle := Rectangle {
+            property <length> middle: root.view.cols[root.hover-c].x + root.view.cols[root.hover-c].w / 2 - root.slide;
+            visible: root.hovered && root.sizing < 0 && self.middle > 0px && self.middle < root.width;
+            x: 14px + self.middle - self.width / 2;
+            y: root.top - 6px;
+            width: 22px;
+            height: 12px;
+            border-radius: 4px;
+            background: col-touch.has-hover || col-menu.is-open ? Theme.raised : Theme.popover;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            accessible-role: button;
+            accessible-label: "Column menu";
+            accessible-action-default => { col-menu.show(); }
+            Icon {
+                x: 4px;
+                y: -1px;
+                size: 14px;
+                source: TableIcons.grip-horizontal;
+            }
+            col-touch := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => {
+                    Motion.pointer = true;
+                    col-menu.show();
+                }
+            }
+        }
+        // ---- a row at the end, and a column at the right ----
+        Rectangle {
+            visible: root.hovered;
+            x: 14px;
+            y: root.top + root.view.h + 3px;
+            width: min(root.view.w - root.slide, root.width);
+            height: 16px;
+            border-radius: 4px;
+            background: add-row.has-hover ? Theme.selected : Theme.surface1;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+            accessible-role: button;
+            accessible-label: "Add a row";
+            accessible-action-default => { root.action("row-insert", root.view.rows.length, 0, ""); }
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: 2px;
+                size: 12px;
+                source: TableIcons.plus;
+            }
+            add-row := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => {
+                    Motion.pointer = true;
+                    root.action("row-insert", root.view.rows.length, 0, "");
+                }
+            }
+        }
+        Rectangle {
+            visible: root.hovered && self.x + self.width <= root.width + 14px;
+            x: 14px + root.view.w - root.slide + 3px;
+            y: root.top;
+            width: 16px;
+            height: root.view.h;
+            border-radius: 4px;
+            background: add-col.has-hover ? Theme.selected : Theme.surface1;
+            animate background { duration: Theme.hover-in; easing: ease-out; }
+            accessible-role: button;
+            accessible-label: "Add a column";
+            accessible-action-default => { root.action("col-insert", root.view.cols.length, 0, ""); }
+            Icon {
+                x: 2px;
+                y: (parent.height - self.height) / 2;
+                size: 12px;
+                source: TableIcons.plus;
+            }
+            add-col := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => {
+                    Motion.pointer = true;
+                    root.action("col-insert", root.view.cols.length, 0, "");
+                }
+            }
+        }
+        // ---- sideways scroll bar ----
+        thumb := Rectangle {
+            visible: root.max-slide > 0px && (root.hovered || thumb-touch.pressed);
+            property <length> track: root.width - self.width;
+            x: 14px + self.track * (root.slide / max(1px, root.max-slide));
+            y: parent.height - 6px;
+            width: max(28px, root.width * (root.width / max(1px, root.width + root.max-slide)));
+            height: 5px;
+            border-radius: 2.5px;
+            background: thumb-touch.has-hover || thumb-touch.pressed ? Theme.faint : Theme.raised;
+            thumb-touch := TouchArea {
+                moved => {
+                    root.slide = clamp(root.slide + (self.mouse-x - self.pressed-x) * (root.max-slide / max(1px, thumb.track)), 0px, root.max-slide);
+                }
+            }
+        }
+    }
+
+    row-menu := PopupWindow {
+        property <int> at;
+        x: 10px;
+        y: root.top + root.view.rows[root.hover-r].y + root.view.rows[root.hover-r].h / 2 + 14px;
+        width: 208px;
+        height: 8 * 28px + 8px;
+        init => { self.at = root.hover-r; }
+        MenuList {
+            label: "Row menu";
+            items: [
+                { icon: TableIcons.panel-top, label: "Header row", name: "header", on: root.view.header },
+                { icon: TableIcons.arrow-up, label: "Insert above", name: "above" },
+                { icon: TableIcons.arrow-down, label: "Insert below", name: "below" },
+                { icon: TableIcons.arrow-up, label: "Move up", name: "up" },
+                { icon: TableIcons.arrow-down, label: "Move down", name: "down" },
+                { icon: TableIcons.copy, label: "Duplicate", name: "row-copy" },
+                { icon: TableIcons.eraser, label: "Clear", name: "row-clear" },
+                { icon: TableIcons.trash-2, label: "Delete", name: "row-delete", danger: true },
+            ];
+            picked(name) => {
+                if name == "above" {
+                    root.action("row-insert", row-menu.at, 0, "");
+                } else if name == "below" {
+                    root.action("row-insert", row-menu.at + 1, 0, "");
+                } else if name == "up" {
+                    root.action("row-move", row-menu.at, row-menu.at - 1, "");
+                } else if name == "down" {
+                    root.action("row-move", row-menu.at, row-menu.at + 1, "");
+                } else {
+                    root.action(name, row-menu.at, 0, "");
+                }
+                row-menu.close();
+            }
+        }
+    }
+    col-menu := PopupWindow {
+        property <int> at;
+        x: col-handle.x - 14px;
+        y: root.top + 10px;
+        width: 208px;
+        height: 7 * 28px + 8px;
+        init => { self.at = root.hover-c; }
+        MenuList {
+            label: "Column menu";
+            items: [
+                { icon: TableIcons.arrow-left, label: "Insert left", name: "before" },
+                { icon: TableIcons.arrow-right, label: "Insert right", name: "after" },
+                { icon: TableIcons.arrow-left, label: "Move left", name: "left" },
+                { icon: TableIcons.arrow-right, label: "Move right", name: "right" },
+                { icon: TableIcons.copy, label: "Duplicate", name: "col-copy" },
+                { icon: TableIcons.eraser, label: "Clear", name: "col-clear" },
+                { icon: TableIcons.trash-2, label: "Delete", name: "col-delete", danger: true },
+            ];
+            picked(name) => {
+                if name == "before" {
+                    root.action("col-insert", col-menu.at, 0, "");
+                } else if name == "after" {
+                    root.action("col-insert", col-menu.at + 1, 0, "");
+                } else if name == "left" {
+                    root.action("col-move", col-menu.at, col-menu.at - 1, "");
+                } else if name == "right" {
+                    root.action("col-move", col-menu.at, col-menu.at + 1, "");
+                } else {
+                    root.action(name, col-menu.at, 0, "");
+                }
+                col-menu.close();
+            }
+        }
+    }
+}

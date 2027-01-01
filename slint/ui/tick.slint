@@ -1,0 +1,93 @@
+// The box of a to-do and of a tick in a database.
+
+import { Motion, Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+
+// AFFiNE's `playCheckAnimation` (MIT): six sparks leave the box, in 240 ms to 18 px while they
+// shrink to 4 px, then in 360 ms to 36 px, where they are gone.
+component Spark inherits Rectangle {
+    in property <length> across;
+    in property <length> down;
+    // 0 to 1 over both parts.
+    in property <float> at;
+    property <float> out: clamp(root.at / 0.4, 0, 1);
+    property <float> off: clamp((root.at - 0.4) / 0.6, 0, 1);
+    // CSS "ease", near enough.
+    property <float> out-soft: 1 - (1 - root.out) * (1 - root.out);
+    property <float> off-soft: 1 - (1 - root.off) * (1 - root.off);
+    property <float> way: root.out-soft + root.off-soft;
+    width: (4px + 8px * (1 - root.out-soft)) * (1 - 0.6 * root.off-soft);
+    height: self.width;
+    x: 8px + root.across * root.way - self.width / 2;
+    y: 8px + root.down * root.way - self.width / 2;
+    border-radius: self.width / 2;
+    background: Theme.spark;
+    opacity: min(1, root.out-soft * 1.4) * (1 - root.off-soft);
+}
+
+export component TickBox inherits Rectangle {
+    in property <bool> on;
+    // The user ticks it right now. Otherwise it only shows what is there, without any movement.
+    in property <bool> moving;
+    in property <bool> has-hover;
+    in property <color> edge: Theme.muted;
+    in property <length> mark: 14px;
+    // `moving` is only true for a moment, often shorter than the animation. So the movement is
+    // started once, when the tick changes, and runs to its end whatever `moving` does then.
+    property <bool> lively;
+    changed on => {
+        root.lively = root.moving;
+        root.drawn = root.on ? 1 : 0;
+        root.burst = root.on ? 1 : 0;
+    }
+    init => {
+        root.drawn = root.on ? 1 : 0;
+        root.burst = root.on ? 1 : 0;
+    }
+    // 0 to 1 on one clock: the box swells and settles, and the tick is drawn from the left.
+    property <float> drawn;
+    animate drawn { duration: !root.lively ? 0ms : root.on ? Theme.tick-draw : Theme.tick; easing: Theme.ease-in-out; }
+    // At rest it is 0 or 1, and then there are no sparks.
+    property <float> burst;
+    animate burst { duration: root.lively && root.on ? Theme.spark-fly : 0ms; easing: linear; }
+    width: 16px;
+    height: 16px;
+    if root.burst > 0 && root.burst < 1: Rectangle {
+        width: 16px;
+        height: 16px;
+        Spark { at: root.burst; across: 0px; down: -18px; }
+        Spark { at: root.burst; across: 16px; down: -8px; }
+        Spark { at: root.burst; across: 16px; down: 8px; }
+        Spark { at: root.burst; across: 0px; down: 18px; }
+        Spark { at: root.burst; across: -16px; down: 8px; }
+        Spark { at: root.burst; across: -16px; down: -8px; }
+    }
+    // Inside, because a transform on a component's own root is not applied in a list.
+    Rectangle {
+        width: 16px;
+        height: 16px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: root.on ? Theme.accent : root.has-hover ? Theme.text : root.edge;
+        animate border-color { duration: Theme.hover-in; easing: ease-out; }
+        background: root.on ? Theme.accent : root.has-hover ? Theme.accent.with-alpha(0.18) : transparent;
+        animate background { duration: root.lively ? Theme.tick : 0ms; easing: Theme.ease; }
+        transform-scale: 1 + 0.16 * sin(root.drawn * 180deg);
+        Rectangle {
+            x: (16px - root.mark) / 2;
+            y: (16px - root.mark) / 2;
+            width: root.mark * clamp((root.drawn - 0.25) / 0.75, 0, 1);
+            height: root.mark;
+            clip: true;
+            Image {
+                x: 0px;
+                y: 0px;
+                width: root.mark;
+                height: root.mark;
+                source: Icons.check;
+                colorize: Theme.on-accent;
+                accessible-role: none;
+            }
+        }
+    }
+}

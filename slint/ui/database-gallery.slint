@@ -1,0 +1,534 @@
+// The gallery and the list of the database, and the line above a group that they share with the
+// table. Rust places everything (src/database.rs).
+
+import { Motion, Theme } from "theme.slint";
+import { Icon, Icons } from "icons.slint";
+import { CoverArt } from "cover.slint";
+import { PageIcon } from "page-icon.slint";
+import { TableIcons } from "table-icons.slint";
+import { CellFace, Chip, DbCell, Kinds, SmallButton } from "database-parts.slint";
+
+export struct DbRow {
+    id: int,
+    y: length,
+    // Among the rows that are shown.
+    place: int,
+    // The group of the table it stands in.
+    group: int,
+    // It has a page of its own.
+    has-page: bool,
+    // How far it stands under others, whether some stand under it, and whether those are hidden.
+    depth: int,
+    parent: bool,
+    closed: bool,
+    // Its colour, or 0.
+    paint: int,
+    // In the timeline, counted from 1970. Without days, `last` is before `from`.
+    from: int,
+    last: int,
+    cells: [DbCell],
+}
+
+export struct DbLine {
+    prop: int,
+    name: string,
+    kind: int,
+    cell: DbCell,
+}
+
+// The line above a group.
+export struct DbHead {
+    id: int,
+    name: string,
+    tint: int,
+    count: int,
+    folded: bool,
+    y: length,
+    // 1: a part of the group above it.
+    depth: int,
+}
+
+// A card of the gallery.
+export struct DbTile {
+    id: int,
+    place: int,
+    group: int,
+    x: length,
+    y: length,
+    title: string,
+    has-page: bool,
+    // Of its page, for `PageIcon`.
+    icon: int,
+    // Its cover: a picture, or a colour or gradient of `CoverArt`, or the first lines of its page.
+    has-picture: bool,
+    picture: image,
+    // The part of a cropped picture that shows: 0 is its top, 100 its bottom.
+    cover-place: float,
+    color: int,
+    text: string,
+    paint: int,
+    lines: [DbLine],
+}
+
+export component GroupLine inherits Rectangle {
+    in property <DbHead> head;
+    in property <bool> can-add;
+    callback fold;
+    callback add;
+    height: 34px;
+    background: Theme.page;
+    accessible-role: button;
+    accessible-label: root.head.name + ", " + root.head.count;
+    Rectangle {
+        x: 0px;
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.border-strong;
+    }
+    SmallButton {
+        x: 4px + root.head.depth * 22px;
+        y: 5px;
+        icon: root.head.folded ? TableIcons.chevron-right : TableIcons.chevron-down;
+        label: root.head.folded ? "Unfold" : "Fold";
+        clicked => { root.fold(); }
+    }
+    HorizontalLayout {
+        x: 32px + root.head.depth * 22px;
+        y: 7px;
+        height: 20px;
+        alignment: start;
+        spacing: 8px;
+        Chip {
+            text: root.head.name == "" ? "Untitled" : root.head.name;
+            tint: root.head.tint;
+            max-width: 260px;
+        }
+        Text {
+            vertical-alignment: center;
+            text: root.head.count;
+            font-size: 12px;
+            color: Theme.faint;
+        }
+        if root.can-add && root.head.depth == 0: Rectangle {
+            width: 24px;
+            SmallButton {
+                x: 0px;
+                y: -2px;
+                icon: TableIcons.plus;
+                label: "New in " + root.head.name;
+                clicked => { root.add(); }
+            }
+        }
+    }
+}
+
+// The colour of a row that a property gives it.
+export component Paint inherits Rectangle {
+    in property <int> tint;
+    background: root.tint > 0 ? Theme.tints[root.tint - 1].with-alpha(Theme.dark ? 0.13 : 0.1) : transparent;
+    animate background { duration: Theme.tick; easing: Theme.ease; }
+}
+
+// Opens and closes what stands under a row.
+export component Twist inherits Rectangle {
+    in property <bool> closed;
+    callback clicked;
+    width: 20px;
+    height: 20px;
+    border-radius: 5px;
+    background: touch.has-hover ? Theme.raised : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: root.closed ? "Show sub-items" : "Hide sub-items";
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        transform-rotation: root.closed ? 0deg : 90deg;
+        animate transform-rotation { duration: Theme.move; easing: Theme.ease; }
+        Icon {
+            x: 3px;
+            y: 3px;
+            size: 14px;
+            source: TableIcons.chevron-right;
+            tint: Theme.muted;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            Motion.pointer = true;
+            root.clicked();
+        }
+    }
+}
+
+export component TileFace inherits Rectangle {
+    in property <DbTile> tile;
+    in property <length> cover-h;
+    in property <bool> fit;
+    in property <bool> lit;
+    in property <bool> picked;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    background: root.lit ? Theme.card-lit : Theme.card;
+    animate background { duration: Theme.tick; easing: Theme.ease; }
+
+    if root.cover-h > 0px: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: root.cover-h;
+        border-top-left-radius: 10px;
+        border-top-right-radius: 10px;
+        clip: true;
+        background: Theme.surface1;
+        if root.tile.has-picture && root.fit: Image {
+            x: 8px;
+            y: 8px;
+            width: parent.width - 16px;
+            height: parent.height - 16px;
+            source: root.tile.picture;
+            image-fit: contain;
+        }
+        if root.tile.has-picture && !root.fit: CoverArt {
+            width: 100%;
+            height: 100%;
+            picture: root.tile.picture;
+            place: root.tile.cover-place;
+        }
+        if !root.tile.has-picture && root.tile.color > 0: CoverArt {
+            width: 100%;
+            height: 100%;
+            art: root.tile.color;
+        }
+        if !root.tile.has-picture && root.tile.color == 0 && root.tile.text != "": Rectangle {
+            Text {
+                x: 14px;
+                y: 12px;
+                width: parent.width - 28px;
+                height: parent.height - 12px;
+                wrap: word-wrap;
+                overflow: clip;
+                text: root.tile.text;
+                font-size: 11px;
+                color: Theme.muted;
+            }
+            Rectangle {
+                x: 0px;
+                y: parent.height - self.height;
+                width: parent.width;
+                height: 44px;
+                background: @linear-gradient(180deg, Theme.surface1.with-alpha(0) 0%, Theme.surface1 100%);
+            }
+        }
+        if !root.tile.has-picture && root.tile.color == 0 && root.tile.text == "" && !root.tile.has-page: Icon {
+            x: (parent.width - 24px) / 2;
+            y: (parent.height - 24px) / 2;
+            size: 24px;
+            source: TableIcons.image;
+            tint: Theme.raised;
+        }
+        if !root.tile.has-picture && root.tile.color == 0 && root.tile.text == "" && root.tile.has-page: PageIcon {
+            x: (parent.width - 24px) / 2;
+            y: (parent.height - 24px) / 2;
+            size: 24px;
+            icon: root.tile.icon;
+            tint: Theme.raised;
+        }
+    }
+    if root.tile.has-page: PageIcon {
+        x: 10px;
+        y: root.cover-h + 11px;
+        size: 22px;
+        tile: true;
+        icon: root.tile.icon;
+        tint: Theme.muted;
+    }
+    Text {
+        x: root.tile.has-page ? 35px : 12px;
+        y: root.cover-h + 10px;
+        width: parent.width - self.x - 12px;
+        height: 24px;
+        vertical-alignment: center;
+        overflow: elide;
+        text: root.tile.title == "" ? "Untitled" : root.tile.title;
+        font-size: 14px;
+        font-weight: 600;
+        color: root.tile.title == "" ? Theme.faint : Theme.text;
+    }
+    for line[i] in root.tile.lines: CellFace {
+        x: 12px;
+        y: root.cover-h + 38px + i * 25px;
+        width: parent.width - 24px;
+        height: 22px;
+        // What does not fit into the common height of all cards.
+        visible: self.y + self.height <= parent.height;
+        cell: line.cell;
+        kind: line.kind;
+        // Quieter than the title; tags keep their colours.
+        opacity: line.kind == 3 || line.kind == 4 ? 1 : 0.7;
+    }
+    // On top, so that the picture does not cover it.
+    if root.tile.paint > 0: Paint {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        border-radius: 9px;
+        tint: root.tile.paint;
+    }
+    Rectangle {
+        border-radius: 10px;
+        border-width: root.picked ? 2px : 1px;
+        border-color: root.picked ? Theme.accent : root.lit ? Theme.raised : Theme.border-strong;
+    }
+}
+
+export component GalleryView inherits Rectangle {
+    // The tiles around the screen.
+    in property <[DbTile]> tiles;
+    in property <[DbHead]> heads;
+    in property <int> count;
+    in property <int> columns;
+    in property <length> tile-w;
+    in property <length> tile-h;
+    in property <length> cover-h;
+    in property <bool> fit;
+    // The place of the tile with the keyboard, or -1.
+    in property <int> at;
+    in property <bool> can-drop;
+    in property <bool> sorted;
+    // Where the tile in hand would go.
+    in property <int> drop;
+    in property <DbTile> drop-tile;
+
+    callback open(tile: DbTile);
+    callback more(tile: DbTile);
+    callback fold(group: int);
+    callback add(group: int, x: length, y: length);
+    callback drag(x: length, y: length);
+    callback let-go(place: int);
+
+    property <bool> dragging;
+    property <DbTile> hand;
+    property <length> hand-x;
+    property <length> hand-y;
+
+    for head in root.heads: GroupLine {
+        x: 0px;
+        y: head.y;
+        width: parent.width;
+        head: head;
+        can-add: root.can-drop;
+        fold => { root.fold(head.id); }
+        add => { root.add(head.id, 0px, head.y + 36px); }
+    }
+    for tile in root.tiles: box := Rectangle {
+        x: tile.x;
+        y: tile.y;
+        width: root.tile-w;
+        height: root.tile-h;
+        opacity: root.dragging && root.hand.id == tile.id ? 0.35 : 1;
+        accessible-role: button;
+        accessible-label: tile.title == "" ? "Untitled" : tile.title;
+        accessible-action-default => { root.open(tile); }
+        animate x, y { duration: Theme.move; easing: Theme.ease-in-out; }
+        TileFace {
+            tile: tile;
+            cover-h: root.cover-h;
+            fit: root.fit;
+            lit: (touch.has-hover || dots.has-hover) && !root.dragging;
+            picked: tile.place == root.at;
+        }
+        touch := TouchArea {
+            mouse-cursor: root.dragging ? MouseCursor.grabbing : MouseCursor.pointer;
+            moved => {
+                if !root.dragging && abs((self.mouse-x - self.pressed-x) / 1px) + abs((self.mouse-y - self.pressed-y) / 1px) > 5 {
+                    root.hand = tile;
+                    root.dragging = true;
+                }
+                if root.dragging {
+                    root.hand-x = tile.x + self.mouse-x - self.pressed-x;
+                    root.hand-y = tile.y + self.mouse-y - self.pressed-y;
+                    root.drag(tile.x + self.mouse-x, tile.y + self.mouse-y);
+                }
+            }
+            clicked => {
+                if !root.dragging {
+                    Motion.pointer = true;
+                    root.open(tile);
+                }
+            }
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.up && event.button == PointerEventButton.right {
+                    Motion.pointer = true;
+                    root.more(tile);
+                } else if event.kind == PointerEventKind.up && root.dragging {
+                    Motion.pointer = true;
+                    root.dragging = false;
+                    root.let-go(tile.place);
+                } else if event.kind == PointerEventKind.cancel {
+                    root.dragging = false;
+                }
+            }
+        }
+        dots := SmallButton {
+            visible: (touch.has-hover || self.has-hover) && !root.dragging;
+            x: parent.width - 32px;
+            y: 8px;
+            under: Theme.popover;
+            icon: TableIcons.ellipsis;
+            label: "Properties of " + tile.title;
+            clicked => { root.more(tile); }
+        }
+    }
+    if root.heads.length == 0: Rectangle {
+        x: mod(root.count, root.columns) * (root.tile-w + 14px);
+        y: 4px + floor(root.count / root.columns) * (root.tile-h + 14px);
+        width: root.tile-w;
+        height: root.tile-h;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: new.has-hover ? Theme.raised : Theme.border-strong;
+        background: new.has-hover ? Theme.surface1 : transparent;
+        animate background { duration: Theme.hover-in; easing: ease-out; }
+        accessible-role: button;
+        accessible-label: "New card";
+        accessible-action-default => { new.clicked(); }
+        Icon {
+            x: (parent.width - self.width) / 2 - 18px;
+            y: (parent.height - 16px) / 2;
+            source: TableIcons.plus;
+            tint: new.has-hover ? Theme.text : Theme.faint;
+        }
+        Text {
+            x: parent.width / 2 - 4px;
+            height: parent.height;
+            vertical-alignment: center;
+            text: "New";
+            font-size: 14px;
+            color: new.has-hover ? Theme.text : Theme.faint;
+            accessible-role: none;
+        }
+        new := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => {
+                Motion.pointer = true;
+                root.add(0, parent.x, parent.y);
+            }
+        }
+    }
+    // Where it will land: a line before the tile that is there now.
+    if root.dragging && !root.sorted && root.count > 0: Rectangle {
+        x: root.drop-tile.x + (root.drop < root.count ? -8px : root.tile-w + 6px);
+        y: root.drop-tile.y;
+        width: 2px;
+        height: root.tile-h;
+        border-radius: 1px;
+        background: Theme.accent;
+    }
+    if root.dragging: TileFace {
+        x: root.hand-x;
+        y: root.hand-y;
+        width: root.tile-w;
+        height: root.tile-h;
+        tile: root.hand;
+        cover-h: root.cover-h;
+        fit: root.fit;
+        lit: true;
+        transform-scale: Motion.still ? 1 : 1.02;
+        drop-shadow-color: Theme.shadow-strong;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+    }
+}
+
+// One row of the list view: its title, and a few properties on the right.
+export component ListLine inherits Rectangle {
+    in property <DbRow> line;
+    in property <[int]> kinds;
+    in property <bool> picked;
+    // Some rows of the list stand under others.
+    in property <bool> tree;
+    property <length> indent: root.tree ? 20px + root.line.depth * 22px : 0px;
+    callback open;
+    callback more;
+    callback fold;
+    property <int> most: root.width > 640px ? 4 : root.width > 420px ? 2 : 0;
+    pure function width-of(kind: int) -> length {
+        return kind == 6 ? 24px : kind == 5 ? 92px : kind == 3 ? 110px : kind == 11 ? 60px : 128px;
+    }
+    border-radius: 6px;
+    border-width: root.picked ? 2px : 0px;
+    border-color: Theme.accent;
+    background: touch.has-hover || dots.has-hover ? Theme.hover : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: root.line.cells[0].text;
+    accessible-action-default => { root.open(); }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            Motion.pointer = true;
+            root.open();
+        }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.up && event.button == PointerEventButton.right {
+                root.more();
+            }
+        }
+    }
+    Icon {
+        x: 9px + root.indent;
+        y: (parent.height - 16px) / 2;
+        size: 16px;
+        source: TableIcons.file-text;
+        tint: root.line.has-page ? Theme.muted : Theme.raised;
+    }
+    if root.line.paint > 0: Paint {
+        border-radius: 6px;
+        tint: root.line.paint;
+    }
+    if root.line.parent: Twist {
+        x: 5px + root.line.depth * 22px;
+        y: (parent.height - self.height) / 2;
+        closed: root.line.closed;
+        clicked => { root.fold(); }
+    }
+    Text {
+        x: 34px + root.indent;
+        width: max(40px, parent.width - cells.preferred-width - 84px - root.indent);
+        height: parent.height;
+        vertical-alignment: center;
+        overflow: elide;
+        text: root.line.cells[0].text == "" ? "Untitled" : root.line.cells[0].text;
+        font-size: 14px;
+        font-weight: 500;
+        color: root.line.cells[0].text == "" ? Theme.faint : Theme.text;
+    }
+    cells := HorizontalLayout {
+        x: parent.width - self.preferred-width - 38px;
+        width: self.preferred-width;
+        height: parent.height;
+        spacing: 12px;
+        for kind[c] in root.kinds: Rectangle {
+            visible: c > 0 && c <= root.most;
+            width: c > 0 && c <= root.most ? root.width-of(kind) : 0px;
+            CellFace {
+                width: parent.width;
+                height: parent.height;
+                cell: root.line.cells[c];
+                kind: kind;
+            }
+        }
+    }
+    dots := SmallButton {
+        visible: touch.has-hover || self.has-hover;
+        x: parent.width - 30px;
+        y: (parent.height - 24px) / 2;
+        icon: TableIcons.ellipsis;
+        label: "Properties";
+        clicked => { root.more(); }
+    }
+}

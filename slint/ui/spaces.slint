@@ -1,0 +1,448 @@
+// The workspaces: the foot of the sidebar, its menu, the dialog for a new one, and what is shown
+// on the way to another one. Rust side: src/spaces.rs.
+
+import { Entrance, Motion, Theme } from "theme.slint";
+import { Account, Avatar, Face } from "account.slint";
+import { ShellIcons } from "shell-icons.slint";
+import { Icon, Icons } from "icons.slint";
+import { MenuRow, Popover } from "parts.slint";
+import { SoftInput } from "field.slint";
+import { Grab } from "menu.slint";
+import { Host } from "host.slint";
+
+export struct SpaceItem {
+    id: string,
+    name: string,
+    letter: string,
+    picture: image,
+    pictured: bool,
+    // The one in this window.
+    current: bool,
+}
+
+export global SpacesUi {
+    // The one in this window, and all in the menu.
+    in property <SpaceItem> own;
+    in property <[SpaceItem]> items;
+    // On the way to another one.
+    in property <bool> opening;
+    in property <SpaceItem> opening-item;
+    callback open(id: string);
+    callback create(name: string);
+    pure callback letter-of(name: string) -> string;
+}
+
+component SpaceFace inherits Face {
+    in property <SpaceItem> item;
+    picture: root.item.picture;
+    pictured: root.item.pictured;
+    letter: root.item.letter;
+}
+
+// The row at the foot of the sidebar.
+export component SpaceRow inherits Rectangle {
+    // Its menu is open.
+    in property <bool> held;
+    callback clicked;
+    height: 34px;
+    border-radius: 8px;
+    background: area.pressed || root.held ? Theme.selected : area.has-hover ? Theme.hover : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: "Workspace: " + SpacesUi.own.name;
+    accessible-action-default => { root.clicked(); }
+    SpaceFace {
+        x: 6px;
+        y: 5px;
+        item: SpacesUi.own;
+    }
+    words := Text {
+        x: 38px;
+        width: min(self.preferred-width, parent.width - 66px);
+        height: parent.height;
+        vertical-alignment: center;
+        overflow: elide;
+        text: SpacesUi.own.name;
+        font-size: 14px;
+        color: area.has-hover || root.held ? Theme.text : Theme.text-quiet;
+        accessible-role: none;
+    }
+    Icon {
+        x: words.x + words.width + 5px;
+        y: 10px;
+        size: 14px;
+        source: Icons.chevron-down;
+        tint: area.has-hover || root.held ? Theme.text : Theme.muted;
+        transform-rotation: root.held ? 180deg : 0deg;
+        animate transform-rotation { duration: Theme.move; easing: Theme.ease; }
+    }
+    area := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            Motion.pointer = true;
+            root.clicked();
+        }
+    }
+}
+
+component SpaceLine inherits Rectangle {
+    in property <SpaceItem> item;
+    in property <bool> enabled;
+    callback clicked;
+    height: 32px;
+    border-radius: 6px;
+    background: area.pressed ? Theme.selected : area.has-hover ? Theme.raised : transparent;
+    animate background { duration: Theme.hover-in; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: root.item.name;
+    accessible-checkable: true;
+    accessible-checked: root.item.current;
+    accessible-action-default => { root.clicked(); }
+    SpaceFace {
+        x: 5px;
+        y: 5px;
+        size: 22px;
+        item: root.item;
+        // On a row that is lit the grey of the letter's tile would be gone.
+        border-width: root.item.pictured ? 0px : 1px;
+        border-color: Theme.border-strong;
+    }
+    Text {
+        x: 33px;
+        width: parent.width - 63px;
+        height: parent.height;
+        vertical-alignment: center;
+        overflow: elide;
+        text: root.item.name;
+        font-size: 14px;
+        color: Theme.text;
+        accessible-role: none;
+    }
+    if root.item.current: Icon {
+        x: parent.width - 25px;
+        y: 8px;
+        source: Icons.check;
+        tint: Theme.text;
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            Motion.pointer = true;
+            root.clicked();
+        }
+    }
+}
+
+// Above the row at the foot of the sidebar. The parent closes it before anything happens.
+export component SpaceMenu inherits Popover {
+    // How high it may get.
+    in property <length> most;
+    callback chosen;
+    property <length> list-top: 97px;
+    property <length> rest: 32px + 3 * 28px + 23px;
+    property <length> all: SpacesUi.items.length * 32px;
+    property <length> list-h: max(64px, min(root.all, min(8 * 32px, root.most - root.list-top - root.rest)));
+    width: 272px;
+    height: root.list-top + root.list-h + root.rest;
+    from-x: 20px;
+    from-y: self.height;
+    function command(name: string) {
+        root.chosen();
+        Host.command(name, -1);
+    }
+    // Each time it opens, the list starts at its top.
+    changed open => { if root.open { list.content-y = 0px; } }
+
+    TouchArea { enabled: root.open; }
+    SpaceFace {
+        x: 12px;
+        y: 12px;
+        size: 36px;
+        item: SpacesUi.own;
+    }
+    Text {
+        x: 58px;
+        y: 13px;
+        width: parent.width - 70px;
+        overflow: elide;
+        text: SpacesUi.own.name;
+        font-size: 14px;
+        font-weight: 700;
+        color: Theme.text;
+    }
+    Text {
+        x: 58px;
+        y: 32px;
+        width: parent.width - 70px;
+        overflow: elide;
+        text: Theme.in-browser ? "In this browser" : "On this PC";
+        font-size: 12px;
+        color: Theme.muted;
+    }
+    Rectangle { x: 1px; y: 60px; width: parent.width - 2px; height: 1px; background: Theme.border; }
+    MenuRow {
+        enabled: root.open;
+        x: 4px;
+        y: 65px;
+        width: parent.width - 8px;
+        icon: Icons.settings;
+        label: "Settings";
+        hint: "Ctrl+,";
+        clicked => { root.command("settings"); }
+    }
+    Rectangle { x: 1px; y: root.list-top - 1px; width: parent.width - 2px; height: 1px; background: Theme.border; }
+    list := Flickable {
+        x: 4px;
+        y: root.list-top + 4px;
+        width: parent.width - 8px;
+        height: root.list-h;
+        content-width: self.width;
+        content-height: root.all;
+        mouse-drag-pan-enabled: false;
+        for item[i] in SpacesUi.items: SpaceLine {
+            x: 0px;
+            y: i * 32px;
+            width: list.width;
+            enabled: root.open;
+            item: item;
+            clicked => {
+                root.chosen();
+                SpacesUi.open(item.id);
+            }
+        }
+    }
+    MenuRow {
+        enabled: root.open;
+        x: 4px;
+        y: root.list-top + root.list-h + 4px;
+        width: parent.width - 8px;
+        icon: Icons.plus;
+        label: "New workspace";
+        clicked => { root.command("new-space"); }
+    }
+    Rectangle { x: 1px; y: root.list-top + root.list-h + 37px; width: parent.width - 2px; height: 1px; background: Theme.border; }
+    account := Rectangle {
+        x: 4px;
+        y: root.list-top + root.list-h + 42px;
+        width: parent.width - 8px;
+        height: 32px;
+        border-radius: 6px;
+        background: account-area.pressed ? Theme.selected : account-area.has-hover ? Theme.raised : transparent;
+        animate background { duration: Theme.hover-in; easing: ease-out; }
+        accessible-role: button;
+        accessible-label: "Account settings";
+        accessible-action-default => { root.command("account"); }
+        Avatar { x: 5px; y: 5px; size: 22px; }
+        Text {
+            x: 33px;
+            width: parent.width - 45px;
+            height: parent.height;
+            vertical-alignment: center;
+            overflow: elide;
+            text: Account.known ? Account.name : "Not logged in";
+            font-size: 14px;
+            color: Theme.text;
+            accessible-role: none;
+        }
+        account-area := TouchArea {
+            enabled: root.open;
+            mouse-cursor: MouseCursor.pointer;
+            clicked => {
+                Motion.pointer = true;
+                root.command("account");
+            }
+        }
+    }
+    MenuRow {
+        enabled: root.open;
+        x: 4px;
+        y: account.y + 33px;
+        width: parent.width - 8px;
+        icon: ShellIcons.refresh-cw;
+        label: "Sync";
+        clicked => { root.command("sync"); }
+    }
+    MenuRow {
+        enabled: root.open;
+        x: 4px;
+        y: account.y + 61px;
+        width: parent.width - 8px;
+        icon: Account.known ? ShellIcons.log-out : ShellIcons.log-in;
+        label: Account.known ? "Log out" : "Create an account";
+        clicked => { root.command("lock"); }
+    }
+}
+
+component DialogButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked;
+    width: words.preferred-width + 30px;
+    height: 32px;
+    border-radius: 8px;
+    border-width: root.primary ? 0px : 1px;
+    border-color: Theme.border-strong;
+    background: root.primary ? Theme.accent : area.has-hover ? Theme.raised : transparent;
+    opacity: root.enabled ? 1 : 0.45;
+    animate background, opacity { duration: Theme.hover-in; easing: ease-out; }
+    transform-scale: area.pressed && !Motion.still ? 0.97 : 1;
+    animate transform-scale { duration: Theme.press; easing: Theme.ease; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    words := Text {
+        width: parent.width;
+        height: parent.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        text: root.label;
+        font-size: 13px;
+        color: root.primary ? Theme.on-accent : Theme.text;
+        accessible-role: none;
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            Motion.pointer = true;
+            root.clicked();
+        }
+    }
+}
+
+export component SpaceDialog inherits Rectangle {
+    background: Theme.scrim;
+    property <bool> ready: name.text != "";
+    function make() {
+        if root.ready {
+            Host.close-overlay();
+            SpacesUi.create(name.text);
+        }
+    }
+    TouchArea {
+        clicked => { Host.close-overlay(); }
+        scroll-event(event) => { return EventResult.accept; }
+    }
+    Grab { now => { name.focus(); } }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: min(420px, parent.width - 32px);
+        height: 206px;
+        transform-scale: Entrance.scale;
+        background: Theme.popover;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 12px;
+        accessible-role: groupbox;
+        accessible-label: "New workspace";
+        TouchArea { clicked => { name.focus(); } }
+        Text { x: 20px; y: 18px; text: "New workspace"; font-size: 16px; font-weight: 700; color: Theme.text; }
+        Text {
+            x: 20px;
+            y: 44px;
+            width: parent.width - 40px;
+            wrap: word-wrap;
+            text: "It starts empty, with its own pages. You can give it a picture in the settings.";
+            font-size: 13px;
+            color: Theme.muted;
+        }
+        Face {
+            x: 20px;
+            y: 94px;
+            size: 40px;
+            letter: name.text == "" ? "?" : SpacesUi.letter-of(name.text);
+        }
+        Rectangle {
+            x: 72px;
+            y: 96px;
+            width: parent.width - 92px;
+            height: 36px;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: name.has-focus ? Theme.border-focus : Theme.border-strong;
+            background: Theme.page;
+            name := SoftInput {
+                x: 12px;
+                y: 6px;
+                width: parent.width - 24px;
+                height: 24px;
+                behind: Theme.page;
+                label: "Name";
+                accepted => { root.make(); }
+                key-pressed(event) => {
+                    if event.text == Key.Escape {
+                        Host.close-overlay();
+                        return EventResult.accept;
+                    }
+                    return EventResult.reject;
+                }
+            }
+            Text {
+                visible: name.text == "" && name.preedit-text == "";
+                x: 12px;
+                height: parent.height;
+                vertical-alignment: center;
+                text: "Name, such as Work";
+                font-size: 14px;
+                color: Theme.faint;
+                accessible-role: none;
+            }
+        }
+        go := DialogButton {
+            x: parent.width - self.width - 20px;
+            y: parent.height - 50px;
+            label: "Create";
+            primary: true;
+            enabled: root.ready;
+            clicked => { root.make(); }
+        }
+        DialogButton {
+            x: go.x - self.width - 8px;
+            y: parent.height - 50px;
+            label: "Cancel";
+            clicked => { Host.close-overlay(); }
+        }
+    }
+}
+
+// Over everything while the window of the other workspace starts. Nothing here can be changed
+// any more.
+export component SpaceOpening inherits Rectangle {
+    property <float> there: 0;
+    init => { root.there = 1; }
+    animate there { duration: Theme.fade-in; easing: ease-out; }
+    background: Theme.page.with-alpha(0.86);
+    opacity: root.there;
+    accessible-role: groupbox;
+    accessible-label: "Opening " + SpacesUi.opening-item.name;
+    TouchArea { scroll-event(event) => { return EventResult.accept; } }
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => { return EventResult.accept; }
+    }
+    Grab { now => { keys.focus(); } }
+    SpaceFace {
+        x: (parent.width - self.width) / 2;
+        y: parent.height / 2 - 48px;
+        size: 56px;
+        item: SpacesUi.opening-item;
+        transform-scale: Motion.still ? 1 : 0.92 + 0.08 * root.there;
+    }
+    Text {
+        x: 24px;
+        y: parent.height / 2 + 24px;
+        width: parent.width - 48px;
+        horizontal-alignment: center;
+        overflow: elide;
+        text: "Opening " + SpacesUi.opening-item.name;
+        font-size: 14px;
+        color: Theme.text;
+    }
+}

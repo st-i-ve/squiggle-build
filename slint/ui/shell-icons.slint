@@ -1,0 +1,44 @@
+// Icons of the settings, tabs, journal and lists of pages. Lucide (ISC licence).
+
+export global ShellIcons {
+    out property <image> settings: @image-url("icons/settings.svg");
+    out property <image> columns-2: @image-url("icons/columns-2.svg");
+    out property <image> download: @image-url("icons/download.svg");
+    out property <image> upload: @image-url("icons/upload.svg");
+    out property <image> keyboard: @image-url("icons/keyboard.svg");
+    out property <image> hard-drive: @image-url("icons/hard-drive.svg");
+    out property <image> files: @image-url("icons/files.svg");
+    out property <image> layers: @image-url("icons/layers.svg");
+    out property <image> list-collapse: @image-url("icons/list-collapse.svg");
+    out property <image> eye: @image-url("icons/eye.svg");
+    out property <image> calendar-days: @image-url("icons/calendar-days.svg");
+    out property <image> arrow-right-left: @image-url("icons/arrow-right-left.svg");
+    out property <image> copy-plus: @image-url("icons/copy-plus.svg");
+    out property <image> chevron-left: @image-url("icons/chevron-left.svg");
+    out property <image> user: @image-url("icons/user.svg");
+    out property <image> refresh-cw: @image-url("icons/refresh-cw.svg");
+    out property <image> cloud-check: @image-url("icons/cloud-check.svg");
+    out property <image> cloud-off: @image-url("icons/cloud-off.svg");
+    out property <image> cloud-alert: @image-url("icons/cloud-alert.svg");
+    out property <image> log-out: @image-url("icons/log-out.svg");
+    out property <image> log-in: @image-url("icons/log-in.svg");
+    out property <image> camera: @image-url("icons/camera.svg");
+    out property <image> star: @image-url("icons/star.svg");
+    out property <image> list-filter: @image-url("icons/list-filter.svg");
+
+    // The sections of the settings, in the order of ICONS in src/shell/settings.rs.
+    out property <[image]> section: [
+        @image-url("icons/palette.svg"),
+        @image-url("icons/type.svg"),
+        @image-url("icons/keyboard.svg"),
+        @image-url("icons/hard-drive.svg"),
+        @image-url("icons/lock.svg"),
+        @image-url("icons/info.svg"),
+        @image-url("icons/settings.svg"),
+        @image-url("icons/download.svg"),
+        @image-url("icons/arrow-right-left.svg"),
+        @image-url("icons/files.svg"),
+        @image-url("icons/workflow.svg"),
+        @image-url("icons/panel-left.svg"),
+    ];
+}

@@ -1,0 +1,33 @@
+// The panels on the right of the page. One is open at a time: `Host.panel` has its name.
+// Each one fills this place and draws its own title.
+
+import { Theme } from "theme.slint";
+import { Host } from "host.slint";
+// ---- pagetools ----
+import { PagePanel } from "pagetools.slint";
+
+// ---- sync ----
+import { HistoryPanel } from "sync.slint";
+
+// ---- shell ----
+
+export component Panels inherits Rectangle {
+    background: Theme.page;
+    clip: true;
+    TouchArea { } // Nothing behind it gets the mouse.
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 1px;
+        height: parent.height;
+        background: Theme.border;
+    }
+    // Like this: if Host.panel == "outline": Outline { width: 100%; height: 100%; }
+    // ---- pagetools ----
+    if Host.panel == "outline" || Host.panel == "links" || Host.panel == "details" || Host.panel == "comments": PagePanel { width: 100%; height: 100%; }
+
+    // ---- sync ----
+    if Host.panel == "history": HistoryPanel { width: 100%; height: 100%; }
+
+    // ---- shell ----
+}

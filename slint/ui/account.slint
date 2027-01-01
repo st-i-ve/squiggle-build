@@ -1,0 +1,65 @@
+// The user's account and picture. Rust fills this: see src/welcome.rs and src/spaces.rs.
+
+import { Motion, Theme } from "theme.slint";
+import { ShellIcons } from "shell-icons.slint";
+import { Icon } from "icons.slint";
+
+export global Account {
+    // Logged in. Without an account the notes just open.
+    in property <bool> known;
+    in property <string> name;
+    // The first letter of the name.
+    in property <string> letter;
+    in property <image> picture;
+    in property <bool> pictured;
+}
+
+// A picture, or the letter that stands in for it. Round for a person; a workspace is a rounded
+// square.
+export component Face inherits Rectangle {
+    in property <length> size: 24px;
+    in property <bool> round;
+    in property <image> picture;
+    in property <bool> pictured;
+    in property <string> letter;
+    // Filled with the accent colour behind its letter.
+    in property <bool> strong;
+    width: root.size;
+    height: root.size;
+    border-radius: root.round ? root.size / 2 : max(5px, root.size * 0.22);
+    background: root.pictured ? transparent : root.strong ? Theme.accent : Theme.raised;
+    animate background { duration: Theme.fade-in; easing: ease-out; }
+    clip: true;
+    if root.pictured: Image {
+        // A new picture fades in.
+        property <float> there: 0;
+        init => { self.there = 1; }
+        animate there { duration: Theme.fade-in; easing: ease-out; }
+        width: 100%;
+        height: 100%;
+        source: root.picture;
+        image-fit: cover;
+        opacity: self.there;
+        accessible-role: none;
+    }
+    if !root.pictured && root.letter != "": Text {
+        text: root.letter;
+        font-size: root.size * 0.46;
+        font-weight: 700;
+        color: root.strong ? Theme.on-accent : Theme.text;
+        accessible-role: none;
+    }
+    if !root.pictured && root.letter == "": Icon {
+        size: root.size * 0.6;
+        source: ShellIcons.user;
+        tint: Theme.muted;
+    }
+}
+
+export component Avatar inherits Face {
+    round: true;
+    picture: Account.picture;
+    pictured: Account.pictured;
+    letter: Account.known ? Account.letter : "";
+    strong: Account.known;
+}

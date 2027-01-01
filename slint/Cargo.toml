@@ -1,0 +1,117 @@
+[workspace]
+members = ["notes-model", "render"]
+resolver = "3"
+
+[package]
+name = "notes-speedtest-slint"
+version = "1.2.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+description = "Throwaway speed test: a small block editor in pure Rust and Slint."
+
+[dependencies]
+notes-model = { path = "notes-model" }
+notes-render = { path = "render" }
+notes-sync = { path = "../sync/notes-sync" }
+# The same text layout crate and version that Slint 1.19.1 draws with.
+parley = "=0.12.0"
+serde_json = "1"
+# Paints the whiteboard, and pages as pictures. Slint itself draws SVG files with it.
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+# The outlines of letters, from the crate that parley and Slint read fonts with.
+skrifa = "0.44"
+# The password check of the login page.
+argon2 = { version = "0.5.3", features = ["std"] }
+# Names for the copies of pictures and files.
+sha2 = "0.10"
+# Export as PDF and as a picture: see src/paper.rs.
+krilla = { version = "0.8", default-features = false, features = ["raster-images"] }
+# Unpacks the drawn icons: see src/page_icon.rs.
+flate2 = "1"
+# Reads pictures that the user puts into a page.
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
+
+# Default features are off so that only the renderers we want to compare are built in.
+[dependencies.slint]
+version = "=1.19.1"
+default-features = false
+features = [
+    "std",
+    "compat-1-18",
+    "backend-winit",
+    "renderer-femtovg",
+    "unstable-winit-030",
+    "unstable-fontique-012",
+]
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies.slint]
+version = "=1.19.1"
+default-features = false
+features = [
+    "renderer-skia",
+    # The default. Scrolling showed torn pictures with Direct3D 12 and none with OpenGL; the cause
+    # is not proven. Slint's own "skia" means OpenGL with this, so main.rs asks for "skia-wgpu"
+    # (Direct3D 12) by name.
+    "renderer-skia-opengl",
+    "renderer-software",
+    "software-renderer-path",
+    "accessibility",
+]
+
+# The version in a browser: see src/web.
+[target.'cfg(target_family = "wasm")'.dependencies]
+console_error_panic_hook = "0.1"
+# For the password check, which asks for an older version of it.
+getrandom02 = { package = "getrandom", version = "0.2", features = ["js"] }
+gloo-timers = { version = "0.3", features = ["futures"] }
+js-sys = "0.3"
+# Finds misspelled words with the lists in web/words-*.txt.
+spellbook = "0.4"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = [
+    "Document", "Element", "Location", "MediaQueryList", "Performance", "Storage", "Window",
+] }
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62"
+features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Multimedia",
+    "Win32_Storage_Xps",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+# Photos from unsplash.com for covers: see src/unsplash.rs. Windows itself encrypts.
+[target.'cfg(not(target_family = "wasm"))'.dependencies.ureq]
+version = "3.6"
+default-features = false
+features = ["native-tls"]
+
+[build-dependencies]
+slint-build = "=1.19.1"
+# Puts the icon into the .exe.
+winresource = "0.1.34"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+# Unwinding stays on: the bench writes its error file from a panic hook.

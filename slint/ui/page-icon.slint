@@ -1,0 +1,67 @@
+// The icon of a page: a drawn icon or one by Lucide in a colour, or an emoji. src/page_icon.rs makes the numbers:
+// the place of the icon plus 10000 for each colour, 1000000 plus the place of the emoji, or 2000000 plus the place
+// of the user's own picture.
+
+import { Theme } from "theme.slint";
+import { Icon } from "icons.slint";
+
+export global PageIcons {
+    pure callback image(at: int) -> image;
+    pure callback emoji(at: int) -> string;
+    // Fills `found` for the icon picker.
+    // `kind`: 0 the drawn ones, 1 Lucide, 2 emoji.
+    callback search(typed: string, kind: int);
+    // Icons from this number on are drawn ones.
+    in property <int> first-drawn: 10000;
+    in property <[int]> found;
+    in property <int> count;
+    // Gray to purple are the colours of text; pink and brown read well on black and on white.
+    out property <[color]> tints: [Theme.tint-1, Theme.tint-2, Theme.tint-3, Theme.tint-4, Theme.tint-5, Theme.tint-6, Theme.tint-7, Theme.tint-8, #ec4899, #b07a4f];
+}
+
+export component PageIcon inherits Rectangle {
+    in property <int> icon;
+    in property <length> size: 16px;
+    // For an icon without a colour of its own.
+    in property <color> tint: Theme.muted;
+    // On a small rounded square of its own colour.
+    in property <bool> tile;
+    property <bool> is-picture: root.icon >= 2000000;
+    property <color> ink: root.is-emoji || root.hue == 0 ? Theme.muted : PageIcons.tints[root.hue - 1];
+    property <length> inner: root.tile ? round(root.size * 0.62 / 1px) * 1px : root.size;
+    property <length> edge: (root.size - root.inner) / 2;
+    border-radius: root.tile ? root.size * 0.26 : 0px;
+    background: root.tile && !root.is-picture ? root.ink.with-alpha(Theme.dark ? 0.2 : 0.14) : transparent;
+    property <bool> is-emoji: root.icon >= 1000000 && !root.is-picture;
+    property <int> hue: root.is-emoji || root.is-picture ? 0 : floor(root.icon / 10000);
+    width: root.size;
+    height: root.size;
+    if root.is-picture: Image {
+        width: root.size;
+        height: root.size;
+        source: PageIcons.image(root.icon);
+        image-fit: contain;
+        image-rendering: smooth;
+        accessible-role: none;
+    }
+    if !root.is-emoji && !root.is-picture: Icon {
+        x: root.edge;
+        y: root.edge;
+        size: root.inner;
+        source: PageIcons.image(mod(root.icon, 10000));
+        tint: root.hue == 0 ? root.tint : PageIcons.tints[root.hue - 1];
+    }
+    if root.is-emoji: Text {
+        x: -root.size / 2;
+        y: -root.size / 2;
+        width: root.size * 2;
+        height: root.size * 2;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        text: PageIcons.emoji(root.icon - 1000000);
+        font-family: "Segoe UI Emoji";
+        font-size: root.inner * (root.tile ? 1 : 0.78);
+        color: Theme.text;
+        accessible-role: none;
+    }
+}

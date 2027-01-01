@@ -1,0 +1,27 @@
+[package]
+name = "notes-render"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Pictures of equations, diagrams and PDF pages. No interface code, no network."
+
+[dependencies]
+# Lays out LaTeX the way KaTeX does. Only its layout is used; tex.rs draws the result.
+# `mhchem` (chemistry) would add the crate `regex`.
+ratex-parser = { version = "0.1.16", default-features = false }
+ratex-layout = { version = "0.1.16", default-features = false }
+ratex-font = "0.1.16"
+ratex-types = "0.1.16"
+ratex-katex-fonts = "0.1.16"
+ttf-parser = "0.25"
+# The version Slint 1.19.1 draws its icons with, so it is in the program already.
+resvg = { version = "0.49", default-features = false, features = ["text"] }
+mermaid-rs-renderer = { version = "0.3.1", default-features = false }
+hayro = "0.10"
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+gloo-timers = "0.3"
+notes-model = { path = "../notes-model" }
+
+[dev-dependencies]
+png = "0.18"
