@@ -1,0 +1,23 @@
+bench software exit 0
+bench skia-software exit 0
+start 1 stayed open
+start 2 stayed open
+start 3 stayed open
+old notes: 22 of 22 marked words are in converted pages; missing: 
+broken page still there: True; other letters kept: True
+account.json 17
+library.json 1234
+library.v1.json 284
+lock 0
+WORDS 2
+1.json 432
+12.json 30
+2.json 426
+3.json 356
+7fb10c9abf6bcd8efbd9267c2d4b2b5e.json 387
+8.json 93
+8bc4edde7de966d3033218fc8e674071.json 30
+8e257eb8d0999f824152198f48b144dd.json 419
+d431c03e04192bcfdc4a4f1dd570cf5d.json 326
+e1812b76d78da93601a373ba0e771143.json 86
+done

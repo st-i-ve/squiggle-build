@@ -1,0 +1,18 @@
+{
+  "app": "slint",
+  "enter_p95": 12.36,
+  "first_paint": 113.88,
+  "key_max": 21.77,
+  "key_p50": 15.66,
+  "key_p95": 17.64,
+  "memory_end_mb": 21.98,
+  "memory_mb": 16.76,
+  "notes": "Renderer asked for: skia-software; drawn on the CPU. Window: 1280x800 physical pixels at scale 1, 64.00 Hz. Every frame time ends when Slint's draw call, present included, has returned. GPU work still queued, the desktop compositor and the screen come on top and are not measured, so the eye sees everything somewhat later. first_paint: from process creation as Windows reports it to the end of the first frame drawn after the window was shown. Slint draws one frame before that, while the window is still hidden; it is not counted. page_ready: the same clock, once the hidden text input also has the keyboard focus. The page is loaded before the window opens, so this is often the same frame as first_paint. key_*: 200 characters into one paragraph in the middle of the page, 30 to 50 ms apart, from handing the key to Slint to the end of the first frame started after it. The key is injected into Slint, so the keyboard, the Windows message queue and winit are not included. Since version 0.3 the text is drawn in Inter and JetBrains Mono, loaded from the .exe, and there is a sidebar, so 0.1 and 0.3 do not draw the same screen. enter_p95: 30 splits, each 5 characters into a block, measured the same way. scroll_p95: time between the ends of neighbouring frames, 262 frames in 4 s. scroll_over_16ms counts gaps above 16.67 ms; on a 60 Hz screen normal timer jitter puts about half of perfectly good frames there, so read scroll_over_20ms for frames that were really late. scroll_work_p95 is our own time per frame and can include waiting for the screen. The position is set directly, not through the mouse wheel. memory_mb: private commit (not working set) 1 s after page_ready, 1 process(es). Memory the graphics driver keeps elsewhere is not included.",
+  "page_ready": 113.88,
+  "scroll_frames": 262,
+  "scroll_over_16ms": 10,
+  "scroll_over_20ms": 0,
+  "scroll_p95": 16.57,
+  "scroll_work_p95": 9.91,
+  "version": "1.3.0"
+}

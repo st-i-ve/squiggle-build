@@ -1,0 +1,508 @@
+    Updating crates.io index
+     Locking 666 packages to highest Rust 1.95 compatible versions
+      Adding argon2 v0.5.3 (available: v0.6.0)
+      Adding generic-array v0.14.7 (available: v0.14.9)
+      Adding getrandom v0.2.17 (available: v0.4.4)
+      Adding getrandom v0.3.4 (available: v0.4.4)
+      Adding gloo-timers v0.3.0 (available: v0.4.1)
+      Adding parlance v0.1.1 (available: v0.1.2, requires Rust 1.96)
+      Adding parley v0.12.0 (available: v0.13.0)
+      Adding resvg v0.49.0 (available: v0.51.0)
+      Adding sha2 v0.10.9 (available: v0.11.3)
+      Adding skrifa v0.44.0 (available: v0.50.0)
+      Adding windows v0.62.2 (available: v0.101.0)
+   Compiling notes-model v0.1.0 (D:\a\squiggle-build\squiggle-build\slint\notes-model)
+warning: function `write_day` is never used
+   --> notes-model\src\canvas\nodes.rs:563:4
+    |
+563 | fn write_day(day: Day) -> String {
+    |    ^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `notes-model` (lib) generated 1 warning
+warning: `notes-model` (lib test) generated 1 warning (1 duplicate)
+    Finished `release` profile [optimized] target(s) in 2m 38s
+     Running unittests src\lib.rs (target\release\build\notes-model/afd0c41bae33599f\out\notes_model-afd0c41bae33599f.exe)
+
+running 96 tests
+test boardpage::tests::a_page_with_only_a_drawing_is_a_whiteboard ... ok
+test boardpage::tests::what_showed_the_board_goes_on_showing_it ... ok
+test boardpage::tests::a_drawing_behind_text_gets_its_own_page ... ok
+test canvas::board::gear::tests::a_mind_map_becomes_nodes ... ok
+test canvas::board::gear::tests::let_go_in_the_air_a_list_opens ... ok
+test canvas::board::gear::tests::a_node_goes_into_a_line ... ok
+test canvas::board::gear::tests::copies_keep_their_lines ... ok
+test canvas::board::gear::tests::folding_cutting_and_columns ... ok
+test canvas::board::join::tests::a_box_is_still_moved_by_its_inside_and_resized_by_its_edge ... ok
+test canvas::board::gear::tests::settings_in_the_node ... ok
+test canvas::board::gear::tests::socket_to_socket ... ok
+test canvas::board::gear::tests::undo_selects_only_what_it_was_about ... ok
+test canvas::board::join::tests::a_box_where_lines_cross ... ok
+test canvas::board::join::tests::a_click_on_the_edge_selects_and_on_a_dot_adds_a_box ... ok
+test canvas::board::tools::tests::a_click_with_the_connector_tool_leaves_nothing ... ok
+test canvas::board::join::tests::from_a_dot_and_from_the_edge_to_another_box ... ok
+test canvas::board::tools::tests::drawing_a_connector_and_moving_its_shape ... ok
+test canvas::board::tools::tests::folding_with_the_button ... ok
+test canvas::board::tools::tests::dragging_a_node_to_a_free_place ... ok
+test canvas::board::tools::tests::dragging_a_node_to_another_parent ... ok
+test canvas::board::tools::tests::frames ... ok
+test canvas::board::tools::tests::looks ... ok
+test canvas::board::tools::tests::taking_an_end_somewhere_else ... ok
+test canvas::board::tools::tests::map_and_list_and_back ... ok
+test canvas::connector::tests::catching_an_end ... ok
+test canvas::connector::tests::curve_leaves_and_arrives_square ... ok
+test canvas::connector::tests::elbow_bends_in_the_middle ... ok
+test canvas::connector::tests::elbow_goes_around_what_is_in_the_way ... ok
+test canvas::connector::tests::line_follows_its_shape ... ok
+test canvas::board::tools::tests::writing_a_map_with_the_keyboard ... ok
+test canvas::connector::tests::elbow_goes_around_its_own_shapes ... ok
+test canvas::connector::tests::shapes_that_overlap_still_get_a_line ... ok
+test canvas::connector::tests::nearest_place_for_a_label ... ok
+test canvas::connector::tests::straight_line_uses_facing_sides ... ok
+test canvas::connector::tests::tips_are_drawn ... ok
+test canvas::connector::tests::turned_shapes ... ok
+test canvas::connector::tests::many_shapes_are_no_problem ... ok
+test canvas::links::tests::a_connector_follows_and_undo_brings_it_back ... ok
+test canvas::links::tests::a_line_stays_when_its_shape_goes ... ok
+test canvas::links::tests::a_new_sibling_changes_nothing_else ... ok
+test canvas::links::tests::a_map_is_made_of_items ... ok
+test canvas::links::tests::catching ... ok
+test canvas::links::tests::copies_hold_on_to_copies ... ok
+test canvas::links::tests::closing_hides_items ... ok
+test canvas::links::tests::frames_take_in_and_let_out ... ok
+test canvas::links::tests::moving_the_middle_moves_the_map ... ok
+test canvas::links::tests::nodes_without_a_parent_are_not_lost ... ok
+test canvas::links::tests::slides_can_be_put_in_order ... ok
+test canvas::links::tests::removing_a_node_takes_what_is_below ... ok
+test canvas::mindmap::tests::a_parent_is_in_the_middle_of_its_children ... ok
+test canvas::mindmap::tests::arrow_keys ... ok
+test canvas::mindmap::tests::closing_hides_and_counts ... ok
+test canvas::mindmap::tests::colours_of_the_branches ... ok
+test canvas::mindmap::tests::lines_are_drawn ... ok
+test canvas::mindmap::tests::dropping ... ok
+test canvas::mindmap::tests::list_and_back ... ok
+test canvas::mindmap::tests::moved_with_and_without_what_is_below ... ok
+test canvas::mindmap::tests::moving_to_another_parent ... ok
+test canvas::mindmap::tests::removing_gives_the_next ... ok
+test canvas::mindmap::tests::right_left_and_balanced ... ok
+test canvas::mindmap::tests::tab_and_enter ... ok
+test canvas::nodes::tests::days_can_be_counted ... ok
+test canvas::nodes::tests::a_circle_is_found ... ok
+test canvas::nodes::tests::numbers_as_people_write_them ... ok
+test canvas::nodes::tests::sockets_are_where_the_lines_are ... ok
+test canvas::nodes::tests::the_file_keeps_everything ... ok
+test canvas::nodes::tests::tasks_wait_for_each_other ... ok
+test canvas::nodes::tests::values_go_along_the_lines ... ok
+test canvas::templates::tests::frames_keep_their_order ... ok
+test canvas::templates::tests::a_map_stays_a_map_when_copied ... ok
+test canvas::templates::tests::taking_a_part_lets_go_of_the_rest ... ok
+test database::stages::tests::levels_from_names ... ok
+test canvas::templates::tests::every_template_can_be_put_on_a_board ... ok
+test database::stages::tests::views_are_added_once ... ok
+test import::front::tests::a_line_at_the_top_is_not_always_front_matter ... ok
+test import::front::tests::front_matter ... ok
+test import::front::tests::tags_in_the_text ... ok
+test import::tests::csv ... ok
+test database::stages::tests::stages_of_a_project ... ok
+test import::tests::dates ... ok
+test database::stages::tests::done_tasks_can_be_hidden ... ok
+test import::tests::names_and_paths ... ok
+test place::tests::longest_run ... ok
+test place::tests::no_room_left ... ok
+test place::tests::only_the_moved_one_changes ... ok
+test stickies::tests::enter_in_a_list ... ok
+test stickies::tests::a_note_goes_on_a_board_beside_the_others ... ok
+test stickies::tests::pinned_ones_come_first_and_search_narrows ... ok
+test stickies::tests::the_field_has_marks_its_font_knows ... ok
+test stickies::tests::the_wall_fills_the_shortest_column ... ok
+test stickies::tests::the_file_keeps_everything ... ok
+test stickies::tests::ticks_and_lists ... ok
+test tiles::tests::a_window_without_a_size_draws_nothing_odd ... ok
+test tiles::tests::working_tiles_stay_beside_the_logo_and_in_the_window ... ok
+test tiles::tests::drawings_lie_round_the_logo_and_each_spot_has_its_own ... ok
+test import::tests::no_word_of_a_real_export_is_lost ... ok
+
+test result: ok. 96 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\annotations.rs (target\release\build\notes-model/dddbbf520a265b7f\out\annotations-dddbbf520a265b7f.exe)
+
+running 24 tests
+test a_line_break_inside_a_comment ... ok
+test a_comment_follows_typing ... ok
+test a_comment_on_several_blocks ... ok
+test a_comment_survives_split_and_merge ... ok
+test a_note_moves_with_split_merge_and_undo ... ok
+test a_table_is_found_but_not_changed ... ok
+test bold_code_and_duplicates ... ok
+test a_new_version_from_elsewhere_brings_its_page_data ... ok
+test deleted_text_leaves_the_comment_and_undo_brings_its_place_back ... ok
+test comments_and_notes_in_the_file ... ok
+test finding ... ok
+test copied_footnotes_bring_their_text_to_another_page ... ok
+test outline_and_counts ... ok
+test notes_count_in_the_order_of_the_page ... ok
+test nothing_to_comment_on ... ok
+test overlapping_comments_stay_apart ... ok
+test page_tags ... ok
+test replacing ... ok
+test properties ... ok
+test templates ... ok
+test replies_and_resolving ... ok
+test typing_at_the_start_of_a_commented_block_is_outside ... ok
+test unknown_page_fields_stay ... ok
+test what_links_where ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\backup.rs (target\release\build\notes-model/668d299e022eed25\out\backup-668d299e022eed25.exe)
+
+running 7 tests
+test compares_without_the_time ... ok
+test links_follow_the_new_names ... ok
+test another_zip_is_refused_and_damage_is_found ... ok
+test a_missing_page_goes_back_to_its_place ... ok
+test nothing_that_is_here_is_replaced ... ok
+test what_goes_in_comes_out ... ok
+test more_files_than_a_plain_zip_can_count ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests\blocks.rs (target\release\build\notes-model/cb7bc065ac4e8736\out\blocks-cb7bc065ac4e8736.exe)
+
+running 27 tests
+test a_drop_can_nest_only_where_a_parent_is ... ok
+test a_closed_toggle_hides_what_is_nested_in_it ... ok
+test a_block_keeps_its_name_through_edits ... ok
+test a_button_adds_what_is_in_it ... ok
+test a_fence_with_a_language_works_on_enter ... ok
+test a_typed_link_ends_where_it_ends ... ok
+test a_heading_that_folds ... ok
+test a_version_from_another_device_leaves_the_caret_where_it_was ... ok
+test addresses_that_could_start_a_program_do_not_come_in_through_a_file ... ok
+test backspace_merges_into_a_closed_toggle_without_losing_what_it_hides ... ok
+test a_synced_block_is_the_same_everywhere ... ok
+test colours_and_links_replace_each_other ... ok
+test data_edits_can_be_undone ... ok
+test deleting_and_duplicating_blocks ... ok
+test enter_in_a_toggle_depends_on_whether_it_is_open ... ok
+test each_language_finds_its_words ... ok
+test enter_on_an_empty_nested_item_moves_it_out_first ... ok
+test marks_around_words_become_styles ... ok
+test everything_survives_the_page_file ... ok
+test half_typed_code_never_breaks_the_scanner ... ok
+test marks_at_the_start_of_a_line_turn_the_block ... ok
+test missing_and_repeated_names_are_replaced_when_loading ... ok
+test moving_blocks_takes_nested_ones_along ... ok
+test only_web_and_mail_addresses_are_links ... ok
+test numbers_restart_after_other_blocks_and_skip_nested_ones ... ok
+test tab_nests_at_most_one_deeper_than_the_block_above ... ok
+test undo_after_markdown_gives_back_what_was_typed ... ok
+
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\canvas.rs (target\release\build\notes-model/fcb91f46f21d72bf\out\canvas-fcb91f46f21d72bf.exe)
+
+running 22 tests
+test a_note_keeps_the_blocks_around_a_change ... ok
+test a_click_makes_a_shape_and_a_drag_makes_one_of_that_size ... ok
+test a_turned_shape_keeps_its_far_corner ... ok
+test align_and_distribute ... ok
+test an_emptied_group_goes_away ... ok
+test corners_and_sides_resize ... ok
+test a_board_survives_the_file ... ok
+test escape_takes_a_drag_back_without_a_step ... ok
+test layers ... ok
+test groups_move_and_go_together ... ok
+test locked_things_stay ... ok
+test the_box_selects_and_empty_shapes_let_clicks_through ... ok
+test pen_and_eraser ... ok
+test the_last_item_can_be_deleted ... ok
+test things_snap_to_each_other ... ok
+test turning_stops_at_right_angles ... ok
+test typing_keeps_formatting ... ok
+test keys_always_have_room ... ok
+test undo_takes_a_drag_back_in_one_step ... ok
+test zooming_keeps_the_point_under_the_mouse ... ok
+test what_is_newer_than_us_is_kept ... ok
+test writing_is_one_step ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\chart.rs (target\release\build\notes-model/54cc1a8e45eec5a2\out\chart-54cc1a8e45eec5a2.exe)
+
+running 4 tests
+test numbers_beside_the_lines ... ok
+test months_have_no_holes ... ok
+test many_slices_become_one ... ok
+test counts_and_sums ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\clip.rs (target\release\build\notes-model/598ee50e3fc7f7ab\out\clip-598ee50e3fc7f7ab.exe)
+
+running 5 tests
+test a_link_takes_the_place_of_what_was_typed ... ok
+test a_piece_of_text_goes_into_the_line ... ok
+test blocks_keep_their_kind_and_the_rest_stays_behind_them ... ok
+test blocks_without_text_get_a_line_behind_them ... ok
+test code_takes_plain_text ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\code.rs (target\release\build\notes-model/4a02f44fad5458e3\out\code-4a02f44fad5458e3.exe)
+
+running 6 tests
+test around_a_selection ... ok
+test enter_keeps_the_indent ... ok
+test erasing_takes_the_pair ... ok
+test brackets_close_themselves ... ok
+test only_in_code ... ok
+test words_that_go_on ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\columns.rs (target\release\build\notes-model/3804fb744daa730c\out\columns-3804fb744daa730c.exe)
+
+running 19 tests
+test a_button_sets_a_cell ... ok
+test a_form_makes_a_row_when_it_is_sent ... ok
+test a_bar_of_the_timeline_moves ... ok
+test a_formula_follows_its_cells ... ok
+test a_linked_database_shows_and_changes_the_other_one ... ok
+test a_new_formula_is_empty_and_a_wrong_one_does_not_break_the_table ... ok
+test a_group_has_parts ... ok
+test a_page_finds_its_entry ... ok
+test a_property_colours_the_rows ... ok
+test a_template_repeats ... ok
+test numbers_have_a_format ... ok
+test rows_in_a_circle_are_all_shown ... ok
+test dates_keep_their_time_when_the_day_moves ... ok
+test shelving_the_same_again_changes_nothing ... ok
+test relations_and_rollups_look_into_another_database ... ok
+test written_dates_are_read_back ... ok
+test rows_wait_for_each_other ... ok
+test rows_under_rows ... ok
+test the_other_side_of_a_relation ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\database.rs (target\release\build\notes-model/a07e7be1babee615\out\database-a07e7be1babee615.exe)
+
+running 32 tests
+test a_later_rule_stays_in_the_file ... ok
+test a_new_database_is_a_small_task_board ... ok
+test a_new_card_belongs_to_its_group ... ok
+test a_copied_column_has_options_of_its_own ... ok
+test as_plain_text ... ok
+test a_new_row_fits_the_filter ... ok
+test board_groups ... ok
+test a_type_can_be_changed_back ... ok
+test changing_a_type_keeps_what_fits ... ok
+test csv ... ok
+test days_run_over_the_ends_of_months ... ok
+test cells ... ok
+test formatted_text ... ok
+test dropping_a_card ... ok
+test groups_of_rules ... ok
+test hidden_columns_and_grouped_tables ... ok
+test new_types_read_text ... ok
+test filters ... ok
+test options ... ok
+test odd_actions_change_nothing ... ok
+test pasting_cells ... ok
+test pages_and_pictures ... ok
+test reading_repairs_and_keeps_what_it_does_not_know ... ok
+test properties ... ok
+test rows ... ok
+test sorting_puts_empty_cells_last ... ok
+test times_of_rows ... ok
+test the_calendar ... ok
+test totals ... ok
+test views_have_their_own_sorting_and_are_not_undone ... ok
+test templates_and_views ... ok
+test new_ids_do_not_count_up ... ok
+
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\export.rs (target\release\build\notes-model/a2ee687b24f237fb\out\export-a2ee687b24f237fb.exe)
+
+running 4 tests
+test names_of_files ... ok
+test markdown_and_back ... ok
+test html_and_back ... ok
+test a_zip_with_nested_pages_and_files ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\import.rs (target\release\build\notes-model/3271f26ad4eb0bac\out\import-3271f26ad4eb0bac.exe)
+
+running 23 tests
+test a_dropped_file_tells_what_it_is ... ok
+test any_html ... ok
+test any_markdown ... ok
+test bear_backup ... ok
+test blocks_of_a_page ... ok
+test bad_zips ... ok
+test database_as_csv ... ok
+test markdown ... ok
+test database_as_html ... ok
+test looks_and_links ... ok
+test own_pictures_as_icons ... ok
+test databases_that_only_show_their_first_rows ... ok
+test paths_outside_are_refused_and_named ... ok
+test nested_pages_files_and_links_between_them ... ok
+test rows_beside_a_page_of_the_same_name ... ok
+test obsidian_vault ... ok
+test stops_when_asked ... ok
+test what_has_no_block_stays_as_text_and_is_counted ... ok
+test what_notion_writes_over_several_lines ... ok
+test zips_in_zips ... ok
+test word_file ... ok
+test real_html_export ... ok
+test real_markdown_export ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests\library.rs (target\release\build\notes-model/19b95cb37d337e19\out\library-19b95cb37d337e19.exe)
+
+running 25 tests
+test a_moved_page_is_the_only_one_with_a_new_place ... ok
+test a_drop_goes_where_the_pointer_is ... ok
+test a_page_cannot_go_into_itself_or_the_trash ... ok
+test a_file_that_undo_can_bring_back_still_counts ... ok
+test favourites_leave_with_the_trash_and_come_back ... ok
+test deleting_the_current_page_shows_a_neighbour ... ok
+test an_unreadable_page_keeps_every_file ... ok
+test deleting_for_good_takes_only_that_page_and_its_nested_ones ... ok
+test lines_beside_the_tree_end_at_the_last_page ... ok
+test files_go_only_if_no_other_page_uses_them ... ok
+test ids_are_never_reused_and_files_are_adopted_once ... ok
+test many_pages_can_be_added_at_once ... ok
+test lists_of_version_03_keep_every_page_and_link ... ok
+test long_lines_are_cut_around_the_match ... ok
+test names_of_pages_are_safe_in_a_path_and_differ ... ok
+test nested_pages_show_under_open_ones ... ok
+test opening_a_branch_closes_the_others ... ok
+test pages_move_between_and_into_others ... ok
+test pages_from_another_device_find_their_place_and_parent ... ok
+test restoring_without_the_parent_goes_to_the_top ... ok
+test search_finds_titles_first_then_text ... ok
+test rows_of_a_database_stay_out_of_the_tree ... ok
+test the_list_survives_a_file_and_bad_edits ... ok
+test the_switcher_starts_with_the_page_before_this_one ... ok
+test trash_takes_nested_pages_along_and_gives_them_back ... ok
+
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\model.rs (target\release\build\notes-model/f5758dca4457671c\out\model-f5758dca4457671c.exe)
+
+running 36 tests
+test backspace_at_the_top_does_nothing ... ok
+test backspace_merges_into_a_list_item ... ok
+test backspace_first_removes_the_kind_then_merges ... ok
+test an_empty_or_broken_page_is_handled ... ok
+test backspace_never_merges_into_code ... ok
+test backspace_removes_a_divider_above ... ok
+test backspace_undoes_a_split ... ok
+test code_blocks_hold_plain_text ... ok
+test converting_a_selection_skips_dividers ... ok
+test enter_after_a_heading_gives_a_paragraph ... ok
+test deleting_everything_leaves_one_block ... ok
+test delete_at_the_end_pulls_the_next_block_up ... ok
+test enter_continues_a_todo_list_unticked ... ok
+test enter_in_code_adds_a_line ... ok
+test enter_inside_a_heading_gives_two_headings ... ok
+test enter_on_an_empty_list_item_leaves_the_list ... ok
+test enter_replaces_a_selection ... ok
+test enter_splits_and_keeps_styles ... ok
+test enter_twice_leaves_a_quote ... ok
+test moving_the_caret_starts_a_new_undo_step ... ok
+test pasted_lines_become_blocks ... ok
+test insert_and_remove_keep_styles ... ok
+test pasted_lines_stay_inside_code ... ok
+test runs_merge_and_cover_the_text ... ok
+test slash_divider_replaces_an_empty_block_only ... ok
+test slash_menu_is_one_undo_step ... ok
+test style_toggles_across_blocks ... ok
+test style_without_selection_waits_for_typing ... ok
+test styles_combine ... ok
+test typed_text_takes_the_style_before_it ... ok
+test typing_clears_redo ... ok
+test typing_moves_the_caret_by_bytes ... ok
+test typing_replaces_a_selection_across_blocks ... ok
+test undo_takes_back_one_word_at_a_time ... ok
+test undo_and_redo_are_exact ... ok
+test the_shared_page_loads_and_saves_unchanged ... ok
+
+test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests\rich.rs (target\release\build\notes-model/6afc5c5e845e299b\out\rich-6afc5c5e845e299b.exe)
+
+running 7 tests
+test files_by_name ... ok
+test equations_change_and_go ... ok
+test cards_by_address ... ok
+test equations_survive_saving ... ok
+test typed_equation_block ... ok
+test typed_equation_in_a_line ... ok
+test money_is_no_equation ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\shell.rs (target\release\build\notes-model/07d44fa00165a1d1\out\shell-07d44fa00165a1d1.exe)
+
+running 16 tests
+test closing_and_reopening ... ok
+test deleted_pages_leave_the_tabs ... ok
+test a_month_as_six_weeks ... ok
+test lists::a_new_comparison_keeps_a_value_it_can_use ... ok
+test days ... ok
+test lists::one_or_all_rules ... ok
+test lists::rules_look_at_the_page ... ok
+test lists::collections_keep_what_they_do_not_know ... ok
+test lists::sorts ... ok
+test lists::unfinished_and_unknown_rules_say_nothing ... ok
+test moving_keeps_the_same_tab_in_front ... ok
+test settings_survive_damage_and_newer_versions ... ok
+test stepping_goes_round ... ok
+test tabs_come_back_from_disk ... ok
+test tabs_open_beside_the_one_in_front ... ok
+test two_pages_beside_each_other ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\spaces.rs (target\release\build\notes-model/b0c198da0b4acceb\out\spaces-b0c198da0b4acceb.exe)
+
+running 7 tests
+test names_and_letters ... ok
+test lost_folders_come_back ... ok
+test ids_never_lead_out_of_the_folder ... ok
+test only_a_removed_one_can_be_forgotten ... ok
+test starts_with_the_first_one ... ok
+test survives_saving_with_what_is_unknown ... ok
+test recent_pages_with_the_open_one_first ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\table.rs (target\release\build\notes-model/9cf00d558be1d7c5\out\table-9cf00d558be1d7c5.exe)
+
+running 9 tests
+test copied_cells_can_be_pasted_again ... ok
+test a_new_table_is_three_by_three ... ok
+test nothing_happens_out_of_range_or_to_the_last_one ... ok
+test columns ... ok
+test pasting_grows_the_table ... ok
+test reading_repairs_and_keeps_what_it_does_not_know ... ok
+test spreadsheet_text ... ok
+test rows ... ok
+test typing_is_marked_as_typing ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests notes_model
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
