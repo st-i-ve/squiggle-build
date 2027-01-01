@@ -421,7 +421,17 @@ fn read_page(json: &str) -> Option<(Value, String)> {
 fn take_page(shell: &mut Shell, token: &str, batch: &[Incoming]) -> Option<()> {
     let [Incoming { key, was, now }] = batch else { return None };
     let (mine, _) = read_page(&shell.page_json(&key.id)?)?;
-    let new = rebase(Kind::Page, was.as_ref(), &mine, now)?;
+    let Some(new) = rebase(Kind::Page, was.as_ref(), &mine, now) else {
+        // The file is of an older version, whose blocks have no ids, and was only looked at since.
+        // Once it is saved as it is here, the next round finds the same in both.
+        let done = |result: Result<(), String>| {
+            let _ = slint::invoke_from_event_loop(move || {
+                crate::saved(result);
+            });
+        };
+        shell.write_again(&key.id, Box::new(done));
+        return None;
+    };
     put_page(shell, &key.id, &new, token)
 }
 

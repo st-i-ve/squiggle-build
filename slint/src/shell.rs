@@ -161,6 +161,14 @@ impl Shell {
         Some(notes_model::to_json(self.editor.page_doc(id)))
     }
 
+    /// Saves a page that is open as it is now, also if nobody changed it.
+    pub fn write_again(&mut self, uid: &str, done: Done) {
+        if let Some(id) = self.library.by_uid(uid) {
+            self.editor.write_again(id);
+            self.save(done);
+        }
+    }
+
     /// Takes over a version of a page that the editor has loaded. The caret stays where it is.
     /// Returns false if the page is not loaded; then its file has to be written instead.
     #[allow(dead_code)]
