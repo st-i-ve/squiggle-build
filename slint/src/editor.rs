@@ -517,6 +517,13 @@ impl Editor {
         Some(true)
     }
 
+    /// The page is saved again although nobody changed it.
+    pub fn write_again(&mut self, id: u32) {
+        if let Some(page) = self.pages.get_mut(&id).filter(|page| !page.locked) {
+            page.dirty = true;
+        }
+    }
+
     pub fn mark_edited(&mut self, id: u32) {
         if let Some(page) = self.pages.get_mut(&id)
             && !page.locked
