@@ -1,0 +1,12 @@
+code: True
+first PC: email robin@example.com, name robin, connected True, pages 1
+a wrong password makes no account: True
+second PC: email robin@example.com, pages 2, has what the first wrote: True
+joined in the dialog: email robin@example.com, connected True
+a wrong password shares nothing: There is no account yet
+shared: robin@example.com, here robin@example.com
+without the server the password stays: True
+a new PC with maple-river-9: let in False, name , pages 0
+a new PC with birch-lake-42: let in True, name Robin, pages 6
+devices: runnervm8z2it	reads and writes	used today; runnervm8z2it 2	reads and writes	used today; runnervm8z2it 3	reads and writes	used today
+done
