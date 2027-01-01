@@ -1,0 +1,49 @@
+// A newer version is there: the button in the header that changes to it. See src/update.rs.
+
+import { Motion, Theme } from "theme.slint";
+import { Icon } from "icons.slint";
+import { ShellIcons } from "shell-icons.slint";
+
+export global UpdateUi {
+    // The version that is downloaded and can start. "": none.
+    in property <string> ready;
+    callback install;
+}
+
+// Nothing at all until there is one.
+export component UpdateMark inherits Rectangle {
+    property <bool> there: UpdateUi.ready != "";
+    visible: root.there;
+    width: root.there ? name.preferred-width + 36px : 0px;
+    height: 26px;
+    border-radius: 13px;
+    background: Theme.accent;
+    opacity: area.has-hover ? 0.88 : 1;
+    animate opacity { duration: Theme.hover-in; easing: ease-out; }
+    transform-scale: area.pressed && !Motion.still ? 0.97 : 1;
+    animate transform-scale { duration: Theme.press; easing: Theme.ease; }
+    accessible-role: button;
+    accessible-label: "Restart to change to Squiggle " + UpdateUi.ready;
+    accessible-action-default => { UpdateUi.install(); }
+    Icon {
+        x: 9px;
+        y: 6px;
+        size: 14px;
+        source: ShellIcons.section[7];
+        tint: Theme.on-accent;
+    }
+    name := Text {
+        x: 27px;
+        y: (parent.height - self.height) / 2;
+        text: "Update to " + UpdateUi.ready;
+        font-size: 12px;
+        font-weight: 500;
+        color: Theme.on-accent;
+        accessible-role: none;
+    }
+    area := TouchArea {
+        enabled: root.there;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { UpdateUi.install(); }
+    }
+}

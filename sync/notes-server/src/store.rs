@@ -6,9 +6,12 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use notes_sync::proto::{By, Change, Changes, Found, Hello, Item, Key, Kind, PageMeta, Past, Put, PutReply};
+use notes_sync::proto::{
+    By, Change, Changes, Found, Hello, Item, Key, Kind, PageMeta, Past, Put, PutReply, Sent, Taken,
+    Wanted,
+};
 use notes_sync::{files, is_uid, new_uid, plain};
-use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
 
 const DAY: i64 = 24 * 60 * 60;
@@ -20,6 +23,9 @@ const KEEP_ALL: i64 = 90 * DAY;
 const GONE_AFTER: i64 = 30 * DAY;
 const MOST_CHANGES: i64 = 1000;
 const MOST_FOUND: usize = 50;
+/// Pages and records in one request, and about how much of them in one answer.
+const MOST_AT_ONCE: usize = 200;
+const MOST_ANSWERED: usize = 4 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
@@ -206,6 +212,7 @@ impl Store {
             read_only: device.read_only,
             max_page: self.limits.page,
             max_file: self.limits.file,
+            batch: MOST_AT_ONCE,
         }
     }
 
@@ -256,76 +263,69 @@ impl Store {
     }
 
     pub fn put(&mut self, device: &Device, key: &Key, put: &Put) -> Result<PutReply, Bad> {
+        let one = [Sent { kind: key.kind, id: key.id.clone(), put: put.clone() }];
+        let mut replies = self.put_each(device, &one)?;
+        replies.pop().unwrap_or_else(|| Err(Bad::Broken("no answer".into())))
+    }
+
+    /// In this order, and all in one go: if the disk fails, none of them is there.
+    pub fn put_all(&mut self, device: &Device, sent: &[Sent]) -> Result<Vec<Taken>, Bad> {
+        if sent.len() > MOST_AT_ONCE {
+            return Err(Bad::Request("These are too many at once".into()));
+        }
+        let replies = self.put_each(device, sent)?.into_iter().map(|reply| match reply {
+            Ok(PutReply::Accepted(version)) => Taken::Accepted(version),
+            Ok(PutReply::Stale(version)) => Taken::Stale(version),
+            Err(bad) => Taken::Refused(bad.to_string()),
+        });
+        Ok(replies.collect())
+    }
+
+    /// The inner error is about one of them only, which then changed nothing.
+    fn put_each(
+        &mut self,
+        device: &Device,
+        sent: &[Sent],
+    ) -> Result<Vec<Result<PutReply, Bad>>, Bad> {
         if device.read_only {
             return Err(Bad::ReadOnly);
         }
-        if put.server != self.server {
+        if sent.iter().any(|sent| sent.put.server != self.server) {
             return Err(Bad::OtherServer);
         }
-        check_value(key.kind, &put.value)?;
-        let good = |text: &str| !text.contains(char::is_control) && text.chars().count() <= 60;
-        if !is_uid(&key.id) || !is_uid(&put.push) || !good(&put.via) {
-            return Err(Bad::Request("This is not a page id".into()));
-        }
-        let value = put.value.to_string();
-        if value.len() as u64 > self.limits.page {
-            return Err(Bad::TooBig("This page is too big for the server".into()));
-        }
-
+        let most = self.limits.page;
         let change = self.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let known: Option<i64> = change
-            .query_row("SELECT version FROM pushes WHERE push = ?1", [&put.push], |r| r.get(0))
-            .optional()?;
-        if let Some(version) = known {
-            return Ok(PutReply::Accepted(version as u64));
-        }
-        let name = key.kind.name();
-        let old: Option<(i64, String, String, String, i64)> = change
-            .query_row(
-                "SELECT version, value, device, via, at FROM items WHERE kind = ?1 AND id = ?2",
-                params![name, key.id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-            )
-            .optional()?;
-        let version = old.as_ref().map_or(0, |old| old.0);
-        if version as u64 != put.base {
-            return Ok(PutReply::Stale(version as u64));
-        }
-
-        let at = now();
-        if let Some((_, text, by, via, when)) = &old {
-            let kept: Option<i64> = change.query_row(
-                "SELECT max(at) FROM history WHERE kind = ?1 AND id = ?2",
-                params![name, key.id],
-                |r| r.get(0),
-            )?;
-            // Losing a good part of a page may be a mistake, whoever did it.
-            let shrank = value.len() + text.len() / 10 + 100 < text.len();
-            let keep = *by != device.name
-                || *via != put.via
-                || put.via != "app"
-                || shrank
-                || kept.is_none_or(|kept| when - kept >= KEEP_EVERY);
-            if keep {
-                change.execute(
-                    "INSERT OR REPLACE INTO history (kind, id, version, value, device, via, at)
-                     SELECT kind, id, version, value, device, via, at FROM items
-                     WHERE kind = ?1 AND id = ?2",
-                    params![name, key.id],
-                )?;
+        let mut replies = Vec::with_capacity(sent.len());
+        for Sent { kind, id, put } in sent {
+            let key = Key { kind: *kind, id: id.clone() };
+            match put_one(&change, device, &key, put, most) {
+                Err(bad @ Bad::Broken(_)) => return Err(bad),
+                reply => replies.push(reply),
             }
         }
-        change.execute(
-            "INSERT OR REPLACE INTO items (kind, id, version, seq, value, device, via, at)
-             VALUES (?1, ?2, ?3, (SELECT coalesce(max(seq), 0) + 1 FROM items), ?4, ?5, ?6, ?7)",
-            params![name, key.id, version + 1, value, device.name, put.via, at],
-        )?;
-        change.execute(
-            "INSERT INTO pushes (push, version) VALUES (?1, ?2)",
-            params![put.push, version + 1],
-        )?;
         change.commit()?;
-        Ok(PutReply::Accepted(version as u64 + 1))
+        Ok(replies)
+    }
+
+    /// The newest versions, as many as fit into one answer, but at least one.
+    pub fn get_all(&self, wanted: &[Wanted]) -> Result<Vec<Option<Item>>, Bad> {
+        let mut query = self.db.prepare_cached(
+            "SELECT version, value, device, via, at, length(CAST(value AS BLOB)) FROM items
+             WHERE kind = ?1 AND id = ?2",
+        )?;
+        let mut items = Vec::new();
+        let mut size = 0;
+        for Wanted { kind, id } in wanted.iter().take(MOST_AT_ONCE) {
+            let found = query
+                .query_row(params![kind.name(), id], |row| Ok((read_item(row)?, number(row, 5)?)))
+                .optional()?;
+            size += found.as_ref().map_or(0, |(_, size)| *size as usize);
+            if size > MOST_ANSWERED && !items.is_empty() {
+                break;
+            }
+            items.push(found.map(|(item, _)| item));
+        }
+        Ok(items)
     }
 
     /// Newest first, with the current one on top.
@@ -563,6 +563,78 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// Everything that can be wrong with it is found before anything is written.
+fn put_one(
+    change: &Transaction,
+    device: &Device,
+    key: &Key,
+    put: &Put,
+    most: u64,
+) -> Result<PutReply, Bad> {
+    check_value(key.kind, &put.value)?;
+    let good = |text: &str| !text.contains(char::is_control) && text.chars().count() <= 60;
+    if !is_uid(&key.id) || !is_uid(&put.push) || !good(&put.via) {
+        return Err(Bad::Request("This is not a page id".into()));
+    }
+    let value = put.value.to_string();
+    if value.len() as u64 > most {
+        return Err(Bad::TooBig("This page is too big for the server".into()));
+    }
+
+    let known: Option<i64> = change
+        .query_row("SELECT version FROM pushes WHERE push = ?1", [&put.push], |r| r.get(0))
+        .optional()?;
+    if let Some(version) = known {
+        return Ok(PutReply::Accepted(version as u64));
+    }
+    let name = key.kind.name();
+    let old: Option<(i64, String, String, String, i64)> = change
+        .query_row(
+            "SELECT version, value, device, via, at FROM items WHERE kind = ?1 AND id = ?2",
+            params![name, key.id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .optional()?;
+    let version = old.as_ref().map_or(0, |old| old.0);
+    if version as u64 != put.base {
+        return Ok(PutReply::Stale(version as u64));
+    }
+
+    let at = now();
+    if let Some((_, text, by, via, when)) = &old {
+        let kept: Option<i64> = change.query_row(
+            "SELECT max(at) FROM history WHERE kind = ?1 AND id = ?2",
+            params![name, key.id],
+            |r| r.get(0),
+        )?;
+        // Losing a good part of a page may be a mistake, whoever did it.
+        let shrank = value.len() + text.len() / 10 + 100 < text.len();
+        let keep = *by != device.name
+            || *via != put.via
+            || put.via != "app"
+            || shrank
+            || kept.is_none_or(|kept| when - kept >= KEEP_EVERY);
+        if keep {
+            change.execute(
+                "INSERT OR REPLACE INTO history (kind, id, version, value, device, via, at)
+                 SELECT kind, id, version, value, device, via, at FROM items
+                 WHERE kind = ?1 AND id = ?2",
+                params![name, key.id],
+            )?;
+        }
+    }
+    change.execute(
+        "INSERT OR REPLACE INTO items (kind, id, version, seq, value, device, via, at)
+         VALUES (?1, ?2, ?3, (SELECT coalesce(max(seq), 0) + 1 FROM items), ?4, ?5, ?6, ?7)",
+        params![name, key.id, version + 1, value, device.name, put.via, at],
+    )?;
+    change.execute(
+        "INSERT INTO pushes (push, version) VALUES (?1, ?2)",
+        params![put.push, version + 1],
+    )?;
+    Ok(PutReply::Accepted(version as u64 + 1))
 }
 
 pub fn not_a_file() -> Bad {

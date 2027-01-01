@@ -8,11 +8,11 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::ProcessStatus::{
     GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
 };
-use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW, RegSetKeyValueW};
 use windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
 use windows::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentProcessId, GetProcessTimes, OpenProcess,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_VM_READ, WaitForSingleObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
@@ -96,6 +96,53 @@ pub fn tree_memory_mb() -> Option<(f64, usize)> {
         }
     }
     Some((bytes as f64 / (1024.0 * 1024.0), tree.len()))
+}
+
+/// Waits until a process is gone, but not for ever.
+pub fn wait_for_end(id: u32) {
+    // SAFETY: the handle is used here only, and closed.
+    unsafe {
+        if let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE, false, id) {
+            let _ = WaitForSingleObject(process, 20_000);
+            let _ = CloseHandle(process);
+        }
+    }
+}
+
+/// Windows' list of programs says which version is there, if the installer put this one there.
+pub fn set_installed_version(exe: &std::path::Path, version: &str) {
+    let key = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Squiggle");
+    let mut place = [0u16; 1024];
+    let mut size = size_of_val(&place) as u32;
+    // SAFETY: Windows writes at most `size` bytes to `place`, and both texts end in a zero.
+    let asked = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key,
+            w!("InstallLocation"),
+            RRF_RT_REG_SZ,
+            None,
+            Some(place.as_mut_ptr().cast()),
+            Some(&raw mut size),
+        )
+    };
+    let place = String::from_utf16_lossy(&place[..(size as usize / 2).min(place.len())]);
+    let here = exe.parent().map(|folder| folder.to_string_lossy().to_lowercase());
+    if asked.is_err() || here != Some(place.trim_end_matches(['\0', '\\']).to_lowercase()) {
+        return;
+    }
+    let text: Vec<u16> = version.encode_utf16().chain([0]).collect();
+    // SAFETY: the size is that of `text`, which ends in a zero.
+    let _ = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            key,
+            w!("DisplayVersion"),
+            REG_SZ.0,
+            Some(text.as_ptr().cast()),
+            size_of_val(text.as_slice()) as u32,
+        )
+    };
 }
 
 /// Windows' "Animation effects" switch, turned off.

@@ -261,6 +261,19 @@ fn go(id: &str) {
     });
 }
 
+/// The same workspace in a new process, which waits until this one has ended.
+pub fn again(exe: &Path) -> io::Result<Command> {
+    let mut command = Command::new(exe);
+    command.args(["--after", &std::process::id().to_string()]);
+    if let Some(id) = HERE.get() {
+        command.args(["--space", id]);
+    }
+    if let Some(renderer) = RENDERER.get() {
+        command.args(["--renderer", renderer]);
+    }
+    Ok(command)
+}
+
 /// Starts the other window and waits until it is there.
 fn start(id: &str, handed: &str) -> Result<(), String> {
     let mut command = Command::new(std::env::current_exe().map_err(|error| error.to_string())?);

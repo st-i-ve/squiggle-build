@@ -738,3 +738,75 @@ fn a_dropped_file_tells_what_it_is() {
     assert_eq!(guess(std::path::Path::new("Notes.MD")), Some(Kind::Markdown));
     assert_eq!(guess(std::path::Path::new("setup.exe")), None);
 }
+
+/// The form Notion writes since 2026: a database is a link to its CSV with the first rows below,
+/// a callout is an `aside`, and an emoji is an attribute.
+#[test]
+fn databases_that_only_show_their_first_rows() {
+    let first_rows = "<br/><div style=\"font-size:0.7em\"><b>Preview</b><br/>1 of 3<table><tbody style=\"font-size:0.7em\">\
+        <tr><th>Name</th><th>Status</th></tr><tr><td>First</td><td>Done</td></tr></tbody></table><br/></div>";
+    let view = |address: &str| {
+        format!(
+            "<div id=\"x\" class=\"collection-content\"><h4 class=\"collection-title\">Tasks</h4>\
+             <a href=\"{address}\"><code>Tasks</code></a>{first_rows}</div>"
+        )
+    };
+    let props = |status: &str, color: &str| {
+        format!(
+            "<table class=\"properties\"><tbody><tr class=\"property-row property-row-status\"><th>Status</th><td>\
+             <span class=\"status-value select-value-color-{color}\"><div class=\"status-dot\"></div>{status}</span></td></tr>\
+             <tr class=\"property-row property-row-checkbox\"><th>Ok</th><td><input class=\"checkbox checkbox-on\"/></td></tr>\
+             </tbody></table>"
+        )
+    };
+    let icon = "<div class=\"page-header-icon undefined\"><span class=\"icon\" data-emoji=\"🎓\"></span></div>";
+    let callout = "<aside class=\"block-color-gray_background callout\" data-notion-callout=\"\"><div style=\"font-size:1.5em\">\
+        <span class=\"icon\" data-emoji=\"💡\"></span></div><div style=\"width:100%\"><p>One<br/>two</p><ul><li>in</li></ul></div></aside>";
+    let csv = "\u{feff}Name,Status,Ok\nFirst,Done,Yes\nSecond,Open,Yes\nThird,Open,No\n";
+    let files = [
+        // A database with a page of its own, whose rows are in a folder without the id.
+        (
+            format!("Tasks {}.html", ID[0]),
+            page(ID[0], "Tasks", "", &format!("<a href=\"Tasks%20{}_all.csv\"><code>Tasks</code></a>{first_rows}", ID[0])),
+        ),
+        (format!("Tasks {}_all.csv", ID[0]), csv.into()),
+        (
+            format!("Tasks/First {}.html", ID[1]),
+            page(ID[1], "First", &(icon.to_string() + &props("Done", "green")), &view(&format!("../Tasks%20{}.html", ID[0]))),
+        ),
+        (format!("Tasks/Second {}.html", ID[2]), page(ID[2], "Second", &props("Open", "red"), "")),
+        // One inside another page.
+        (
+            format!("Home {}.html", ID[3]),
+            page(ID[3], "Home", "", &format!("<p>Before</p>{}{callout}", view(&format!("Home/Plans%20{}_all.csv", ID[4])))),
+        ),
+        (format!("Home/Plans {}_all.csv", ID[4]), "\u{feff}Name,Status\nTrip,Open\n".into()),
+        (
+            format!("Home/Plans/Trip {}.html", ID[5]),
+            page(ID[5], "Trip", "<table class=\"properties\"><tbody></tbody></table>", "<p>Far</p>"),
+        ),
+    ];
+    let files: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    let plan = plan(&files);
+    assert_eq!((plan.counts.databases, plan.counts.plain_rows), (2, 1));
+    let tasks = json(&plan, "Tasks");
+    assert_eq!(lines(&tasks), ["0 database"]);
+    let data = &tasks["blocks"][0]["data"];
+    assert_eq!(data["rows"].as_array().unwrap().len(), 3);
+    assert_eq!((kind(data, "Status"), kind(data, "Ok")), ("status", "checkbox"));
+    assert_eq!((cell(data, 0, "Ok"), cell(data, 2, "Name")), (&true.into(), &"Third".into()));
+    let at = |title: &str| plan.pages.iter().find(|page| page.title == title).unwrap();
+    assert_eq!(data["rows"][0]["page"], *at("First").uid);
+    assert!(data["rows"][1]["page"].is_null());
+    assert_eq!(at("First").parent.as_ref(), Some(&at("Tasks").uid));
+    assert_eq!(at("First").icon.as_deref(), Some("🎓"));
+    // A view of a database that is elsewhere leads there.
+    let first = json(&plan, "First");
+    assert_eq!(lines(&first), ["0 page"]);
+    assert_eq!(first["blocks"][0]["data"]["page"], *at("Tasks").uid);
+    let home = json(&plan, "Home");
+    assert_eq!(lines(&home), ["0 p Before", "0 database", "0 callout One\ntwo", "1 bullet in"]);
+    assert_eq!(home["blocks"][2]["data"]["icon"], "lightbulb");
+    assert_eq!(home["blocks"][1]["data"]["rows"][0]["page"], *at("Trip").uid);
+    assert_eq!(at("Trip").parent.as_ref(), Some(&at("Home").uid));
+}

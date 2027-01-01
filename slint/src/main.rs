@@ -42,6 +42,7 @@ mod store;
 mod sync;
 mod table;
 mod unsplash;
+mod update;
 mod welcome;
 mod win;
 mod workspace;
@@ -103,6 +104,14 @@ struct Args {
     space: Option<String>,
     /// Another window started this one and waits for it: see spaces.rs.
     handed: bool,
+    /// Import this file without a window: see import.rs.
+    import: Option<PathBuf>,
+    into: Option<PathBuf>,
+    replaces: Option<String>,
+    /// The version before this one, which ends now: see update.rs.
+    after: Option<u32>,
+    /// Change to a newer version at once.
+    update: bool,
 }
 
 fn main() {
@@ -110,6 +119,24 @@ fn main() {
         Ok(args) => args,
         Err(_) => std::process::exit(2),
     };
+    if let Some(file) = args.import.clone() {
+        // Deeply nested pages are read with nested calls.
+        let (into, replaces) = (args.into, args.replaces);
+        let job = move || import::without_window(&file, into, replaces.as_deref());
+        let result = std::thread::Builder::new().stack_size(32 << 20).spawn(job).map(|thread| thread.join());
+        let result = match result {
+            Ok(Ok(result)) => result,
+            _ => Err("the import stopped".into()),
+        };
+        spaces::tell(&match &result {
+            Ok(text) => format!("imported\n{text}"),
+            Err(text) => format!("failed: {text}"),
+        });
+        std::process::exit(i32::from(result.is_err()));
+    }
+    if let Some(id) = args.after {
+        win::wait_for_end(id);
+    }
     if let Some(out) = &args.bench {
         bench::arm(out.clone(), args.renderer.clone());
     }
@@ -139,7 +166,7 @@ fn restart_on_cpu() {
 }
 
 fn parse_args() -> Result<Args, String> {
-    let mut args = Args { bench: None, renderer: "skia-opengl".into(), space: None, handed: false };
+    let mut args = Args { bench: None, renderer: "skia-opengl".into(), space: None, handed: false, import: None, into: None, replaces: None, after: None, update: false };
     let mut rest = std::env::args_os().skip(1);
     while let Some(arg) = rest.next() {
         let value = rest.next().ok_or("missing value")?;
@@ -155,6 +182,11 @@ fn parse_args() -> Result<Args, String> {
             }
             Some("--space") => args.space = Some(value.to_string_lossy().into_owned()),
             Some("--handed") => args.handed = true,
+            Some("--import") => args.import = Some(value.into()),
+            Some("--into") => args.into = Some(value.into()),
+            Some("--after") => args.after = value.to_str().and_then(|id| id.parse().ok()),
+            Some("--update") => args.update = true,
+            Some("--replaces") => args.replaces = Some(value.to_string_lossy().into_owned()),
             _ => return Err("unknown argument".into()),
         }
     }
@@ -202,6 +234,9 @@ fn run(args: &Args) -> Result<(), Box<dyn std::error::Error>> {
     WAITING.set(Some((found, notes_model::from_json(PAGE)?)));
 
     connect(&app);
+    if args.bench.is_none() {
+        update::start(&app, args.after.is_some(), args.update);
+    }
     CARET_TIMER.with(|timer| {
         timer.start(TimerMode::Repeated, BLINK, || {
             with_app(|app| app.set_caret_on(!app.get_caret_on()));
@@ -238,6 +273,7 @@ fn open_notes() {
     }
     Timer::single_shot(WARM_UP, read_for_search);
     with_app(|app| app.set_status(message.into()));
+    update::opened();
 }
 
 /// The storage folder, before and after the notes are open.
