@@ -200,10 +200,6 @@ b.quit()
 # ---- a browser that logs in ----
 
 
-def login_set(name, password):
-    subprocess.run([binary, "--data", data, "login", "set", name], input=f"{password}\n{password}\n", check=True, text=True)
-
-
 def connected():
     """The devices that may connect, by name."""
     lines = subprocess.run([binary, "--data", data, "token", "list"], check=True, capture_output=True, text=True).stdout.splitlines()
@@ -232,20 +228,21 @@ def press_log_in(name, password):
     keys(name, Keys.TAB, password, Keys.ENTER)
 
 
-login_set("Robin", "a long password")
+maker = os.path.join(os.path.dirname(binary), "examples", "account")
+subprocess.run([maker, "127.0.0.1:8484", "robin@example.com", first, "Robin"], input="a long password\n", check=True, text=True)
 before = titles(chrome_files)
 chrome = webdriver.Chrome(options=options)
 chrome.set_script_timeout(30)
 chrome.get(address)
 time.sleep(6)
 picture("login")
-press_log_in("robin", "not the password")
+press_log_in("robin@example.com", "not the password")
 time.sleep(3)
 picture("login-wrong")
 check("a wrong password stays outside", "/notes-speedtest-slint/account.json" not in all_files() and len(connected()) == 2)
 chrome.refresh()
 time.sleep(6)
-press_log_in("robin", "a long password")
+press_log_in(" Robin@example.com", "a long password")
 inside = until(lambda: all_files().get("/notes-speedtest-slint/account.json"))
 check("the right one lets in", inside, inside or "")
 time.sleep(4)
