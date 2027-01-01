@@ -1,0 +1,11 @@
+notes-server 0.4.0
+Created symlink /etc/systemd/system/multi-user.target.wants/notes-server.service → /etc/systemd/system/notes-server.service.
+
+The server runs. In Squiggle, choose "I have a server: log in" and enter:
+  Server address: 127.0.0.1:8484
+  Code:           DBAL-W4C8-WAHK
+{"ok":true,"version":"0.4.0"}
+active
+notes 700 /var/lib/notes
+There is a server on this machine already. README.md says how to update it
+setup ok
