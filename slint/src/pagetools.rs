@@ -8,7 +8,6 @@ use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use notes_model::database::compute;
@@ -19,8 +18,8 @@ use notes_model::outline::Counts;
 use notes_model::Sel;
 use serde_json::{Value, json};
 use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
-use windows::Win32::System::SystemInformation::{GetLocalTime, GetSystemTime};
 
+use crate::os::{Line, line};
 use crate::cover;
 use crate::editor::PageName;
 use crate::shell::Shell;
@@ -92,7 +91,7 @@ struct Find {
 struct State {
     models: Models,
     index: Arc<PageIndex>,
-    jobs: Option<Sender<Job>>,
+    jobs: Option<Line<Job>>,
     find: Find,
     typed_tag: String,
     /// The tag whose page is open.
@@ -151,7 +150,7 @@ fn state<R>(f: impl FnOnce(&mut State) -> R) -> R {
 
 /// Milliseconds since 1970.
 pub fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_millis() as u64)
+    crate::os::since_1970().as_millis() as u64
 }
 
 /// Days since 1970 to year, month and day.
@@ -172,19 +171,7 @@ pub fn clock_offset() -> i64 {
     if let Some(known) = CLOCK.get() {
         return known;
     }
-    // SAFETY: neither has arguments or can fail.
-    let (local, world) = unsafe { (GetLocalTime(), GetSystemTime()) };
-    let minutes = |day: u16, hour: u16, minute: u16| {
-        i64::from(day) * 1440 + i64::from(hour) * 60 + i64::from(minute)
-    };
-    let mut apart = minutes(0, local.wHour, local.wMinute) - minutes(0, world.wHour, world.wMinute);
-    if local.wDay != world.wDay {
-        // One of them is a day ahead. It is the later one, and at a month's end day 1.
-        let ahead = local.wDay == world.wDay + 1 || (local.wDay == 1 && world.wDay > 27);
-        apart += if ahead { 1440 } else { -1440 };
-    }
-    // Zones differ by quarters of an hour; the two calls may lie on both sides of a minute.
-    let offset = (apart as f64 / 15.0).round() as i64 * 15 * 60_000;
+    let offset = crate::win::minutes_ahead() * 60_000;
     CLOCK.set(Some(offset));
     offset
 }
@@ -261,12 +248,11 @@ fn read_entry(folder: &Path, uid: &str) -> Option<Entry> {
     Some(entry)
 }
 
-fn keep_index(jobs: &Receiver<Job>) {
+fn keep_index() -> Line<Job> {
     let mut index: Arc<PageIndex> = Arc::default();
-    while let Ok(job) = jobs.recv() {
-        let mut next = Some(job);
+    line(move |all| {
         let own = Arc::make_mut(&mut index);
-        while let Some(job) = next {
+        for job in all {
             match job {
                 Job::Read(folder, uids, all) => {
                     for uid in uids {
@@ -291,7 +277,6 @@ fn keep_index(jobs: &Receiver<Job>) {
                     }
                 }
             }
-            next = jobs.try_recv().ok();
         }
         let ready = index.clone();
         let _ = slint::invoke_from_event_loop(move || {
@@ -311,13 +296,13 @@ fn keep_index(jobs: &Receiver<Job>) {
             update();
             crate::workspace::list::refresh();
         });
-    }
+    })
 }
 
 fn send(job: Job) {
     state(|s| {
         if let Some(jobs) = &s.jobs {
-            let _ = jobs.send(job);
+            jobs.send(job);
         }
     });
 }
@@ -381,8 +366,7 @@ pub fn opened() {
         let uids = shell.library().pages().iter().map(|page| page.uid.clone()).collect();
         Some((folder, uids))
     });
-    let (jobs, work) = channel();
-    std::thread::spawn(move || keep_index(&work));
+    let jobs = keep_index();
     state(|s| s.jobs = Some(jobs));
     if let Some((folder, uids)) = start.flatten() {
         send(Job::Read(folder, uids, true));
@@ -1160,7 +1144,7 @@ pub fn act(name: &str, a: i32, b: i32, text: &str) {
                 Some(cover.get("by-url")?.as_str()?.to_string())
             });
             if let Some(url) = url.flatten().filter(|url| url.starts_with("https://unsplash.com/")) {
-                std::thread::spawn(move || crate::media::open_address(&url));
+                crate::os::thread::spawn(move || crate::media::open_address(&url));
             }
         }
 
@@ -1261,7 +1245,7 @@ pub fn act(name: &str, a: i32, b: i32, text: &str) {
         "note-visit" => {
             let url = crate::with_app(|app| app.global::<PageTools>().get_note_text());
             if let Some(url) = url {
-                std::thread::spawn(move || crate::media::open_address(&url));
+                crate::os::thread::spawn(move || crate::media::open_address(&url));
             }
         }
 
@@ -1333,7 +1317,7 @@ fn find_own_pictures() {
         return;
     }
     crate::with_app(|app| app.global::<PageTools>().set_own_loading(known.is_empty()));
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let mut files: Vec<(SystemTime, PathBuf)> = std::fs::read_dir(&folder)
             .into_iter()
             .flatten()
@@ -1373,7 +1357,7 @@ fn choose_cover() {
     };
     let page = page_now();
     let owner = crate::media::front_window();
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let Some(from) = crate::media::choose(owner, true) else { return };
         let tell = |text: &'static str| {
             let _ = slint::invoke_from_event_loop(move || say(text));

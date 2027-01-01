@@ -127,7 +127,7 @@ fn prepare(slide: usize) {
         (scene::slide(artist, canvas, files.as_deref(), &area), paper)
     });
     let Some((items, paper)) = made else { return };
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let buffer = picture(&items, area, size.0, size.1, Some(paper));
         let _ = slint::invoke_from_event_loop(move || {
             let shown = SHOW.with_borrow_mut(|show| {

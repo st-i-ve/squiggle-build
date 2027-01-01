@@ -103,7 +103,7 @@ pub fn set_key(typed: &str) {
 }
 
 pub fn register() {
-    std::thread::spawn(|| media::open_address("https://unsplash.com/oauth/applications"));
+    crate::os::thread::spawn(|| media::open_address("https://unsplash.com/oauth/applications"));
 }
 
 /// Without words: the photos Unsplash shows on its first page.
@@ -130,7 +130,7 @@ pub fn more() {
         let words = escape(&words);
         format!("{API}search/photos?query={words}&orientation=landscape&per_page={PAGE}&page={page}")
     };
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let found = ask(&address, &key).map(|answer| photos(&answer));
         let _ = slint::invoke_from_event_loop(move || arrived(number, page, found));
     });
@@ -165,7 +165,7 @@ fn arrived(number: u32, page: usize, found: Result<Vec<Photo>, String>) {
     for line in 0..LINES {
         let small: Vec<(usize, String)> =
             small.iter().cloned().enumerate().skip(line).step_by(LINES).collect();
-        std::thread::spawn(move || {
+        crate::os::thread::spawn(move || {
             for (at, address) in small {
                 let Some(pixels) = fetch_small(&address) else { continue };
                 let _ = slint::invoke_from_event_loop(move || {
@@ -195,7 +195,7 @@ pub fn pick(at: usize) {
     }
     show("");
     let (key, page) = (key(), pagetools::page_now());
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let kept = keep(&photo, &folder);
         if kept.is_ok() && photo.used.starts_with(API) {
             let _ = ask(&photo.used, &key);

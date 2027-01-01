@@ -138,7 +138,7 @@ pub fn picture_of_page(name: String, done: impl FnOnce(String, Option<Image>) + 
         let items = scene::scene(artist, canvas, files.as_deref(), &|_| false);
         Some((items, area, artist.palette.paper))
     });
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let painted = made.map(|(items, area, paper)| picture(&items, area, 1600.0, 900.0, Some(paper)));
         let _ = slint::invoke_from_event_loop(move || {
             done(name, painted.map(image));
@@ -171,8 +171,8 @@ fn export_board() {
         return;
     };
     let owner = media::front_window();
-    std::thread::spawn(move || {
-        let Some(path) = export::ask_where(owner, &name) else { return };
+    crate::os::thread::spawn(move || {
+        let Some(path) = crate::dialogs::save_drawing(owner, &name) else { return };
         let svg = path.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("svg"));
         let bytes = if svg {
             Some(export::svg(&items, area, Some(paper)).into_bytes())

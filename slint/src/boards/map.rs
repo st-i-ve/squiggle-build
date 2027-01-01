@@ -91,7 +91,7 @@ fn redraw() {
         with_more(|more| more.set_map(slint::Image::default()));
         return;
     };
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let buffer = picture(&items, area, 2.0 * SIZE.0, 2.0 * SIZE.1, None);
         let _ = slint::invoke_from_event_loop(move || {
             AREA.set(area);

@@ -5,13 +5,14 @@
 //!
 //! NAME: skia-opengl (the default), skia (Direct3D 12), skia-software, femtovg or software.
 
-#![windows_subsystem = "windows"]
+#![cfg_attr(windows, windows_subsystem = "windows")]
 // The report in bench.rs is one large json! call.
 #![recursion_limit = "256"]
 
 mod bench;
 mod boards;
 mod canvas;
+#[cfg_attr(target_family = "wasm", path = "web/clipboard.rs")]
 mod clipboard;
 mod cover;
 mod database;
@@ -23,6 +24,7 @@ mod entry;
 mod extend;
 mod frame;
 mod icon;
+#[cfg_attr(target_family = "wasm", path = "web/dialogs.rs")]
 mod dialogs;
 mod export;
 mod import;
@@ -33,19 +35,28 @@ mod paper;
 mod menu;
 mod page_icon;
 mod pagetools;
+#[cfg_attr(target_family = "wasm", path = "web/player.rs")]
 mod player;
+#[cfg_attr(target_family = "wasm", path = "web/printing.rs")]
 mod printing;
 mod shell;
 mod spaces;
+#[cfg_attr(target_family = "wasm", path = "web/spelling.rs")]
 mod spelling;
 mod store;
+#[cfg_attr(target_family = "wasm", path = "web/sync.rs")]
 mod sync;
 mod table;
+#[cfg_attr(target_family = "wasm", path = "web/unsplash.rs")]
 mod unsplash;
+#[cfg_attr(target_family = "wasm", path = "web/update.rs")]
 mod update;
 mod welcome;
+#[cfg_attr(target_family = "wasm", path = "web/win.rs")]
 mod win;
 mod workspace;
+
+pub use notes_model::os;
 
 mod ui {
     slint::include_modules!();
@@ -54,9 +65,10 @@ mod ui {
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use winit::platform::windows::WindowAttributesExtWindows;
+use os::Instant;
+
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 use notes_model::clip::blocks_from_json;
 use notes_model::library::PageText;
@@ -115,6 +127,7 @@ struct Args {
 }
 
 fn main() {
+    win::begin();
     let args = match parse_args() {
         Ok(args) => args,
         Err(_) => std::process::exit(2),
@@ -123,11 +136,10 @@ fn main() {
         // Deeply nested pages are read with nested calls.
         let (into, replaces) = (args.into, args.replaces);
         let job = move || import::without_window(&file, into, replaces.as_deref());
-        let result = std::thread::Builder::new().stack_size(32 << 20).spawn(job).map(|thread| thread.join());
-        let result = match result {
-            Ok(Ok(result)) => result,
-            _ => Err("the import stopped".into()),
-        };
+        let (tell, told) = channel();
+        let job = move || drop(tell.send(job()));
+        let _ = os::thread::Builder::new().stack_size(32 << 20).spawn(job);
+        let result = told.recv().unwrap_or_else(|_| Err("the import stopped".into()));
         spaces::tell(&match &result {
             Ok(text) => format!("imported\n{text}"),
             Err(text) => format!("failed: {text}"),
@@ -140,7 +152,12 @@ fn main() {
     if let Some(out) = &args.bench {
         bench::arm(out.clone(), args.renderer.clone());
     }
-    if let Err(error) = run(&args) {
+    let result = run(&args);
+    if win::in_browser() {
+        // It goes on by itself from here.
+        return;
+    }
+    if let Err(error) = result {
         bench::fail(&format!("the window could not start: {error}"));
         if args.bench.is_none() && !args.handed && ["skia", "skia-opengl"].contains(&args.renderer.as_str()) {
             restart_on_cpu();
@@ -167,6 +184,10 @@ fn restart_on_cpu() {
 
 fn parse_args() -> Result<Args, String> {
     let mut args = Args { bench: None, renderer: "skia-opengl".into(), space: None, handed: false, import: None, into: None, replaces: None, after: None, update: false };
+    if win::in_browser() {
+        args.renderer = "femtovg".into();
+        args.bench = win::asked_for("bench").then(|| "report".into());
+    }
     let mut rest = std::env::args_os().skip(1);
     while let Some(arg) = rest.next() {
         let value = rest.next().ok_or("missing value")?;
@@ -205,10 +226,7 @@ fn run(args: &Args) -> Result<(), Box<dyn std::error::Error>> {
         .backend_name("winit".into())
         .renderer_name(renderer.into())
         .with_winit_window_attributes_hook(|attributes| {
-            attributes
-                .with_theme(workspace::settings::title_bar())
-                .with_undecorated_shadow(true)
-                .with_corner_preference(winit::platform::windows::CornerPreference::Round)
+            win::dress(attributes.with_theme(workspace::settings::title_bar()))
         })
         .select()?;
     WAITS_FOR_SCREEN.set(!args.renderer.ends_with("software"));
@@ -657,7 +675,7 @@ fn saved(result: Result<(), String>) -> bool {
 /// Reads the pages in the background, so that the first search does not have to.
 fn read_for_search() {
     let Some((folder, pages)) = with_shell(|s| s.unread()).flatten() else { return };
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let read = |(id, uid): (u32, String)| {
             let json = store::read_page(&folder, &uid).ok()??;
             Some((id, PageText::new(notes_model::from_json(&json).ok()?.plain_text())))
@@ -687,14 +705,14 @@ fn requests() {
             Request::OpenTab(id) => workspace::tabs::open_page(id),
             Request::PeekPage(id) => workspace::panes::peek(id),
             Request::OpenAddress(url) => {
-                std::thread::spawn(move || media::open_address(&url));
+                crate::os::thread::spawn(move || media::open_address(&url));
             }
             Request::Play { block, file } => {
                 let path = files().and_then(|folder| media::kept_path(&folder, &file));
                 match path.filter(|path| path.is_file()) {
                     Some(path) if player::press(block as i32, &path) => {}
                     // Windows has no codec for it, but another program may.
-                    Some(path) => drop(std::thread::spawn(move || media::open_file(&path))),
+                    Some(path) => drop(crate::os::thread::spawn(move || media::open_file(&path))),
                     None => say("The copy of this file is gone"),
                 }
             }
@@ -702,7 +720,7 @@ fn requests() {
                 let path = files().and_then(|folder| media::kept_path(&folder, &file));
                 match path.filter(|path| path.is_file()) {
                     Some(path) => {
-                        std::thread::spawn(move || media::open_file(&path));
+                        crate::os::thread::spawn(move || media::open_file(&path));
                     }
                     None => say("The copy of this file is gone"),
                 }
@@ -744,7 +762,7 @@ fn load_picture(file: String) {
         });
     }
     let path = files().and_then(|folder| media::kept_path(&folder, &file));
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let read = path.and_then(|path| media::read_picture(&path));
         let _ = slint::invoke_from_event_loop(move || {
             let image = read.map(|(pixels, _)| to_image(&pixels));
@@ -780,7 +798,7 @@ fn add_files(find: impl FnOnce() -> Option<Vec<Source>> + Send + 'static) {
     let Some(folder) = files() else {
         return say("This session saves nothing, so it cannot keep files");
     };
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let Some(sources) = find() else { return };
         let kept: Vec<_> = sources.iter().map(|source| keep_source(source, &folder)).collect();
         let _ = slint::invoke_from_event_loop(move || {

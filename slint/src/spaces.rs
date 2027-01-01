@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::OnceLock;
 use std::sync::mpsc::channel;
-use std::thread;
+use crate::os::thread;
 use std::time::Duration;
 
 use notes_model::library::{Library, new_uid};
@@ -24,7 +24,6 @@ use notes_model::spaces::{HOME, Space, Spaces, is_id, letter};
 use serde_json::{Value, json};
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Image, PhysicalPosition, PhysicalSize, Timer};
-use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 
 use crate::ui::{Account, App, SpaceItem, SpacesUi};
 use crate::{login, media, save_and_wait, say, store, to_image, welcome, with_app, workspace};
@@ -264,7 +263,7 @@ fn go(id: &str) {
 /// The same workspace in a new process, which waits until this one has ended.
 pub fn again(exe: &Path) -> io::Result<Command> {
     let mut command = Command::new(exe);
-    command.args(["--after", &std::process::id().to_string()]);
+    command.args(["--after", &crate::os::process_id().to_string()]);
     if let Some(id) = HERE.get() {
         command.args(["--space", id]);
     }
@@ -283,8 +282,7 @@ fn start(id: &str, handed: &str) -> Result<(), String> {
     }
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut child = command.spawn().map_err(|error| error.to_string())?;
-    // SAFETY: a plain call with a number. If it fails, the new window opens behind this one.
-    let _ = unsafe { AllowSetForegroundWindow(child.id()) };
+    crate::win::let_to_front(child.id());
     let answer = talk(&mut child, handed);
     if answer.is_err() {
         // It has shown nothing yet, or it hangs.

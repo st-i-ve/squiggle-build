@@ -9,15 +9,60 @@ use windows::Win32::System::ProcessStatus::{
     GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
 };
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW, RegSetKeyValueW};
-use windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
+use windows::Win32::System::SystemInformation::{GetLocalTime, GetSystemTime, GetSystemTimePreciseAsFileTime};
 use windows::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentProcessId, GetProcessTimes, OpenProcess,
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_VM_READ, WaitForSingleObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    AllowSetForegroundWindow, SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
 };
 use windows::core::{PCWSTR, w};
+
+use slint::winit_030::winit;
+use winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
+use winit::window::WindowAttributes;
+
+/// Nothing to get ready on Windows: see web/win.rs.
+pub fn begin() {}
+
+pub const fn in_browser() -> bool {
+    false
+}
+
+/// Shows the report of the bench in the browser.
+pub fn report(_: &str) {}
+
+/// Whether the address of the page has this word.
+pub fn asked_for(_: &str) -> bool {
+    false
+}
+
+/// What only Windows can do for the window.
+pub fn dress(window: WindowAttributes) -> WindowAttributes {
+    window.with_undecorated_shadow(true).with_corner_preference(CornerPreference::Round)
+}
+
+/// Another process may put its window before ours. If it fails, that one opens behind this one.
+pub fn let_to_front(process: u32) {
+    // SAFETY: a plain call with a number.
+    let _ = unsafe { AllowSetForegroundWindow(process) };
+}
+
+/// How many minutes the clock of this PC is ahead of UTC now.
+pub fn minutes_ahead() -> i64 {
+    // SAFETY: neither has arguments or can fail.
+    let (local, world) = unsafe { (GetLocalTime(), GetSystemTime()) };
+    let minutes = |hour: u16, minute: u16| i64::from(hour) * 60 + i64::from(minute);
+    let mut apart = minutes(local.wHour, local.wMinute) - minutes(world.wHour, world.wMinute);
+    if local.wDay != world.wDay {
+        // One of them is a day ahead. It is the later one, and at a month's end day 1.
+        let ahead = local.wDay == world.wDay + 1 || (local.wDay == 1 && world.wDay > 27);
+        apart += if ahead { 1440 } else { -1440 };
+    }
+    // Zones differ by quarters of an hour; the two calls may lie on both sides of a minute.
+    (apart as f64 / 15.0).round() as i64 * 15
+}
 
 fn ticks(time: FILETIME) -> u64 {
     (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime)

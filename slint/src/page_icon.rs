@@ -168,7 +168,7 @@ pub fn choose(done: impl FnOnce(i32) + Send + 'static) {
         return crate::say("This session saves nothing, so it cannot keep files");
     };
     let owner = crate::media::front_window();
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let Some(from) = crate::media::choose(owner, true) else { return };
         let small = std::fs::read(from).ok().and_then(|bytes| crate::media::small(&bytes, SIDE));
         let kept = small

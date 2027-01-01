@@ -1,8 +1,11 @@
 //! Syncing for the notes app: see DESIGN.md. No screen code and nothing of one system only.
 
+#[cfg(not(target_family = "wasm"))]
 pub mod client;
+#[cfg(not(target_family = "wasm"))]
 pub mod engine;
 pub mod files;
+#[cfg(not(target_family = "wasm"))]
 pub mod folder;
 mod keyed;
 pub mod merge;

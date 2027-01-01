@@ -7,7 +7,9 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::os::Instant;
 
 use notes_model::Kind;
 use serde_json::{Value, json};
@@ -17,6 +19,7 @@ use slint::{ComponentHandle, SharedString, Timer};
 
 use crate::{next_frame, win, with_app, with_editor};
 
+#[cfg(not(target_family = "wasm"))]
 const TIMEOUT: Duration = Duration::from_secs(90);
 const KEYS: usize = 200;
 const ENTERS: usize = 30;
@@ -84,11 +87,13 @@ pub fn scrolling() -> bool {
 /// Called first thing in `main`, so that every failure from here on leaves a file.
 pub fn arm(out: PathBuf, renderer: String) {
     let _ = OUT.set(out);
-    std::thread::spawn(|| {
-        std::thread::sleep(TIMEOUT);
+    #[cfg(not(target_family = "wasm"))]
+    crate::os::thread::spawn(|| {
+        crate::os::thread::sleep(TIMEOUT);
         fail("timed out after 90 s; was the window minimised, covered or on a locked screen?");
         std::process::exit(1);
     });
+    #[cfg(not(target_family = "wasm"))]
     std::panic::set_hook(Box::new(|info| {
         fail(&format!("crashed: {info}"));
         std::process::exit(1);
@@ -129,7 +134,9 @@ fn write(report: &Value) {
     let Some(out) = OUT.get() else { return };
     if !WRITTEN.swap(true, Ordering::SeqCst) {
         let text = serde_json::to_string_pretty(report).unwrap_or_default();
-        if std::fs::write(out, text).is_err() {
+        if win::in_browser() {
+            win::report(&text);
+        } else if std::fs::write(out, text).is_err() {
             std::process::exit(1);
         }
     }
@@ -375,6 +382,7 @@ fn finish() {
             }
             "skia" if win::module_loaded("d3d12.dll") => "Direct3D 12 is loaded",
             "skia" => "Direct3D 12 is NOT loaded, which should not happen",
+            "femtovg" if win::in_browser() => "WebGL",
             "skia-opengl" | "femtovg" => "OpenGL",
             _ => "drawn on the CPU",
         };

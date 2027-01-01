@@ -3,7 +3,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::thread;
+use crate::os::thread;
 use std::time::Duration;
 
 use notes_model::tiles;

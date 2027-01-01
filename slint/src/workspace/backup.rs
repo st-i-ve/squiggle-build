@@ -17,13 +17,6 @@ use notes_model::collections::{Collection, from_json};
 use notes_model::library::{Library, NewPage, new_uid};
 use notes_model::import::zip::Archive;
 use slint::{ComponentHandle, Model, VecModel};
-use windows::Win32::Foundation::HWND;
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
-use windows::Win32::UI::Controls::Dialogs::{
-    GetSaveFileNameW, OFN_EXPLORER, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT,
-    OFN_PATHMUSTEXIST, OPENFILENAMEW,
-};
-use windows::core::{PWSTR, w};
 
 use super::list;
 use crate::shell::name;
@@ -108,7 +101,7 @@ fn work(failed: &'static str, job: impl FnOnce() -> Outcome<()> + Send + 'static
         return;
     }
     STOP.store(false, Ordering::SeqCst);
-    let started = std::thread::Builder::new().stack_size(16 << 20).spawn(move || {
+    let started = crate::os::thread::Builder::new().stack_size(16 << 20).spawn(move || {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
         RUNNING.store(false, Ordering::SeqCst);
         match result {
@@ -158,33 +151,7 @@ pub fn run(name: &str) -> bool {
 
 /// Windows' dialog for where to put it. `None` if it was cancelled.
 fn ask_target(owner: usize, start: &str) -> Option<PathBuf> {
-    use std::os::windows::ffi::OsStringExt;
-    let mut path: Vec<u16> = start.encode_utf16().collect();
-    path.resize(32_768, 0);
-    let mut ask = OPENFILENAMEW {
-        lStructSize: size_of::<OPENFILENAMEW>() as u32,
-        hwndOwner: HWND(owner as *mut _),
-        lpstrFilter: w!("Zip files\0*.zip\0"),
-        lpstrDefExt: w!("zip"),
-        lpstrFile: PWSTR(path.as_mut_ptr()),
-        nMaxFile: path.len() as u32,
-        Flags: OFN_EXPLORER
-            | OFN_OVERWRITEPROMPT
-            | OFN_PATHMUSTEXIST
-            | OFN_HIDEREADONLY
-            | OFN_NOCHANGEDIR,
-        ..Default::default()
-    };
-    // SAFETY: on a thread of our own that does nothing else. The shell can load extensions that
-    // need this. It ends with the thread.
-    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-    // SAFETY: every pointer in `ask` stays valid until the call returns, and `w!` adds the
-    // second zero that ends the filter.
-    if !unsafe { GetSaveFileNameW(&mut ask) }.as_bool() {
-        return None;
-    }
-    let end = path.iter().position(|unit| *unit == 0).unwrap_or(path.len());
-    Some(std::ffi::OsString::from_wide(&path[..end]).into())
+    crate::dialogs::save(owner, start.trim_end_matches(".zip"), "Zip files", "zip")
 }
 
 fn backup() {
@@ -207,7 +174,7 @@ fn backup() {
         }
         let _ = slint::invoke_from_event_loop(|| working("Making a backup"));
         // Beside its place until it is whole, so that an older backup stays if this one fails.
-        let half = target.with_extension(format!("{}.part", std::process::id()));
+        let half = target.with_extension(format!("{}.part", crate::os::process_id()));
         let result = write_all(&dir, &half);
         let result = result.and_then(|done| {
             fs::rename(&half, &target).map_err(words)?;

@@ -10,13 +10,14 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::os::Instant;
 
 use image::{ImageDecoder, ImageReader};
 use notes_model::library::{NewPage, new_uid};
 use notes_model::import::{Export, Kind, Plan, Stored, guess};
 use slint::{ComponentHandle, ModelRc};
-use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
 
 use crate::ui::{App, Host, ImportLine, ImportSource, ImportStep, Importer};
 use crate::{dialogs, icon, media, store};
@@ -39,15 +40,7 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// How many minutes the clock of this PC is ahead of UTC today.
 fn utc_offset() -> i64 {
-    let mut zone = TIME_ZONE_INFORMATION::default();
-    // SAFETY: the call only writes into `zone`.
-    let season = unsafe { GetTimeZoneInformation(&mut zone) };
-    let extra = match season {
-        1 => zone.StandardBias,
-        2 => zone.DaylightBias,
-        _ => 0,
-    };
-    -i64::from(zone.Bias + extra)
+    crate::win::minutes_ahead()
 }
 
 /// Width and height the right way up. `None`: not a picture that this app can show.
@@ -143,7 +136,7 @@ fn work(job: impl FnOnce() + Send + 'static) {
         return;
     }
     STOP.store(false, Ordering::SeqCst);
-    let started = std::thread::Builder::new().name("import".into()).stack_size(STACK).spawn(move || {
+    let started = crate::os::thread::Builder::new().name("import".into()).stack_size(STACK).spawn(move || {
         // A fault in here must not leave the dialog waiting for ever.
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
         RUNNING.store(false, Ordering::SeqCst);

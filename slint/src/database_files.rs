@@ -1,26 +1,17 @@
 //! What a database wants from outside its block: pictures, CSV files, addresses and pages.
 
-use std::ffi::OsString;
 use std::fs;
-use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use notes_model::database::compute;
 use serde_json::Value;
 use slint::{Image, Timer, TimerMode};
-use windows::Win32::Foundation::HWND;
-use windows::Win32::System::SystemInformation::{GetLocalTime, GetSystemTime};
-use windows::Win32::UI::Controls::Dialogs::{
-    GetSaveFileNameW, OFN_EXPLORER, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT,
-    OFN_PATHMUSTEXIST, OPENFILENAMEW,
-};
-use windows::core::{PWSTR, w};
 
 use crate::database::{self, Face, Wish};
 use crate::media::{self, Pixels};
 use crate::workspace::settings;
-use crate::{act, files, focus_page, input, say, store, to_image, with_shell};
+use crate::{act, dialogs, files, focus_page, input, say, store, to_image, win, with_shell};
 
 /// Twice the size of the preview in a card.
 const PREVIEW: (u32, u32) = (640, 480);
@@ -28,20 +19,7 @@ const MOST_CSV: u64 = 50_000_000;
 
 /// Tells the model how far the user's clock is from UTC.
 pub fn start_clock() {
-    // SAFETY: no arguments, cannot fail.
-    let (local, utc) = unsafe { (GetLocalTime(), GetSystemTime()) };
-    let minutes = |t: &windows::Win32::Foundation::SYSTEMTIME| {
-        i32::from(t.wHour) * 60 + i32::from(t.wMinute)
-    };
-    let mut ahead = minutes(&local) - minutes(&utc);
-    let date = |t: &windows::Win32::Foundation::SYSTEMTIME| (t.wYear, t.wMonth, t.wDay);
-    ahead += match date(&local).cmp(&date(&utc)) {
-        std::cmp::Ordering::Less => -1440,
-        std::cmp::Ordering::Equal => 0,
-        std::cmp::Ordering::Greater => 1440,
-    };
-    // No clock is off by a part of a quarter; a minute may just have passed between the two.
-    notes_model::database::set_offset((f64::from(ahead) / 15.0).round() as i32 * 15);
+    notes_model::database::set_offset(win::minutes_ahead() as i32);
 }
 
 // ---- reminders ----
@@ -61,7 +39,7 @@ pub fn start_reminders() {
 }
 
 fn remind() {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    let since = Ok::<_, ()>(crate::os::since_1970());
     let now = since.map_or(0, |time| time.as_millis() as i64);
     let until = settings::get(|s| s.text(&crate::spaces::own_key(REMINDED), "")).parse::<i64>().unwrap_or(now);
     let from = until.max(now - 86_400_000);
@@ -99,12 +77,12 @@ pub fn run() {
             Wish::OpenPicture(file) => {
                 let path = files().and_then(|folder| media::kept_path(&folder, &file));
                 match path.filter(|path| path.is_file()) {
-                    Some(path) => drop(std::thread::spawn(move || media::open_file(&path))),
+                    Some(path) => drop(crate::os::thread::spawn(move || media::open_file(&path))),
                     None => say("The copy of this file is gone"),
                 }
             }
             Wish::OpenAddress(url) => match notes_model::address(&url) {
-                Some(url) => drop(std::thread::spawn(move || media::open_address(&url))),
+                Some(url) => drop(crate::os::thread::spawn(move || media::open_address(&url))),
                 None => say("This is not a web address"),
             },
             Wish::OpenPage(page) => open_page(&page),
@@ -152,7 +130,7 @@ fn read_page(page: String) {
         (s.folder(), s.page_json(&page), icon)
     })
     .unwrap_or_default();
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let json = open.or_else(|| store::read_page(&folder?, &page).ok()?);
         let read = json.and_then(|json| serde_json::from_str::<Value>(&json).ok());
         let mut face = read.map(|value| face_of(&value)).unwrap_or_default();
@@ -210,7 +188,7 @@ fn image_of(pixels: &Pixels) -> Option<Image> {
 
 fn load(file: String) {
     let path = files().and_then(|folder| media::kept_path(&folder, &file));
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let read = path.and_then(|path| media::read_picture(&path));
         let read = read.map(|(pixels, _)| small(pixels));
         let _ = slint::invoke_from_event_loop(move || {
@@ -224,7 +202,7 @@ fn add_picture(uid: String, row: i32, property: i32) {
         return say("This session saves nothing, so it cannot keep files");
     };
     let owner = media::front_window();
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let Some(from) = media::choose(owner, true) else { return };
         // Read before it is copied, so that nothing is kept that is not a picture.
         let Some((pixels, _)) = media::read_picture(&from) else {
@@ -249,7 +227,7 @@ fn add_file(uid: String, row: i32, property: i32) {
         return say("This session saves nothing, so it cannot keep files");
     };
     let owner = media::front_window();
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let Some(from) = media::choose(owner, false) else { return };
         let kept = media::keep(&from, &folder);
         let _ = slint::invoke_from_event_loop(move || match kept {
@@ -266,7 +244,7 @@ fn add_file(uid: String, row: i32, property: i32) {
 
 fn save_csv(name: String, text: String) {
     let owner = media::front_window();
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let Some(path) = ask_where(owner, &name) else { return };
         // The mark at the start tells Excel that this is UTF-8.
         let result = fs::write(&path, format!("\u{feff}{text}"));
@@ -279,7 +257,7 @@ fn save_csv(name: String, text: String) {
 
 fn read_csv(block: i32) {
     let owner = media::front_window();
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let Some(path) = media::choose(owner, false) else { return };
         let small = fs::metadata(&path).is_ok_and(|about| about.len() <= MOST_CSV);
         let bytes = if small { fs::read(&path).ok() } else { None };
@@ -297,32 +275,7 @@ fn read_csv(block: i32) {
     });
 }
 
-/// Windows' own dialog. `None` if it was cancelled.
+/// `None` if it was cancelled.
 fn ask_where(owner: usize, name: &str) -> Option<PathBuf> {
-    let mut path = vec![0u16; 32_768];
-    let plain: String =
-        name.chars().filter(|c| !c.is_control() && !"<>:\"/\\|?*".contains(*c)).take(100).collect();
-    let start: Vec<u16> = format!("{}.csv", plain.trim()).encode_utf16().collect();
-    path[..start.len()].copy_from_slice(&start);
-    let mut ask = OPENFILENAMEW {
-        lStructSize: size_of::<OPENFILENAMEW>() as u32,
-        hwndOwner: HWND(owner as *mut _),
-        lpstrFilter: w!("CSV\0*.csv\0"),
-        lpstrFile: PWSTR(path.as_mut_ptr()),
-        nMaxFile: path.len() as u32,
-        lpstrDefExt: w!("csv"),
-        Flags: OFN_EXPLORER
-            | OFN_OVERWRITEPROMPT
-            | OFN_PATHMUSTEXIST
-            | OFN_HIDEREADONLY
-            | OFN_NOCHANGEDIR,
-        ..Default::default()
-    };
-    // SAFETY: every pointer in `ask` stays valid until the call returns, and `w!` adds the
-    // second zero that ends the filter.
-    if !unsafe { GetSaveFileNameW(&mut ask) }.as_bool() {
-        return None;
-    }
-    let end = path.iter().position(|unit| *unit == 0).unwrap_or(path.len());
-    Some(OsString::from_wide(&path[..end]).into())
+    dialogs::save(owner, name, "CSV", "csv")
 }

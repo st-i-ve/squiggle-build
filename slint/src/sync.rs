@@ -10,7 +10,9 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::os::Instant;
 
 use notes_sync::client::{Client, Fail};
 use notes_sync::engine::{Engine, Incoming, Outcome, Report};
@@ -140,7 +142,7 @@ fn join(address: String, token: String) {
         sync.set_problem("".into());
         sync.set_busy(true);
     });
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let result = try_out(&folder, &address, &token);
         let _ = slint::invoke_from_event_loop(move || {
             let server = result.as_ref().ok().cloned();
@@ -207,7 +209,7 @@ fn start(server: Server) {
         sync.set_line("Connecting".into());
     });
     let worker = Worker { wake, stop: stop.clone() };
-    let started = std::thread::Builder::new()
+    let started = crate::os::thread::Builder::new()
         .name("sync".into())
         .spawn(move || work(&server, &folder, open, &stop, &woken));
     if started.is_ok() {
@@ -239,7 +241,7 @@ fn work(
         let round_began = Instant::now();
         let result = engine.round(&mut host, &mut client);
         if let Some(since) = moving.take() {
-            std::thread::sleep(TURNS.saturating_sub(since.elapsed()));
+            crate::os::thread::sleep(TURNS.saturating_sub(since.elapsed()));
             if stop.load(Ordering::SeqCst) {
                 return;
             }
@@ -279,7 +281,7 @@ fn work(
                     if asked {
                         turn(&moving, stop);
                     }
-                    std::thread::sleep(Duration::from_millis(if asked { 0 } else { 800 }));
+                    crate::os::thread::sleep(Duration::from_millis(if asked { 0 } else { 800 }));
                     while woken.try_recv().is_ok() {}
                     break;
                 }
@@ -507,7 +509,7 @@ fn load_history() {
         sync.set_preview("".into());
         sync.set_history_note("Asking the server".into());
     });
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let client = Client::new(&server.address, &server.token);
         let all = client.and_then(|c| c.history(&Key::page(&uid)).map_err(|fail| fail.to_string()));
         on_window(move |sync| {
@@ -536,7 +538,7 @@ fn load_history() {
 /// what was there before is a version, too.
 fn look_at(version: i32, restore: bool) {
     let Some((uid, server)) = page_and_server() else { return };
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let key = Key::page(&uid);
         let item = Client::new(&server.address, &server.token)
             .and_then(|client| client.past(&key, version as u64).map_err(|fail| fail.to_string()))

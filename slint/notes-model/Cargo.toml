@@ -12,3 +12,9 @@ serde_json = "1"
 flate2 = "1"
 # Names for new pages.
 getrandom = "0.3"
+
+# For the version in a browser.
+[target.'cfg(target_family = "wasm")'.dependencies]
+getrandom = { version = "0.3", features = ["wasm_js"] }
+gloo-timers = "0.3"
+web-time = "1"

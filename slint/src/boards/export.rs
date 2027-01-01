@@ -2,18 +2,10 @@
 
 use std::fmt::Write;
 use std::io::Cursor;
-use std::os::windows::ffi::OsStringExt;
-use std::path::PathBuf;
 
 use image::{ImageFormat, RgbaImage};
 use notes_model::canvas::Rect;
 use tiny_skia as sk;
-use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::Controls::Dialogs::{
-    GetSaveFileNameW, OFN_EXPLORER, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT,
-    OFN_PATHMUSTEXIST, OPENFILENAMEW,
-};
-use windows::core::{PCWSTR, PWSTR, w};
 
 use crate::canvas::draw::{Op, Placed, Rgba, paint};
 
@@ -160,56 +152,4 @@ fn base64(data: &[u8]) -> String {
         }
     }
     out
-}
-
-/// Windows' dialog for a new file. The ending says what kind it is. `None` if it was cancelled.
-pub fn ask_where(owner: usize, name: &str) -> Option<PathBuf> {
-    let mut path = vec![0u16; 32_768];
-    // Signs that Windows does not allow in names, and a length it can take.
-    let clean: String = name
-        .chars()
-        .map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { ' ' } else { c })
-        .take(80)
-        .collect();
-    let clean = clean.trim().trim_end_matches('.');
-    let clean = if clean.is_empty() { "Whiteboard" } else { clean };
-    for (place, unit) in path.iter_mut().zip(clean.encode_utf16()) {
-        *place = unit;
-    }
-    let mut ask = OPENFILENAMEW {
-        lStructSize: size_of::<OPENFILENAMEW>() as u32,
-        hwndOwner: HWND(owner as *mut _),
-        lpstrFilter: w!("PNG picture (*.png)\0*.png\0SVG drawing (*.svg)\0*.svg\0"),
-        nFilterIndex: 1,
-        lpstrFile: PWSTR(path.as_mut_ptr()),
-        nMaxFile: path.len() as u32,
-        lpstrDefExt: w!("png"),
-        lpstrTitle: PCWSTR::null(),
-        Flags: OFN_EXPLORER
-            | OFN_OVERWRITEPROMPT
-            | OFN_PATHMUSTEXIST
-            | OFN_HIDEREADONLY
-            | OFN_NOCHANGEDIR,
-        ..Default::default()
-    };
-    // SAFETY: every pointer in `ask` stays valid until the call returns, and `w!` adds the
-    // second zero that ends the filter.
-    if !unsafe { GetSaveFileNameW(&mut ask) }.as_bool() {
-        return None;
-    }
-    let end = path.iter().position(|unit| *unit == 0).unwrap_or(path.len());
-    let path = PathBuf::from(std::ffi::OsString::from_wide(&path[..end]));
-    // The dialog puts ".png" on a name without an ending, whatever kind was picked.
-    let svg = ask.nFilterIndex == 2;
-    let right = path.extension().is_some_and(|ending| {
-        ending.eq_ignore_ascii_case("svg") || ending.eq_ignore_ascii_case("png")
-    });
-    match (right, svg) {
-        (true, true) if path.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("png")) => {
-            Some(path.with_extension("svg"))
-        }
-        (true, _) => Some(path),
-        (false, true) => Some(path.with_extension("svg")),
-        (false, false) => Some(path.with_extension("png")),
-    }
 }

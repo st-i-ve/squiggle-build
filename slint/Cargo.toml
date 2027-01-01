@@ -40,20 +40,37 @@ features = [
     "std",
     "compat-1-18",
     "backend-winit",
+    "renderer-femtovg",
+    "unstable-winit-030",
+    "unstable-fontique-012",
+]
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies.slint]
+version = "=1.19.1"
+default-features = false
+features = [
     "renderer-skia",
     # The default. Scrolling showed torn pictures with Direct3D 12 and none with OpenGL; the cause
     # is not proven. Slint's own "skia" means OpenGL with this, so main.rs asks for "skia-wgpu"
     # (Direct3D 12) by name.
     "renderer-skia-opengl",
-    "renderer-femtovg",
     "renderer-software",
     "software-renderer-path",
     "accessibility",
-    "unstable-winit-030",
-    "unstable-fontique-012",
 ]
 
-[dependencies.windows]
+# The version in a browser: see src/web.
+[target.'cfg(target_family = "wasm")'.dependencies]
+console_error_panic_hook = "0.1"
+# For the password check, which asks for an older version of it.
+getrandom02 = { package = "getrandom", version = "0.2", features = ["js"] }
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = [
+    "Clipboard", "Document", "Element", "Location", "MediaQueryList", "Navigator", "Performance", "Window",
+] }
+
+[target.'cfg(windows)'.dependencies.windows]
 version = "0.62"
 features = [
     "Win32_Foundation",
@@ -78,7 +95,7 @@ features = [
 ]
 
 # Photos from unsplash.com for covers: see src/unsplash.rs. Windows itself encrypts.
-[dependencies.ureq]
+[target.'cfg(not(target_family = "wasm"))'.dependencies.ureq]
 version = "3.6"
 default-features = false
 features = ["native-tls"]

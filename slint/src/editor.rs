@@ -9,7 +9,7 @@ mod tools;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
-use std::time::Instant;
+use crate::os::Instant;
 
 use notes_model::boardpage::board_card;
 use notes_model::clip::blocks_to_json;

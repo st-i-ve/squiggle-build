@@ -10,6 +10,7 @@ use crate::with_app;
 
 pub fn connect(app: &App) {
     let frame = app.global::<Frame>();
+    frame.set_bare(crate::win::in_browser());
     frame.on_drag(|| {
         with_app(|app| {
             app.window().with_winit_window(|window| drop(window.drag_window()));
@@ -18,6 +19,7 @@ pub fn connect(app: &App) {
     frame.on_menu(|| {
         with_app(|app| {
             app.window().with_winit_window(|window| {
+                #[cfg(windows)]
                 window.show_window_menu(PhysicalPosition::new(8, 36));
             });
         });

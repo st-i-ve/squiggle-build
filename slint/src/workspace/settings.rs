@@ -307,7 +307,7 @@ pub fn run(name: &str) -> bool {
         "normal-size" => change_scale(0),
         "show-folder" => {
             if let Some(dir) = super::folder() {
-                std::thread::spawn(move || {
+                crate::os::thread::spawn(move || {
                     let _ = std::process::Command::new("explorer.exe").arg(dir).spawn();
                 });
             }
@@ -519,7 +519,7 @@ fn change_password() {
         return PASSWORD.set(Some("The new password is not the same in both fields".into()));
     }
     // The check is slow on purpose. Here it would stop the picture.
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         let result = login::change(&home, &old, &new);
         let _ = slint::invoke_from_event_loop(move || {
             match result {
@@ -877,14 +877,13 @@ fn account() -> Rows {
 }
 
 fn about() -> Rows {
-    let [now, looks] = crate::update::rows();
-    vec![
-        now,
-        looks,
+    let mut rows = crate::update::rows().to_vec();
+    rows.extend([
         note(
             "Look after Paseo (Apache 2.0). Icons by Lucide (ISC) and Penwobble (MIT). Fonts: Inter, Plus \
              Jakarta Sans and JetBrains Mono (OFL).",
         ),
         SettingRow { kind: SettingKind::Slint, ..Default::default() },
-    ]
+    ]);
+    rows
 }
