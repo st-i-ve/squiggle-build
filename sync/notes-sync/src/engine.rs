@@ -6,9 +6,13 @@
 //! - `state.json`: how far the server's changes are known
 //! - `base/<kind>/<id>.json`: see `Item`
 //!
+//! The network is asked about many things at once: a step that needs an answer stops with
+//! `Stop::Need`, and is taken again from its start once the answer is there. So everything a step
+//! does before it asks has to be harmless to do twice.
+//!
 //! Losing this folder loses no notes: both sides are then joined without a common version.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -17,8 +21,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::client::{Fail, Remote};
-use crate::proto::{Key, Kind, Put, PutReply};
+use crate::proto::{self, Key, Kind, Put, PutReply};
 use crate::{files, is_uid, merge, new_uid};
+
+/// Pages that are brought in step together.
+const PAGES: usize = 200;
+/// About so much is held in memory to be sent at once. An attachment is read while it is sent, so
+/// it counts for less.
+const HOLD: usize = 4 * 1024 * 1024;
+const FILE_COUNTS: u64 = 8;
+/// Attachments that are fetched before the app hears about them.
+const FETCH: usize = 24;
 
 /// Something as it is on this device.
 #[derive(Clone, Debug, PartialEq)]
@@ -62,6 +75,8 @@ pub trait Host {
     fn files(&self) -> &Path;
     /// These attachments are there now.
     fn arrived(&mut self, names: &[String]);
+    /// How far a round is.
+    fn progress(&mut self, _done: usize, _of: usize) {}
 }
 
 /// A version of a thing that this device and the server had in common.
@@ -138,6 +153,50 @@ enum Step {
     Take(Incoming),
 }
 
+/// What a step has to know from the server before it can go on.
+enum Ask {
+    Get(Key),
+    Put(Key, Put),
+    /// The server has to have these attachments.
+    Files(Vec<String>),
+}
+
+enum Answer {
+    Item(Result<Option<proto::Item>, Fail>),
+    /// With the number of the push that it is for.
+    Put(String, Result<PutReply, Fail>),
+    /// The attachments could not be sent. If they were, they are in `Engine::sent`.
+    Files(Fail),
+}
+
+enum Stop {
+    Need(Ask),
+    Fail(Fail),
+}
+
+impl From<Fail> for Stop {
+    fn from(fail: Fail) -> Stop {
+        Stop::Fail(fail)
+    }
+}
+
+/// Something on its way through `Engine::work`.
+struct Going {
+    /// Its place in the order.
+    at: usize,
+    key: Key,
+    turns: usize,
+    answers: usize,
+    answer: Option<Answer>,
+}
+
+fn wanted(key: &Key, answer: &mut Option<Answer>) -> Result<Option<proto::Item>, Stop> {
+    match answer.take() {
+        Some(Answer::Item(item)) => Ok(item?),
+        _ => Err(Stop::Need(Ask::Get(key.clone()))),
+    }
+}
+
 pub struct Engine {
     dir: PathBuf,
     via: String,
@@ -155,6 +214,9 @@ pub struct Engine {
     wanted: BTreeSet<String>,
     /// Those of them that the server does not have either.
     nowhere: BTreeSet<String>,
+    /// How many things of this round are done, and how many there are.
+    done: usize,
+    of: usize,
 }
 
 impl Engine {
@@ -172,6 +234,8 @@ impl Engine {
             sent: HashSet::new(),
             wanted: BTreeSet::new(),
             nowhere: BTreeSet::new(),
+            done: 0,
+            of: 0,
         }
     }
 
@@ -212,11 +276,12 @@ impl Engine {
                 (self.clean.get(key) != Some(&now) || gone) && !self.stuck.contains_key(key)
             })
             .collect();
+        (self.done, self.of) = (0, todo.len());
         let (pages, metas): (Vec<Key>, Vec<Key>) =
             todo.into_iter().partition(|key| key.kind == Kind::Page);
 
         let mut later = 0;
-        for some in pages.chunks(50) {
+        for some in pages.chunks(PAGES) {
             later += self.work(some.to_vec(), host, remote, &stamps, &deleted)?;
         }
         // All at once, so that a page and the page it is nested in arrive together.
@@ -289,52 +354,103 @@ impl Engine {
         // Somebody can always be faster than us. Then the next round goes on.
         for _ in 0..4 {
             let token = new_uid();
-            let mut batch: Vec<Incoming> = Vec::new();
+            let mut batch: Vec<(usize, Incoming)> = Vec::new();
             let mut next = Vec::new();
-            for key in left {
-                let mut turns = 0;
-                let step = loop {
-                    turns += 1;
-                    match self.step(&key, &token, host, remote, deleted) {
-                        Ok(Step::Again) if turns < 8 => {}
-                        Ok(step) => break step,
+            let mut fatal: Option<Fail> = None;
+            let mut waiting: VecDeque<Going> = left
+                .into_iter()
+                .enumerate()
+                .map(|(at, key)| Going { at, key, turns: 0, answers: 0, answer: None })
+                .collect();
+            while !waiting.is_empty() {
+                // First as many steps as possible, then one question for all of them.
+                let mut asking: Vec<(Going, Option<Ask>)> = Vec::new();
+                let mut weight = 0;
+                // Records go to the server in this order, so that nobody sees a page before the
+                // one it is in. If one has to wait for its picture, so do those after it.
+                let mut hold = false;
+                while weight < HOLD
+                    && let Some(mut going) = waiting.pop_front()
+                {
+                    if fatal.is_some() && going.answer.is_none() {
+                        continue;
+                    }
+                    let answer = &mut going.answer;
+                    let step = match self.step(&going.key, &token, host, answer, deleted) {
+                        Ok(Step::Again) if going.turns < 7 => {
+                            going.turns += 1;
+                            going.answer = None;
+                            waiting.push_front(going);
+                            continue;
+                        }
+                        Ok(step) => step,
+                        // Other things than the network kept it busy all the time.
+                        Err(Stop::Need(_)) if going.answers >= 12 => Step::Again,
+                        Err(Stop::Need(ask)) => {
+                            going.answer = None;
+                            weight += self.weight(&ask, host.files());
+                            let record = going.key.kind == Kind::Meta;
+                            hold |= record && matches!(ask, Ask::Files(_));
+                            let holds = hold && matches!(ask, Ask::Put(..));
+                            asking.push((going, if holds { None } else { Some(ask) }));
+                            continue;
+                        }
                         // Only this one is a problem.
-                        Err(Fail::TooBig) => {
-                            let why = self.too_big(&key, host);
-                            self.stick(&key, stamps, why);
-                            break Step::Done;
+                        Err(Stop::Fail(Fail::TooBig)) => {
+                            let why = self.too_big(&going.key, host);
+                            self.stick(&going.key, stamps, why);
+                            Step::Done
                         }
-                        Err(Fail::Other(why)) => {
-                            self.stick(&key, stamps, why);
-                            break Step::Done;
+                        Err(Stop::Fail(Fail::Other(why))) => {
+                            self.stick(&going.key, stamps, why);
+                            Step::Done
                         }
-                        Err(fail) => return Err(fail),
-                    }
-                };
-                match step {
-                    Step::Done => {
-                        if !self.stuck.contains_key(&key) {
-                            let stamp = stamps.get(&key).copied().unwrap_or(0);
-                            self.clean.insert(key.clone(), (stamp, self.state.head(&key)));
+                        // The answers that did come are still worth something.
+                        Err(Stop::Fail(fail)) => {
+                            fatal.get_or_insert(fail);
+                            continue;
                         }
+                    };
+                    let Going { at, key, .. } = going;
+                    self.done += 1;
+                    match step {
+                        Step::Done => {
+                            if !self.stuck.contains_key(&key) {
+                                let stamp = stamps.get(&key).copied().unwrap_or(0);
+                                self.clean.insert(key.clone(), (stamp, self.state.head(&key)));
+                            }
+                        }
+                        Step::Again => next.push(key),
+                        Step::Later => later += 1,
+                        // The page list has one token for all records. A newer one would hide
+                        // whether the records that are still being saved got there.
+                        Step::Take(Incoming { key, .. })
+                            if key.kind == Kind::Meta
+                                && self.awaiting.iter().any(|key| key.kind == Kind::Meta) =>
+                        {
+                            // It must not count as saved when another record is, with this token.
+                            let mut item = self.load(&key);
+                            item.pending = None;
+                            self.store(&key, &item)?;
+                            later += 1;
+                        }
+                        Step::Take(incoming) => batch.push((at, incoming)),
                     }
-                    Step::Again => next.push(key),
-                    Step::Later => later += 1,
-                    // The page list has one token for all records. A newer one would hide
-                    // whether the records that are still being saved got there.
-                    Step::Take(Incoming { key, .. })
-                        if key.kind == Kind::Meta
-                            && self.awaiting.iter().any(|key| key.kind == Kind::Meta) =>
-                    {
-                        // It must not count as saved when another record is, with this token.
-                        let mut item = self.load(&key);
-                        item.pending = None;
-                        self.store(&key, &item)?;
-                        later += 1;
-                    }
-                    Step::Take(incoming) => batch.push(incoming),
+                }
+                host.progress(self.done.min(self.of), self.of);
+                if fatal.is_none() && !asking.is_empty() {
+                    self.ask_all(&mut asking, host.files(), remote);
+                }
+                for (going, _) in asking.into_iter().rev() {
+                    waiting.push_front(going);
                 }
             }
+            if let Some(fail) = fatal {
+                return Err(fail);
+            }
+            // Some had to wait longer for their answer than others.
+            batch.sort_by_key(|(at, _)| *at);
+            let batch: Vec<Incoming> = batch.into_iter().map(|(_, incoming)| incoming).collect();
             // Pages one by one, because some may be open in the editor and others not.
             let pages = batch.first().is_some_and(|incoming| incoming.key.kind == Kind::Page);
             let size = if pages { 1 } else { batch.len().max(1) };
@@ -363,6 +479,84 @@ impl Engine {
         Ok(later + left.len())
     }
 
+    fn weight(&self, ask: &Ask, folder: &Path) -> usize {
+        match ask {
+            Ask::Get(_) => 0,
+            Ask::Put(_, put) => serde_json::to_vec(&put.value).map_or(0, |text| text.len()),
+            Ask::Files(names) => {
+                let size = |name: &String| fs::metadata(folder.join(name)).map_or(0, |m| m.len());
+                (names.iter().map(size).sum::<u64>() / FILE_COUNTS) as usize
+            }
+        }
+    }
+
+    /// Asks everything at once. Who gets no answer asks again.
+    fn ask_all(
+        &mut self,
+        asking: &mut [(Going, Option<Ask>)],
+        folder: &Path,
+        remote: &mut dyn Remote,
+    ) {
+        let mut files: BTreeSet<String> = BTreeSet::new();
+        let (mut gets, mut puts) = (Vec::new(), Vec::new());
+        let (mut who_gets, mut who_puts) = (Vec::new(), Vec::new());
+        for (i, (_, ask)) in asking.iter_mut().enumerate() {
+            match ask.take() {
+                Some(Ask::Get(key)) => {
+                    gets.push(key);
+                    who_gets.push(i);
+                }
+                Some(Ask::Put(key, put)) => {
+                    puts.push((key, put));
+                    who_puts.push(i);
+                }
+                Some(Ask::Files(names)) => {
+                    files.extend(names.iter().cloned());
+                    *ask = Some(Ask::Files(names));
+                }
+                None => {}
+            }
+        }
+
+        let mut stop: Option<Fail> = None;
+        if !files.is_empty() {
+            let failed = self.send_files(files.into_iter().collect(), folder, remote);
+            stop = failed.values().find(|fail| fail.stops_all()).cloned();
+            for (going, ask) in asking.iter_mut() {
+                let Some(Ask::Files(names)) = ask.take() else { continue };
+                going.answers += 1;
+                let fail = names.iter().find_map(|name| failed.get(name)).cloned();
+                going.answer = fail.map(Answer::Files);
+            }
+        }
+        if !gets.is_empty() {
+            let mut items = match &stop {
+                Some(fail) => vec![Err(fail.clone()); gets.len()],
+                None => remote.get_all(&gets),
+            };
+            if items.is_empty() {
+                let why = "The server's answer makes no sense. Is this the right address?";
+                items.push(Err(Fail::Other(why.into())));
+            }
+            let mut fails = items.iter().filter_map(|item| item.as_ref().err());
+            stop = stop.or(fails.find(|fail| fail.stops_all()).cloned());
+            for (i, item) in who_gets.into_iter().zip(items) {
+                asking[i].0.answers += 1;
+                asking[i].0.answer = Some(Answer::Item(item));
+            }
+        }
+        if !puts.is_empty() {
+            let replies = match &stop {
+                Some(fail) => vec![Err(fail.clone()); puts.len()],
+                None => remote.put_all(&puts),
+            };
+            for ((i, (_, put)), reply) in who_puts.into_iter().zip(puts).zip(replies) {
+                asking[i].0.answers += 1;
+                asking[i].0.answer = Some(Answer::Put(put.push, reply));
+            }
+        }
+    }
+
     fn stick(&mut self, key: &Key, stamps: &HashMap<Key, u64>, why: String) {
         self.stuck.insert(key.clone(), (stamps.get(key).copied().unwrap_or(0), why));
     }
@@ -379,9 +573,9 @@ impl Engine {
         key: &Key,
         token: &str,
         host: &mut dyn Host,
-        remote: &mut dyn Remote,
+        answer: &mut Option<Answer>,
         deleted: &HashSet<String>,
-    ) -> Result<Step, Fail> {
+    ) -> Result<Step, Stop> {
         let mut item = self.load(key);
         let here = host.read(key).map_err(local)?;
 
@@ -406,9 +600,14 @@ impl Engine {
                 via: self.via.clone(),
                 value: sent.value,
             };
-            let reply = remote.put(key, &put);
-            if let Err(Fail::Offline(_) | Fail::Denied(_) | Fail::OtherServer) = reply {
-                return reply.map(|_| Step::Done);
+            let reply = match answer.take() {
+                Some(Answer::Put(push, reply)) if push == put.push => reply,
+                _ => return Err(Stop::Need(Ask::Put(key.clone(), put))),
+            };
+            if let Err(fail) = &reply
+                && fail.stops_all()
+            {
+                return Err(fail.clone().into());
             }
             // Any other answer is final.
             item.inflight = None;
@@ -439,11 +638,11 @@ impl Engine {
             item.base = None;
         }
         match key.kind {
-            Kind::Page => self.step_page(key, token, item, here, host, remote, deleted),
+            Kind::Page => self.step_page(key, token, item, here, host, answer, deleted),
             Kind::Meta if here.is_none() && deleted.contains(&key.id) => {
-                self.step_deleted(key, token, item, remote)
+                self.step_deleted(key, token, item, answer)
             }
-            Kind::Meta => self.step_meta(key, token, item, here, host, remote),
+            Kind::Meta => self.step_meta(key, token, item, here, host, answer),
         }
     }
 
@@ -455,9 +654,9 @@ impl Engine {
         mut item: Item,
         here: Option<Local>,
         host: &mut dyn Host,
-        remote: &mut dyn Remote,
+        answer: &mut Option<Answer>,
         deleted: &HashSet<String>,
-    ) -> Result<Step, Fail> {
+    ) -> Result<Step, Stop> {
         let head = self.state.head(key);
         let have = item.base.as_ref().map_or(0, |base| base.version);
         let is_gone = self.state.gone.get(&key.id).is_some_and(|gone| head <= *gone);
@@ -465,7 +664,7 @@ impl Engine {
             if is_gone || deleted.contains(&key.id) || head == 0 {
                 return Ok(Step::Done);
             }
-            let Some(new) = remote.get(key)?.filter(|new| !new.value.is_null()) else {
+            let Some(new) = wanted(key, answer)?.filter(|new| !new.value.is_null()) else {
                 return Ok(Step::Done);
             };
             let base = Base { version: new.version, value: new.value.clone() };
@@ -485,8 +684,8 @@ impl Engine {
         }
         self.want_files(&here.value, host.files());
         if head > have {
-            let Some(new) = remote.get(key)? else {
-                return Err(Fail::Other("The server lost a page".into()));
+            let Some(new) = wanted(key, answer)? else {
+                return Err(Fail::Other("The server lost a page".into()).into());
             };
             self.state.heads(key.kind).insert(key.id.clone(), new.version);
             if new.value.is_null() {
@@ -503,7 +702,7 @@ impl Engine {
         }
         let mut names = Vec::new();
         files::used(&here.value, &mut names);
-        self.send_files(&names, host.files(), remote)?;
+        self.need_files(&names, host.files(), answer)?;
         self.push(key, item, here.value)
     }
 
@@ -514,8 +713,8 @@ impl Engine {
         mut item: Item,
         here: Option<Local>,
         host: &mut dyn Host,
-        remote: &mut dyn Remote,
-    ) -> Result<Step, Fail> {
+        answer: &mut Option<Answer>,
+    ) -> Result<Step, Stop> {
         let head = self.state.head(key);
         let have = item.base.as_ref().map_or(0, |base| base.version);
         // The icon can be a picture.
@@ -523,8 +722,8 @@ impl Engine {
             self.want_files(&here.value, host.files());
         }
         if head > have || (here.is_none() && head > 0) {
-            let Some(new) = remote.get(key)? else {
-                return Err(Fail::Other("The server lost a page's title".into()));
+            let Some(new) = wanted(key, answer)? else {
+                return Err(Fail::Other("The server lost a page's title".into()).into());
             };
             self.state.heads(key.kind).insert(key.id.clone(), new.version);
             let base = Base { version: new.version, value: new.value.clone() };
@@ -562,7 +761,7 @@ impl Engine {
         }
         let mut names = Vec::new();
         files::used(&here.value, &mut names);
-        self.send_files(&names, host.files(), remote)?;
+        self.need_files(&names, host.files(), answer)?;
         self.push(key, item, here.value)
     }
 
@@ -572,13 +771,13 @@ impl Engine {
         key: &Key,
         token: &str,
         mut item: Item,
-        remote: &mut dyn Remote,
-    ) -> Result<Step, Fail> {
+        answer: &mut Option<Answer>,
+    ) -> Result<Step, Stop> {
         let page = Key::page(&key.id);
         let version = self.load(&page).base.map_or(0, |base| base.version);
         let head = self.state.head(key);
         if item.base.as_ref().map_or(0, |base| base.version) < head {
-            let Some(new) = remote.get(key)? else { return Ok(Step::Done) };
+            let Some(new) = wanted(key, answer)? else { return Ok(Step::Done) };
             self.state.heads(key.kind).insert(key.id.clone(), new.version);
             let base = Base { version: new.version, value: new.value };
             let renamed = item.base.as_ref().is_some_and(|old| is_renamed(&old.value, &base.value));
@@ -629,7 +828,7 @@ impl Engine {
         here: Local,
         version: u64,
         value: Value,
-    ) -> Result<Step, Fail> {
+    ) -> Result<Step, Stop> {
         let old = item.base.as_ref().map(|base| &base.value);
         let now = merge::merge(key.kind, old, &here.value, &value, &mut new_uid);
         let base = Base { version, value };
@@ -650,14 +849,14 @@ impl Engine {
         base: Base,
         was: Option<Value>,
         now: Value,
-    ) -> Result<Step, Fail> {
+    ) -> Result<Step, Stop> {
         item.pending = Some(Pending { token: token.into(), base });
         self.store(key, &item)?;
         Ok(Step::Take(Incoming { key: key.clone(), was, now }))
     }
 
     /// Writes down what is about to be sent. The next step sends it.
-    fn push(&mut self, key: &Key, mut item: Item, value: Value) -> Result<Step, Fail> {
+    fn push(&mut self, key: &Key, mut item: Item, value: Value) -> Result<Step, Stop> {
         let base = item.base.as_ref().map_or(0, |base| base.version);
         item.inflight = Some(Inflight { push: new_uid(), base, value });
         self.store(key, &item)?;
@@ -683,12 +882,12 @@ impl Engine {
     }
 
     /// Before the page that uses them, so that nobody sees a page without its pictures.
-    fn send_files(
-        &mut self,
+    fn need_files(
+        &self,
         names: &[String],
         folder: &Path,
-        remote: &mut dyn Remote,
-    ) -> Result<(), Fail> {
+        answer: &mut Option<Answer>,
+    ) -> Result<(), Stop> {
         let names: Vec<String> = names
             .iter()
             .filter(|n| files::is_name(n) && !self.sent.contains(*n) && folder.join(n).is_file())
@@ -697,20 +896,46 @@ impl Engine {
         if names.is_empty() {
             return Ok(());
         }
-        let missing = remote.missing(&names)?;
-        for name in &missing {
-            match remote.send_file(name, &folder.join(name)) {
+        match answer.take() {
+            Some(Answer::Files(fail)) => Err(fail.into()),
+            _ => Err(Stop::Need(Ask::Files(names))),
+        }
+    }
+
+    /// Returns what went wrong, by name.
+    fn send_files(
+        &mut self,
+        names: Vec<String>,
+        folder: &Path,
+        remote: &mut dyn Remote,
+    ) -> HashMap<String, Fail> {
+        let missing = match remote.missing(&names) {
+            Ok(missing) => missing,
+            Err(fail) => return names.into_iter().map(|name| (name, fail.clone())).collect(),
+        };
+        let jobs: Vec<(String, PathBuf)> = missing
+            .into_iter()
+            .map(|name| {
+                let from = folder.join(&name);
+                (name, from)
+            })
+            .collect();
+        let results = remote.send_files(&jobs);
+        let mut failed = HashMap::new();
+        for ((name, _), result) in jobs.into_iter().zip(results) {
+            match result {
                 Ok(()) => {}
                 Err(Fail::TooBig) => {
                     let why = "A file is too big to sync. It stays on this device.".to_string();
-                    let key = Key { kind: Kind::Page, id: name.clone() };
-                    self.stuck.insert(key, (0, why));
+                    self.stuck.insert(Key { kind: Kind::Page, id: name }, (0, why));
                 }
-                Err(fail) => return Err(fail),
+                Err(fail) => {
+                    failed.insert(name, fail);
+                }
             }
         }
-        self.sent.extend(names);
-        Ok(())
+        self.sent.extend(names.into_iter().filter(|name| !failed.contains_key(name)));
+        failed
     }
 
     fn fetch_files(
@@ -719,36 +944,38 @@ impl Engine {
         remote: &mut dyn Remote,
         problems: &mut Vec<String>,
     ) -> Result<(), Fail> {
+        let folder = host.files().to_path_buf();
+        self.wanted.retain(|name| !folder.join(name).exists());
         let names: Vec<String> = self.wanted.difference(&self.nowhere).cloned().collect();
-        let mut arrived = Vec::new();
-        let mut result = Ok(());
-        for name in names {
-            let to = host.files().join(&name);
-            if to.exists() {
-                self.wanted.remove(&name);
-                continue;
-            }
-            match remote.fetch_file(&name, &to) {
-                Ok(true) => {
-                    self.wanted.remove(&name);
-                    self.sent.insert(name.clone());
-                    arrived.push(name);
-                }
-                Ok(false) => {
-                    self.nowhere.insert(name);
-                }
-                Err(Fail::Other(why)) => problems.push(why),
-                Err(Fail::TooBig) => {}
-                Err(fail) => {
-                    result = Err(fail);
-                    break;
+        for (i, some) in names.chunks(FETCH).enumerate() {
+            host.progress(i * FETCH, names.len());
+            let jobs: Vec<(String, PathBuf)> =
+                some.iter().map(|name| (name.clone(), folder.join(name))).collect();
+            let mut arrived = Vec::new();
+            let mut stop = None;
+            for (name, result) in some.iter().zip(remote.fetch_files(&jobs)) {
+                match result {
+                    Ok(true) => {
+                        self.wanted.remove(name);
+                        self.sent.insert(name.clone());
+                        arrived.push(name.clone());
+                    }
+                    Ok(false) => {
+                        self.nowhere.insert(name.clone());
+                    }
+                    Err(Fail::Other(why)) => problems.push(why),
+                    Err(Fail::TooBig) => {}
+                    Err(fail) => stop = Some(fail),
                 }
             }
+            if !arrived.is_empty() {
+                host.arrived(&arrived);
+            }
+            if let Some(fail) = stop {
+                return Err(fail);
+            }
         }
-        if !arrived.is_empty() {
-            host.arrived(&arrived);
-        }
-        result
+        Ok(())
     }
 
     // ---- its own files ----

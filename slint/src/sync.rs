@@ -26,6 +26,9 @@ use crate::ui::{App, Host, PastVersion, SyncState, SyncUi};
 /// Inside the notes folder: what the engine remembers, and the address and token.
 const OWN: &str = "sync";
 const PAUSE: u64 = 5;
+/// Fewer things than this are over before anybody could read how many they are.
+const WORTH_COUNTING: usize = 40;
+const COUNT_EVERY: Duration = Duration::from_millis(200);
 
 /// Only one thread syncs, also while an old one is still ending.
 static TURN: Mutex<()> = Mutex::new(());
@@ -222,11 +225,12 @@ fn work(
         Err(why) => return on_window(move |sync| show(sync, SyncState::Problem, &why)),
     };
     let mut engine = Engine::open(&folder.join(OWN), "app");
-    let app = Window { folder: folder.into(), stop: stop.clone() };
+    let app = Window { folder: folder.into(), stop: stop.clone(), counted: Instant::now() };
     let mut host = Folder::new(folder, open, app);
     let mut failed = 0;
     let mut said = None;
     while !stop.load(Ordering::SeqCst) {
+        let round_began = Instant::now();
         let result = engine.round(&mut host, &mut client);
         if stop.load(Ordering::SeqCst) {
             return;
@@ -241,7 +245,8 @@ fn work(
             Err(_) => 30,
         };
         let now = describe(&result);
-        if said.as_ref() != Some(&now) {
+        // A count may have taken its place.
+        if said.as_ref() != Some(&now) || round_began.elapsed() > COUNT_EVERY {
             said = Some(now.clone());
             let stop = stop.clone();
             on_window(move |sync| {
@@ -293,6 +298,8 @@ fn describe(result: &Result<Report, Fail>) -> (SyncState, String) {
 struct Window {
     folder: PathBuf,
     stop: Arc<AtomicBool>,
+    /// When the count was shown last.
+    counted: Instant,
 }
 
 impl Live for Window {
@@ -313,6 +320,19 @@ impl Live for Window {
         let (folder, page) = (self.folder.clone(), page.to_string());
         let _ = slint::invoke_from_event_loop(move || {
             pagetools::pages_written(folder, vec![page]);
+        });
+    }
+
+    fn progress(&mut self, done: usize, of: usize) {
+        if of < WORTH_COUNTING || done >= of || self.counted.elapsed() < COUNT_EVERY {
+            return;
+        }
+        self.counted = Instant::now();
+        let stop = self.stop.clone();
+        on_window(move |sync| {
+            if !stop.load(Ordering::SeqCst) {
+                show(sync, SyncState::Waiting, &format!("Syncing {done} of {of}"));
+            }
         });
     }
 

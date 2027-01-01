@@ -62,11 +62,17 @@ struct Line {
     loses: usize,
     dice: Dice,
     lose_next_put_reply: bool,
+    /// What was asked, each time.
+    asked: Vec<&'static str>,
+    files: HashSet<String>,
+    /// How many things are in one question at most.
+    batch: usize,
 }
 
 impl Line {
     fn new(server: &Rc<RefCell<Server>>, seed: u64) -> Line {
-        Line { server: server.clone(), loses: 0, dice: Dice(seed), lose_next_put_reply: false }
+        Line { server: server.clone(), loses: 0, dice: Dice(seed), lose_next_put_reply: false,
+            asked: Vec::new(), files: HashSet::new(), batch: 5 }
     }
 
     fn lost(&mut self) -> Result<(), Fail> {
@@ -136,11 +142,45 @@ impl Remote for Line {
         Ok(reply)
     }
 
-    fn missing(&mut self, _: &[String]) -> Result<Vec<String>, Fail> {
-        Ok(Vec::new())
+    /// Like the real one: some at a time, and an answer that gets lost is lost for all of them.
+    fn put_all(&mut self, puts: &[(Key, Put)]) -> Vec<Result<PutReply, Fail>> {
+        let mut out: Vec<Result<PutReply, Fail>> = Vec::new();
+        for some in puts.chunks(self.batch) {
+            self.asked.push("put");
+            let loses = std::mem::take(&mut self.loses);
+            let replies: Vec<_> = some.iter().map(|(key, put)| self.put(key, put)).collect();
+            self.loses = loses;
+            let failed = replies.iter().find_map(|r| r.as_ref().err().filter(|f| f.stops_all()));
+            if let Err(fail) = failed.map_or_else(|| self.lost(), |fail| Err(fail.clone())) {
+                out.resize(puts.len(), Err(fail));
+                return out;
+            }
+            out.extend(replies);
+        }
+        out
     }
 
-    fn send_file(&mut self, _: &str, _: &Path) -> Result<(), Fail> {
+    fn get_all(&mut self, keys: &[Key]) -> Vec<Result<Option<Item>, Fail>> {
+        self.asked.push("get");
+        if let Err(fail) = self.lost() {
+            return vec![Err(fail); keys.len()];
+        }
+        let loses = std::mem::take(&mut self.loses);
+        // Never more than there is room for in one answer.
+        let items = keys.iter().take(self.batch).map(|key| self.get(key)).collect();
+        self.loses = loses;
+        items
+    }
+
+    fn missing(&mut self, names: &[String]) -> Result<Vec<String>, Fail> {
+        self.asked.push("missing");
+        self.lost()?;
+        Ok(names.iter().filter(|name| !self.files.contains(*name)).cloned().collect())
+    }
+
+    fn send_file(&mut self, name: &str, _: &Path) -> Result<(), Fail> {
+        self.lost()?;
+        self.files.insert(name.into());
         Ok(())
     }
 
@@ -499,6 +539,78 @@ fn records_that_are_saved_late() {
     b.app.save();
     assert_eq!(b.round().unwrap(), Report::default());
     assert_eq!(a.app.disk.metas, b.app.disk.metas);
+}
+
+#[test]
+fn many_pages_need_few_questions() {
+    let server = server();
+    let (mut a, mut b) = (Device::new(&server, 1), Device::new(&server, 2));
+    for device in [&mut a, &mut b] {
+        device.line.batch = 200;
+    }
+    for i in 0..1000 {
+        a.add_page(&format!("Page {i}"), json!([block(&format!("text {i}"))]));
+    }
+    a.sync();
+    assert!(a.line.asked.len() <= 12, "{:?}", a.line.asked);
+    b.sync();
+    assert!(b.line.asked.len() <= 12, "{:?}", b.line.asked);
+    assert_eq!(a.app.disk.metas, b.app.disk.metas);
+    assert!(a.app.disk.pages.iter().all(|(id, page)| b.app.disk.pages[id].1 == page.1));
+    a.line.asked.clear();
+    a.sync();
+    assert!(a.line.asked.is_empty(), "nothing is new");
+}
+
+/// Also when the one above has a picture that has to be sent first.
+#[test]
+fn a_page_is_never_sent_before_the_one_it_is_in() {
+    let server = server();
+    let mut a = Device::new(&server, 1);
+    let mut above: Option<String> = None;
+    let mut ids = Vec::new();
+    std::fs::create_dir_all(&a.app.files).unwrap();
+    for i in 0..30 {
+        let id = a.add_page(&format!("Page {i}"), json!([block("text")]));
+        let meta = a.app.memory.metas.get_mut(&id).unwrap();
+        if let Some(above) = &above {
+            meta["parent"] = above.as_str().into();
+        }
+        if i % 7 == 2 {
+            let name = format!("{}{}.png", new_uid(), new_uid());
+            std::fs::write(a.app.files.join(&name), "picture").unwrap();
+            meta["icon"] = format!("picture:{name}").into();
+        }
+        above = Some(id.clone());
+        ids.push(id);
+    }
+    a.sync();
+    assert_eq!(a.line.files.len(), 4);
+    let server = server.borrow();
+    let order: Vec<u64> = ids.iter().map(|id| server.items[&Key::meta(id)].1).collect();
+    assert!(order.is_sorted(), "{order:?}");
+}
+
+/// Every round that breaks off still gets some of it there, and nothing goes twice.
+#[test]
+fn what_arrived_counts_although_the_line_broke() {
+    let server = server();
+    let mut a = Device::new(&server, 1);
+    for i in 0..40 {
+        a.add_page(&format!("Page {i}"), json!([block("text")]));
+    }
+    a.app.save();
+    a.line.loses = 4;
+    let mut rounds = 0;
+    while a.round().is_err() {
+        rounds += 1;
+        assert!(rounds < 200, "it has to get on");
+    }
+    a.line.loses = 0;
+    a.sync();
+    let server = server.borrow();
+    assert_eq!(server.items.len(), 80);
+    assert!(server.items.values().all(|(version, ..)| *version == 1), "nothing came twice");
 }
 
 // ---- everything at once ----

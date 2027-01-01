@@ -50,6 +50,9 @@ pub struct Hello {
     pub read_only: bool,
     pub max_page: u64,
     pub max_file: u64,
+    /// How many things `/v1/items` takes at once. 0: an older server, which takes them one by one.
+    #[serde(default)]
+    pub batch: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -116,6 +119,31 @@ pub enum PutReply {
     Accepted(u64),
     /// Not taken: the server already has this other version.
     Stale(u64),
+}
+
+/// One of the list that is the body of `PUT /v1/items`. They are taken in this order.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Sent {
+    pub kind: Kind,
+    pub id: String,
+    pub put: Put,
+}
+
+/// The answer to one of them. What is wrong with one does not stop the others.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Taken {
+    Accepted(u64),
+    Stale(u64),
+    Refused(String),
+}
+
+/// One of the list that is the body of `PUT /v1/items/wanted`. The answer is a list of `Item`, or
+/// null for what is not there. It can be shorter than the question: then the rest is asked again.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Wanted {
+    pub kind: Kind,
+    pub id: String,
 }
 
 /// One line of `GET /v1/history/<kind>/<id>`, newest first.
