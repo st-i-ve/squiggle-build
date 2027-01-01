@@ -23,7 +23,8 @@ type Wrong = Rc<Vec<Range<usize>>>;
 
 thread_local! {
     static KNOWN: RefCell<HashMap<String, Wrong>> = RefCell::new(HashMap::new());
-    static WORDS: RefCell<Option<Dictionary>> = const { RefCell::new(None) };
+    /// The own language first. A word is right if one of them knows it: many people read and write both.
+    static WORDS: RefCell<Vec<Dictionary>> = const { RefCell::new(Vec::new()) };
     /// The words that the user taught it.
     static OWN: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
     static ASKED: Cell<bool> = const { Cell::new(false) };
@@ -37,11 +38,11 @@ fn own_file() -> Option<PathBuf> {
     Some(app_data().ok()?.join("own-words.txt"))
 }
 
-/// American for those who set their browser to it. British for everyone else.
-fn language() -> &'static str {
+/// American comes first for those who set their browser to it. British for everyone else.
+fn languages() -> [&'static str; 2] {
     let navigator = js_sys::Reflect::get(&js_sys::global(), &JsValue::from("navigator"));
     let language = navigator.and_then(|it| js_sys::Reflect::get(&it, &JsValue::from("language")));
-    if language.is_ok_and(|it| it.as_string().as_deref() == Some("en-US")) { "us" } else { "gb" }
+    if language.is_ok_and(|it| it.as_string().as_deref() == Some("en-US")) { ["us", "gb"] } else { ["gb", "us"] }
 }
 
 async fn text(name: &str) -> Option<String> {
@@ -55,14 +56,16 @@ fn bring() {
         return;
     }
     wasm_bindgen_futures::spawn_local(async {
-        let language = language();
-        let Some(rules) = text(&format!("words-{language}-rules.txt")).await else { return };
-        let Some(words) = text(&format!("words-{language}.txt")).await else { return };
-        let Ok(list) = Dictionary::new(&rules, &words) else { return };
+        let mut lists = Vec::new();
+        for language in languages() {
+            let Some(rules) = text(&format!("words-{language}-rules.txt")).await else { continue };
+            let Some(words) = text(&format!("words-{language}.txt")).await else { continue };
+            lists.extend(Dictionary::new(&rules, &words).ok());
+        }
         if let Some(own) = own_file().and_then(|path| fs::read_to_string(path).ok()) {
             OWN.set(own.lines().map(str::to_lowercase).collect());
         }
-        WORDS.set(Some(list));
+        WORDS.set(lists);
         crate::with_shell(|shell| shell.editor.spelled());
     });
 }
@@ -72,11 +75,11 @@ pub fn wrong(text: &str) -> Option<Wrong> {
     if text.len() < 2 || text.len() > LONGEST {
         return Some(Wrong::default());
     }
-    WORDS.with_borrow(|list| {
-        let Some(list) = list else {
+    WORDS.with_borrow(|lists| {
+        if lists.is_empty() {
             bring();
             return None;
-        };
+        }
         KNOWN.with_borrow_mut(|known| {
             if let Some(found) = known.get(text) {
                 return Some(found.clone());
@@ -85,7 +88,7 @@ pub fn wrong(text: &str) -> Option<Wrong> {
                 known.clear();
             }
             let found = OWN.with_borrow(|own| {
-                words(text).into_iter().filter(|range| !is_right(list, own, &text[range.clone()])).collect()
+                words(text).into_iter().filter(|range| !is_right(lists, own, &text[range.clone()])).collect()
             });
             let found = Rc::new(found);
             known.insert(text.to_string(), Rc::clone(&found));
@@ -94,9 +97,9 @@ pub fn wrong(text: &str) -> Option<Wrong> {
     })
 }
 
-fn is_right(list: &Dictionary, own: &HashSet<String>, word: &str) -> bool {
+fn is_right(lists: &[Dictionary], own: &HashSet<String>, word: &str) -> bool {
     let word = word.replace('’', "'");
-    list.check(&word) || own.contains(&word.to_lowercase())
+    lists.iter().any(|list| list.check(&word)) || own.contains(&word.to_lowercase())
 }
 
 /// Where the words are. Names of files, codes, addresses and other scripts are not for the list.
@@ -137,8 +140,8 @@ fn is_a_word(word: &str) -> bool {
 /// Better words, the likely ones first.
 pub fn suggest(word: &str) -> Vec<String> {
     let mut out = Vec::new();
-    WORDS.with_borrow(|list| {
-        if let Some(list) = list {
+    WORDS.with_borrow(|lists| {
+        if let Some(list) = lists.first() {
             list.suggest(&word.replace('’', "'"), &mut out);
         }
     });

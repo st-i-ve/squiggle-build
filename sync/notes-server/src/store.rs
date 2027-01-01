@@ -244,8 +244,9 @@ impl Store {
             return Err(Bad::Request(format!("Use a password of at least {SHORTEST} characters")));
         }
         // Argon2id v19 with 19 MiB, 2 passes and 1 lane: the crate's defaults and OWASP's advice.
+        let salt = SaltString::generate(&mut OsRng);
         let hash = Argon2::default()
-            .hash_password(password.as_bytes(), &SaltString::generate(&mut OsRng))
+            .hash_password(password.as_bytes(), &salt)
             .map_err(|error| Bad::Broken(format!("the password could not be protected: {error}")))?;
         self.db.execute(
             "INSERT OR REPLACE INTO info (key, value) VALUES ('login', ?1)",
