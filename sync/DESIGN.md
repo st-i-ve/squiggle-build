@@ -35,10 +35,24 @@ Plain HTTP with JSON, inside NetBird, which encrypts it. Each device has a token
 - `GET /v1/item/<kind>/<id>`: one page or meta record, also in an older version.
 - `PUT /v1/item/<kind>/<id>`: "I changed version 7 into this". If the server still has 7, it becomes
   8. If not, the server refuses; the device fetches the newer one, merges and tries again.
-- `GET`, `PUT /v1/file/<name>`, `/v1/history/...`, `/v1/search`, `/v1/hello`, and `/health`.
+- `PUT /v1/items` and `PUT /v1/items/wanted`: up to 200 of them in one request, taken in the order
+  they were sent. What is wrong with one is the answer to that one only. An answer about many can be
+  shorter than the question; the rest is asked again. Older servers do not have these (`batch` in
+  the hello is 0) and get everything one by one.
+- `GET`, `PUT /v1/file/<name>`, six at the same time, `/v1/history/...`, `/v1/search`, `/v1/hello`, and `/health`.
 
 So the server never merges. It only makes sure that every version was made from the one before it.
 All merging is in one tested function, which runs on the device that arrives second.
+
+## Many at once
+
+Over a distance every question costs the time there and back, however small it is: 2,700 things one
+by one took ten minutes over a line of 130 ms, most of it waiting. So a round takes all pages as far
+as they get without the server, then asks everything in one go, and each page goes on from there. The
+rules for one page are the same as before, also when an answer is lost: a push has its number.
+
+Records are sent parents first, so that no device sees a page before the one it is in. If one has to
+wait for its picture, those after it wait, too.
 
 ## Merging
 

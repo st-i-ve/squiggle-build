@@ -3,7 +3,9 @@
 use std::fs::{self, File};
 use std::io;
 use std::net::IpAddr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -14,10 +16,16 @@ use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 use ureq::{Agent, Body, Error};
 
 use crate::files;
-use crate::proto::{Changes, Found, Hello, Item, Key, PageMeta, Past, Problem, Put, PutReply};
+use crate::proto::{
+    Changes, Found, Hello, Item, Key, PageMeta, Past, Problem, Put, PutReply, Sent, Taken, Wanted,
+};
 
 /// No answer of the server is longer than this, attachments aside.
 const MOST_JSON: u64 = 256 * 1024 * 1024;
+/// So much is sent in one request, unless a single page is larger.
+const BUNDLE: usize = 1024 * 1024;
+/// So many attachments travel at the same time, each over a connection of its own.
+const SIDE_BY_SIDE: usize = 6;
 
 /// Why a request did not work.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,6 +39,13 @@ pub enum Fail {
     /// The server's data was replaced: ask for the changes from the start.
     OtherServer,
     Other(String),
+}
+
+impl Fail {
+    /// Nothing else will work now either.
+    pub fn stops_all(&self) -> bool {
+        matches!(self, Fail::Offline(_) | Fail::Denied(_) | Fail::OtherServer)
+    }
 }
 
 impl std::fmt::Display for Fail {
@@ -56,6 +71,82 @@ pub trait Remote {
     fn send_file(&mut self, name: &str, from: &Path) -> Result<(), Fail>;
     /// False: the server does not have it either.
     fn fetch_file(&mut self, name: &str, to: &Path) -> Result<bool, Fail>;
+
+    // Many at once. Whoever can do better than one after the other does. Every answer is for the
+    // job in the same place. After a failure that stops all, the rest is not tried.
+
+    /// In this order: a page before the ones inside it.
+    fn put_all(&mut self, puts: &[(Key, Put)]) -> Vec<Result<PutReply, Fail>> {
+        in_turn(puts, |(key, put)| self.put(key, put))
+    }
+
+    /// May answer only the first ones, but at least one.
+    fn get_all(&mut self, keys: &[Key]) -> Vec<Result<Option<Item>, Fail>> {
+        in_turn(keys, |key| self.get(key))
+    }
+
+    fn send_files(&mut self, files: &[(String, PathBuf)]) -> Vec<Result<(), Fail>> {
+        in_turn(files, |(name, from)| self.send_file(name, from))
+    }
+
+    fn fetch_files(&mut self, files: &[(String, PathBuf)]) -> Vec<Result<bool, Fail>> {
+        in_turn(files, |(name, to)| self.fetch_file(name, to))
+    }
+}
+
+fn in_turn<T, R>(jobs: &[T], mut work: impl FnMut(&T) -> Result<R, Fail>) -> Vec<Result<R, Fail>> {
+    let mut stop: Option<Fail> = None;
+    let mut out = Vec::with_capacity(jobs.len());
+    for job in jobs {
+        let result = match &stop {
+            Some(fail) => Err(fail.clone()),
+            None => work(job),
+        };
+        if let Err(fail) = &result
+            && fail.stops_all()
+        {
+            stop = Some(fail.clone());
+        }
+        out.push(result);
+    }
+    out
+}
+
+/// The same on several threads.
+fn side_by_side<T: Sync, R: Send>(
+    jobs: &[T],
+    work: impl Fn(&T) -> Result<R, Fail> + Sync,
+) -> Vec<Result<R, Fail>> {
+    if jobs.len() < 2 {
+        return in_turn(jobs, work);
+    }
+    let next = AtomicUsize::new(0);
+    let stop: Mutex<Option<Fail>> = Mutex::new(None);
+    let done: Mutex<Vec<Option<Result<R, Fail>>>> = Mutex::new(jobs.iter().map(|_| None).collect());
+    std::thread::scope(|scope| {
+        for _ in 0..SIDE_BY_SIDE.min(jobs.len()) {
+            scope.spawn(|| {
+                loop {
+                    let at = next.fetch_add(1, Ordering::SeqCst);
+                    let Some(job) = jobs.get(at) else { break };
+                    let stopped = stop.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                    let result = match stopped {
+                        Some(fail) => Err(fail),
+                        None => work(job),
+                    };
+                    if let Err(fail) = &result
+                        && fail.stops_all()
+                    {
+                        *stop.lock().unwrap_or_else(PoisonError::into_inner) = Some(fail.clone());
+                    }
+                    done.lock().unwrap_or_else(PoisonError::into_inner)[at] = Some(result);
+                }
+            });
+        }
+    });
+    let done = done.into_inner().unwrap_or_else(PoisonError::into_inner);
+    let lost = || Err(Fail::Offline("it broke off".into()));
+    done.into_iter().map(|result| result.unwrap_or_else(lost)).collect()
 }
 
 /// Whether an address belongs to a private network: this machine, a home or office network, or
@@ -149,6 +240,7 @@ impl Client {
             .timeout_recv_response(Some(Duration::from_secs(60)))
             .timeout_per_read(Some(Duration::from_secs(60)))
             .timeout_per_write(Some(Duration::from_secs(60)))
+            .max_idle_connections_per_host(SIDE_BY_SIDE)
             .build();
         Ok(Client {
             agent: Agent::with_parts(config, DefaultConnector::default(), PrivateOnly),
@@ -174,12 +266,16 @@ impl Client {
 
     fn put_json<T: DeserializeOwned>(&self, path: &str, body: &impl Serialize) -> Result<T, Fail> {
         let body = serde_json::to_vec(body).map_err(|error| Fail::Other(error.to_string()))?;
+        self.put_bytes(path, &body)
+    }
+
+    fn put_bytes<T: DeserializeOwned>(&self, path: &str, body: &[u8]) -> Result<T, Fail> {
         let request = self
             .agent
             .put(self.url(path))
             .header("authorization", self.sign())
             .header("content-type", "application/json");
-        read(request.send(&body).map_err(offline)?)
+        read(request.send(body).map_err(offline)?)
     }
 
     /// Who we are to the server, and its limits. Asked once.
@@ -204,6 +300,68 @@ impl Client {
 
     pub fn past(&self, key: &Key, version: u64) -> Result<Option<Item>, Fail> {
         self.get_json(&item_path(key), &[("version", &version.to_string())])
+    }
+}
+
+impl Client {
+    /// One request for all of these, which together are not too much for one.
+    fn send_bundle(&self, bundle: &[String]) -> Result<Vec<Result<PutReply, Fail>>, Fail> {
+        let body = format!("[{}]", bundle.join(","));
+        let taken: Vec<Taken> = self.put_bytes("/v1/items", body.as_bytes())?;
+        if taken.len() != bundle.len() {
+            return Err(Fail::Offline("its answer was not complete".into()));
+        }
+        let each = taken.into_iter().map(|taken| match taken {
+            Taken::Accepted(version) => Ok(PutReply::Accepted(version)),
+            Taken::Stale(version) => Ok(PutReply::Stale(version)),
+            Taken::Refused(why) => Err(Fail::Other(why)),
+        });
+        Ok(each.collect())
+    }
+
+    fn send_one(&self, name: &str, from: &Path, limit: u64) -> Result<(), Fail> {
+        let local = |error: io::Error| Fail::Other(format!("{name} could not be read: {error}"));
+        let file = File::open(from).map_err(local)?;
+        let size = file.metadata().map_err(local)?.len();
+        if size > limit {
+            return Err(Fail::TooBig);
+        }
+        let request = self
+            .agent
+            .put(self.url(&format!("/v1/file/{name}")))
+            .header("authorization", self.sign());
+        let response = request.send(&file).map_err(offline)?;
+        check(response).map(|_| ())
+    }
+
+    fn fetch_one(&self, name: &str, to: &Path, limit: u64) -> Result<bool, Fail> {
+        let request = self
+            .agent
+            .get(self.url(&format!("/v1/file/{name}")))
+            .header("authorization", self.sign());
+        let response = request.call().map_err(offline)?;
+        if response.status().as_u16() == 404 {
+            return Ok(false);
+        }
+        let response = check(response)?;
+        let mut body = response.into_body().into_with_config().limit(limit).reader();
+        let local = |error: io::Error| Fail::Other(format!("{name} could not be saved: {error}"));
+        if let Some(folder) = to.parent() {
+            fs::create_dir_all(folder).map_err(local)?;
+        }
+        // The whole name: the same picture can be there with two endings, and both can be on
+        // their way.
+        let part = to.with_file_name(format!("{name}.sync-tmp"));
+        let mut file = File::create(&part).map_err(local)?;
+        let hash = files::copy(&mut body, &mut file).map_err(|e| Fail::Offline(e.to_string()))?;
+        file.sync_all().map_err(local)?;
+        drop(file);
+        if !name.starts_with(&hash) {
+            let _ = fs::remove_file(&part);
+            return Err(Fail::Other(format!("{name} arrived damaged")));
+        }
+        fs::rename(&part, to).map_err(local)?;
+        Ok(true)
     }
 }
 
@@ -268,47 +426,97 @@ impl Remote for Client {
     }
 
     fn send_file(&mut self, name: &str, from: &Path) -> Result<(), Fail> {
-        let local = |error: io::Error| Fail::Other(format!("{name} could not be read: {error}"));
-        let file = File::open(from).map_err(local)?;
-        let size = file.metadata().map_err(local)?.len();
-        if size > self.hello()?.max_file {
-            return Err(Fail::TooBig);
-        }
-        let request = self
-            .agent
-            .put(self.url(&format!("/v1/file/{name}")))
-            .header("authorization", self.sign());
-        let response = request.send(&file).map_err(offline)?;
-        check(response).map(|_| ())
+        let limit = self.hello()?.max_file;
+        self.send_one(name, from, limit)
     }
 
     fn fetch_file(&mut self, name: &str, to: &Path) -> Result<bool, Fail> {
-        let request = self
-            .agent
-            .get(self.url(&format!("/v1/file/{name}")))
-            .header("authorization", self.sign());
-        let response = request.call().map_err(offline)?;
-        if response.status().as_u16() == 404 {
-            return Ok(false);
-        }
-        let response = check(response)?;
         let limit = self.hello()?.max_file;
-        let mut body = response.into_body().into_with_config().limit(limit).reader();
-        let local = |error: io::Error| Fail::Other(format!("{name} could not be saved: {error}"));
-        if let Some(folder) = to.parent() {
-            fs::create_dir_all(folder).map_err(local)?;
+        self.fetch_one(name, to, limit)
+    }
+
+    fn put_all(&mut self, puts: &[(Key, Put)]) -> Vec<Result<PutReply, Fail>> {
+        let hello = match self.hello() {
+            Ok(hello) => hello,
+            Err(fail) => return vec![Err(fail); puts.len()],
+        };
+        if hello.batch == 0 || puts.len() < 2 {
+            return in_turn(puts, |(key, put)| self.put(key, put));
         }
-        let part = to.with_extension("sync-tmp");
-        let mut file = File::create(&part).map_err(local)?;
-        let hash = files::copy(&mut body, &mut file).map_err(|e| Fail::Offline(e.to_string()))?;
-        file.sync_all().map_err(local)?;
-        drop(file);
-        if !name.starts_with(&hash) {
-            let _ = fs::remove_file(&part);
-            return Err(Fail::Other(format!("{name} arrived damaged")));
+        let most = BUNDLE.min(usize::try_from(hello.max_page).unwrap_or(usize::MAX));
+        let mut out: Vec<Result<PutReply, Fail>> = Vec::with_capacity(puts.len());
+        let mut at = 0;
+        while at < puts.len() {
+            let mut bundle: Vec<String> = Vec::new();
+            let mut size = 0;
+            for (key, put) in puts[at..].iter().take(hello.batch) {
+                let sent = Sent { kind: key.kind, id: key.id.clone(), put: put.clone() };
+                let Ok(text) = serde_json::to_string(&sent) else { break };
+                if size + text.len() > most {
+                    break;
+                }
+                size += text.len() + 1;
+                bundle.push(text);
+            }
+            let result = if bundle.len() < 2 {
+                // Large, or the last one. It also says when a page is too big.
+                let (key, put) = &puts[at];
+                Ok(vec![self.put(key, put)])
+            } else {
+                self.send_bundle(&bundle)
+            };
+            match result {
+                Ok(each) => {
+                    at += each.len();
+                    out.extend(each);
+                }
+                Err(fail) => {
+                    // Nothing is known about any of them. They are sent again as they are.
+                    let fail = if fail.stops_all() { fail } else { Fail::Offline(fail.to_string()) };
+                    out.push(Err(fail));
+                }
+            }
+            if let Some(Err(fail)) = out.last()
+                && fail.stops_all()
+            {
+                let fail = fail.clone();
+                out.resize(puts.len(), Err(fail));
+                break;
+            }
         }
-        fs::rename(&part, to).map_err(local)?;
-        Ok(true)
+        out
+    }
+
+    fn get_all(&mut self, keys: &[Key]) -> Vec<Result<Option<Item>, Fail>> {
+        let batch = match self.hello() {
+            Ok(hello) => hello.batch,
+            Err(fail) => return vec![Err(fail); keys.len()],
+        };
+        if batch == 0 || keys.len() < 2 {
+            return in_turn(keys, |key| self.get(key));
+        }
+        let wanted = keys.iter().take(batch).map(|key| Wanted { kind: key.kind, id: key.id.clone() });
+        let wanted: Vec<Wanted> = wanted.collect();
+        match self.put_json::<Vec<Option<Item>>>("/v1/items/wanted", &wanted) {
+            Ok(items) => items.into_iter().take(wanted.len()).map(Ok).collect(),
+            Err(fail) => vec![Err(fail); keys.len()],
+        }
+    }
+
+    fn send_files(&mut self, files: &[(String, PathBuf)]) -> Vec<Result<(), Fail>> {
+        let limit = match self.hello() {
+            Ok(hello) => hello.max_file,
+            Err(fail) => return files.iter().map(|_| Err(fail.clone())).collect(),
+        };
+        side_by_side(files, |(name, from)| self.send_one(name, from, limit))
+    }
+
+    fn fetch_files(&mut self, files: &[(String, PathBuf)]) -> Vec<Result<bool, Fail>> {
+        let limit = match self.hello() {
+            Ok(hello) => hello.max_file,
+            Err(fail) => return files.iter().map(|_| Err(fail.clone())).collect(),
+        };
+        side_by_side(files, |(name, to)| self.fetch_one(name, to, limit))
     }
 }
 

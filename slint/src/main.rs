@@ -42,6 +42,7 @@ mod store;
 mod sync;
 mod table;
 mod unsplash;
+mod update;
 mod welcome;
 mod win;
 mod workspace;
@@ -107,6 +108,10 @@ struct Args {
     import: Option<PathBuf>,
     into: Option<PathBuf>,
     replaces: Option<String>,
+    /// The version before this one, which ends now: see update.rs.
+    after: Option<u32>,
+    /// Change to a newer version at once.
+    update: bool,
 }
 
 fn main() {
@@ -128,6 +133,9 @@ fn main() {
             Err(text) => format!("failed: {text}"),
         });
         std::process::exit(i32::from(result.is_err()));
+    }
+    if let Some(id) = args.after {
+        win::wait_for_end(id);
     }
     if let Some(out) = &args.bench {
         bench::arm(out.clone(), args.renderer.clone());
@@ -158,7 +166,7 @@ fn restart_on_cpu() {
 }
 
 fn parse_args() -> Result<Args, String> {
-    let mut args = Args { bench: None, renderer: "skia-opengl".into(), space: None, handed: false, import: None, into: None, replaces: None };
+    let mut args = Args { bench: None, renderer: "skia-opengl".into(), space: None, handed: false, import: None, into: None, replaces: None, after: None, update: false };
     let mut rest = std::env::args_os().skip(1);
     while let Some(arg) = rest.next() {
         let value = rest.next().ok_or("missing value")?;
@@ -176,6 +184,8 @@ fn parse_args() -> Result<Args, String> {
             Some("--handed") => args.handed = true,
             Some("--import") => args.import = Some(value.into()),
             Some("--into") => args.into = Some(value.into()),
+            Some("--after") => args.after = value.to_str().and_then(|id| id.parse().ok()),
+            Some("--update") => args.update = true,
             Some("--replaces") => args.replaces = Some(value.to_string_lossy().into_owned()),
             _ => return Err("unknown argument".into()),
         }
@@ -224,6 +234,9 @@ fn run(args: &Args) -> Result<(), Box<dyn std::error::Error>> {
     WAITING.set(Some((found, notes_model::from_json(PAGE)?)));
 
     connect(&app);
+    if args.bench.is_none() {
+        update::start(&app, args.after.is_some(), args.update);
+    }
     CARET_TIMER.with(|timer| {
         timer.start(TimerMode::Repeated, BLINK, || {
             with_app(|app| app.set_caret_on(!app.get_caret_on()));
@@ -260,6 +273,7 @@ fn open_notes() {
     }
     Timer::single_shot(WARM_UP, read_for_search);
     with_app(|app| app.set_status(message.into()));
+    update::opened();
 }
 
 /// The storage folder, before and after the notes are open.

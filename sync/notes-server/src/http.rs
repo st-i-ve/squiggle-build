@@ -15,7 +15,7 @@ use axum::routing::{get, put};
 use http_body_util::BodyExt;
 use notes_sync::client::is_private;
 use notes_sync::files::hex;
-use notes_sync::proto::{Key, Kind, Problem, Put};
+use notes_sync::proto::{Key, Kind, Problem, Put, Sent, Wanted};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
@@ -51,6 +51,8 @@ pub fn router(store: Store) -> Router {
         .route("/v1/pages", get(pages))
         .route("/v1/search", get(search))
         .route("/v1/item/{kind}/{id}", get(get_item).put(put_item))
+        .route("/v1/items", put(put_items))
+        .route("/v1/items/wanted", put(wanted))
         .route("/v1/history/{kind}/{id}", get(history))
         .route("/v1/files/missing", put(missing))
         .route("/v1/file/{name}", get(get_file).put(put_file))
@@ -178,6 +180,26 @@ async fn put_item(
     let work = move |store: &mut Store, device: &Device| {
         store.put(device, &key(&kind, id)?, &read::<Put>(body)?)
     };
+    answer(with_store(&app, &headers, work).await)
+}
+
+async fn put_items(
+    State(app): State<App>,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let work = move |store: &mut Store, device: &Device| {
+        store.put_all(device, &read::<Vec<Sent>>(body)?)
+    };
+    answer(with_store(&app, &headers, work).await)
+}
+
+async fn wanted(
+    State(app): State<App>,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let work = move |store: &mut Store, _: &Device| store.get_all(&read::<Vec<Wanted>>(body)?);
     answer(with_store(&app, &headers, work).await)
 }
 

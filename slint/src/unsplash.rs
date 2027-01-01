@@ -47,18 +47,18 @@ thread_local! {
     static BUSY: Cell<bool> = const { Cell::new(false) };
 }
 
+/// The certificates that Windows trusts, checked by Windows.
+pub fn tls() -> TlsConfig {
+    TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build()
+}
+
 fn agent() -> &'static Agent {
     static AGENT: OnceLock<Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
-        // The certificates that Windows trusts, checked by Windows.
-        let tls = TlsConfig::builder()
-            .provider(TlsProvider::NativeTls)
-            .root_certs(RootCerts::PlatformVerifier)
-            .build();
         Agent::config_builder()
             .https_only(true)
             .timeout_global(Some(Duration::from_secs(40)))
-            .tls_config(tls)
+            .tls_config(tls())
             .user_agent("squiggle")
             .build()
             .into()
