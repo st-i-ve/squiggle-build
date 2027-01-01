@@ -286,14 +286,20 @@ fn run(args: &Args) -> Result<(), Box<dyn std::error::Error>> {
 // ---- login ----
 
 /// The notes came while the login page was open.
-#[cfg(target_family = "wasm")]
 fn read_again() {
-    let found = spaces::open(None);
-    WAITING.with_borrow_mut(|waiting| {
-        if let Some((old, _)) = waiting {
-            *old = found;
-        }
-    });
+    let Some((old, embedded)) = WAITING.take() else { return };
+    // It holds the folder.
+    drop(old);
+    WAITING.set(Some((spaces::open(None), embedded)));
+}
+
+/// Nothing is in the folder yet, and nothing is open.
+fn is_fresh() -> bool {
+    WAITING.with_borrow(|waiting| {
+        waiting.as_ref().is_some_and(|(found, _)| {
+            found.store.is_some() && found.library.pages().is_empty() && found.old_page.is_none()
+        })
+    })
 }
 
 /// Puts the notes on the screen. Nothing of them is there before. Does nothing the second time.

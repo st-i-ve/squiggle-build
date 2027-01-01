@@ -152,7 +152,7 @@ async fn without_token<T: Send + 'static>(
 
 async fn has_login(State(app): State<App>) -> Response {
     let email = without_token(app, |store| store.account_email()).await;
-    answer(email.map(|email| LoginReady { ready: email.is_some() }))
+    answer(email.map(|email| LoginReady { ready: email.is_some(), handshake: true }))
 }
 
 /// For the account. `work` gets the token, or "".

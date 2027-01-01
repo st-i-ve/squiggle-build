@@ -89,6 +89,9 @@ thread_local! {
     static TYPED: RefCell<HashMap<String, String>> = RefCell::default();
     /// The fields for another password are there, and what went wrong with them.
     static PASSWORD: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// The same for the account on the server.
+    #[cfg(not(target_family = "wasm"))]
+    static ONLINE: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 /// Reads a setting.
@@ -345,6 +348,8 @@ pub fn refresh() {
 fn forget_typed() {
     TYPED.take();
     PASSWORD.take();
+    #[cfg(not(target_family = "wasm"))]
+    ONLINE.take();
 }
 
 /// The lines of all sections that have every word of the query, each section under its name.
@@ -495,6 +500,10 @@ fn pressed(name: &str) -> bool {
         "space-delete" => spaces::ask_delete(id),
         "password" => PASSWORD.set(Some(String::new())),
         "password-save" => change_password(),
+        #[cfg(not(target_family = "wasm"))]
+        "online" => ONLINE.set(Some(String::new())),
+        #[cfg(not(target_family = "wasm"))]
+        "online-save" => share_account(),
         crate::update::BUTTON => crate::update::pressed(),
         _ => return false,
     }
@@ -511,6 +520,77 @@ fn account_folder() -> Option<std::path::PathBuf> {
     super::folder().and_then(|_| spaces::home().ok())
 }
 
+/// The same account is on the server: the password changes there first, or nowhere.
+#[cfg(not(target_family = "wasm"))]
+fn on_the_server(home: &std::path::Path, folder: Option<std::path::PathBuf>, old: &str, new: &str) -> Result<(), String> {
+    let (Some(email), Some(folder)) = (login::email(home), folder) else { return Ok(()) };
+    if new.is_empty() || !login::check(home, old)? {
+        return Ok(()); // `login::change` says what is wrong.
+    }
+    crate::sync::change_password(&folder, &email, old, new)
+}
+
+#[cfg(target_family = "wasm")]
+fn on_the_server(_: &std::path::Path, _: Option<std::path::PathBuf>, _: &str, _: &str) -> Result<(), String> {
+    Ok(())
+}
+
+/// Makes this account the one of the server, so that other devices can log in with it.
+#[cfg(not(target_family = "wasm"))]
+fn share_account() {
+    let (Some(home), Some(folder)) = (account_folder(), super::folder()) else { return };
+    let login::Start::Locked { name } = login::start(&home) else { return };
+    let typed = |name: &str| TYPED.with_borrow(|typed| typed.get(name).cloned().unwrap_or_default());
+    let (email, password) = (typed("online-email"), typed("online-password"));
+    ONLINE.set(Some("Asking your server".into()));
+    crate::os::thread::spawn(move || {
+        let result = login::check(&home, &password).and_then(|right| match right {
+            true => crate::sync::share_account(&folder, &name, &email, &password),
+            false => Err("This is not the password of this app".into()),
+        });
+        let result = result.and_then(|email| login::set_email(&home, &email));
+        let _ = slint::invoke_from_event_loop(move || {
+            match result {
+                Ok(()) => {
+                    forget_typed();
+                    super::say("Your other devices can log in now");
+                }
+                Err(error) => ONLINE.set(Some(error)),
+            }
+            show();
+        });
+    });
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn other_devices(home: &std::path::Path) -> Rows {
+    let mut rows = vec![title("Your other devices")];
+    if let Some(email) = login::email(home) {
+        rows.push(note(&format!(
+            "Log in with {email} and this password, in a browser or on another PC. The password stays where it is \
+             typed: your server never gets it. If you change it here, it changes for all.",
+        )));
+    } else if !super::folder().is_some_and(|folder| crate::sync::is_joined(&folder)) {
+        rows.push(button("sync", "Connect to your server first", "Then other devices can log in with this account.", "Connect"));
+    } else {
+        match ONLINE.with_borrow(Option::clone) {
+            None => rows.push(button(
+                "online",
+                "Use this account everywhere",
+                "One email and password for this PC, the browser and new devices.",
+                "Set up",
+            )),
+            Some(problem) => {
+                rows.push(field("online-email", "Email, only to log in with", false));
+                rows.push(field("online-password", "The password you have now", true));
+                let row = button("online-save", "Use this account everywhere", &problem, "Save");
+                rows.push(SettingRow { danger: !problem.is_empty(), ..row });
+            }
+        }
+    }
+    rows
+}
+
 fn change_password() {
     let Some(home) = account_folder() else { return };
     let typed = |name: &str| TYPED.with_borrow(|typed| typed.get(name).cloned().unwrap_or_default());
@@ -519,8 +599,9 @@ fn change_password() {
         return PASSWORD.set(Some("The new password is not the same in both fields".into()));
     }
     // The check is slow on purpose. Here it would stop the picture.
+    let folder = super::folder();
     crate::os::thread::spawn(move || {
-        let result = login::change(&home, &old, &new);
+        let result = on_the_server(&home, folder, &old, &new).and_then(|()| login::change(&home, &old, &new));
         let _ = slint::invoke_from_event_loop(move || {
             match result {
                 Ok(()) => {
@@ -881,6 +962,8 @@ fn account() -> Rows {
                 rows.push(SettingRow { danger: !problem.is_empty(), ..row });
             }
         }
+        #[cfg(not(target_family = "wasm"))]
+        rows.extend(other_devices(&home));
         rows.push(button("lock", "Log out", "The notes ask for the password again.", "Log out"));
     } else {
         rows.push(button("lock", "No account yet", "With one, the app asks for a password when it starts.", "Create an account"));

@@ -158,7 +158,11 @@ impl Door {
 
     /// Whether there is an account to log in to.
     pub fn has_account(&self) -> Result<bool, Fail> {
-        Ok(read::<LoginReady>(self.0.agent.get(self.0.url("/v1/login")).call().map_err(offline)?)?.ready)
+        let answer: LoginReady = read(self.0.agent.get(self.0.url("/v1/login")).call().map_err(offline)?)?;
+        if !answer.handshake {
+            return Err(Fail::Other("The program on your server is too old for this. Update it first".into()));
+        }
+        Ok(answer.ready)
     }
 
     pub fn log_in(&self, email: &str, password: &str, device: Option<&str>) -> Result<Inside, Fail> {
@@ -235,6 +239,12 @@ impl Client {
             self.hello = Some(self.get_json("/v1/hello", &[])?);
         }
         self.hello.clone().ok_or(Fail::TooBig)
+    }
+
+    /// The token is good for nothing after this.
+    pub fn log_out(&self) -> Result<(), Fail> {
+        let request = self.agent.post(self.url("/v1/logout")).header("authorization", self.sign());
+        read(request.send_empty().map_err(offline)?)
     }
 
     pub fn pages(&self) -> Result<Vec<PageMeta>, Fail> {

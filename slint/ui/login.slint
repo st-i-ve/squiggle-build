@@ -115,7 +115,15 @@ export component LoginPage {
     in property <bool> unlock;
     // In a browser: the email and the password of the account on the server. There is no way around them.
     in property <bool> server;
-    property <bool> way-around: !unlock && !server;
+    // On a new PC: also the address of the server, and the code of one that has no account yet.
+    in property <bool> fresh;
+    in property <bool> new-server;
+    property <bool> far: server && !Theme.in-browser;
+    callback other(server: bool);
+    out property <string> address: address-field.text;
+    out property <string> code: code-field.text;
+    property <length> name-at: 50px + (root.far ? 68px : 0px) + (root.far && root.new-server ? 68px : 0px);
+    property <bool> way-around: !unlock && (!server || far);
     in property <string> name;
     callback submit(name: string, password: string);
     callback skip;
@@ -170,10 +178,10 @@ export component LoginPage {
 
     // Where the mark and the form stand. At 480 px and more it is BlendFleet's layout; below, the
     // gaps close and the mark gives way.
-    property <length> extra: unlock ? 0px : 68px;        // the name
+    property <length> extra: unlock ? 0px : 68px + root.name-at - 50px;        // the name
     property <length> tall: 262px + extra;
     property <length> form: 223px + extra;               // down to the button's edge
-    property <length> link: root.way-around ? 36px : 0px;
+    property <length> link: !root.way-around ? 0px : root.fresh && !root.server ? 70px : 36px;
     property <length> gap: root.height < 480px ? 10px : 20px;
     out property <length> size: Math.round(max(44px, min(root.height * 0.33, 260px, max(root.height - tall - 136px, root.height - form - gap - link - 24px))) / 1px) * 1px;
     out property <length> up: Math.round(max(8px, (root.height - 60px - size - tall) / 2, min(48px, (root.height - size - gap - form - link) / 2)) / 1px) * 1px;
@@ -225,23 +233,33 @@ export component LoginPage {
         message = "";
         name-field.clear();
         secret.clear();
-        if (unlock) { secret.select(); } else { name-field.select(); }
+        if (unlock) { secret.select(); } else if (root.far) { address-field.select(); } else { name-field.select(); }
+    }
+    // The other way in, on the same page.
+    changed server => {
+        if (open && !flying) {
+            message = "";
+            name-field.clear();
+            secret.clear();
+            if (root.far) { address-field.select(); } else { name-field.select(); }
+        }
     }
     // The keyboard goes to the field that is wrong. Only a wrong password shakes.
     public function fail(which: string, text: string, shakes: bool) {
         field = which;
         message = text;
         right-again = false;
-        if (which == "name") { name-field.select(); } else { secret.select(); }
+        if (which == "name") { name-field.select(); } else if (which == "address") { address-field.select(); } else if (which == "code") { code-field.select(); } else { secret.select(); }
         if (shakes) { snap = true; shake = 0; snap = false; shake = 1; }
     }
     function go() {
         if (phase != 0 || flying || !open) { return; }
-        if (!unlock && name-field.text == "") { fail("name", root.server ? "Enter your email" : "Enter a name", false); }
+        if (root.far && address-field.text == "") { fail("address", "Enter the address of your server", false); }
+        else if (!unlock && name-field.text == "") { fail("name", root.server ? "Enter your email" : "Enter a name", false); }
         else if (secret.text == "") { fail("password", "Enter a password", false); }
         else { root.submit(unlock ? root.name : name-field.text, secret.text); }
     }
-    function pass() { if (phase == 0 && !flying && open && way-around) { root.skip(); } }
+    function pass() { if (phase == 0 && !flying && open && way-around) { if (root.far) { root.other(false); } else { root.skip(); } } }
     property <bool> snap;
     property <float> shake: 1;
     animate shake { duration: snap ? 0ms : 360ms; }
@@ -317,8 +335,44 @@ export component LoginPage {
         visible: root.words > 0;
         Line { x: 0; y: 0; width: 100%; text: root.unlock || root.server ? "Log in to Squiggle" : "Create your account"; font-size: 21px; font-weight: 600; line: 28px; letter-spacing: -0.2px; horizontal-alignment: center; }
         Rectangle {
-            visible: !root.unlock;
+            visible: root.far;
             y: 50px;
+            width: 340px;
+            height: 62px;
+            Line { x: 4px; y: 0; text: "Server address"; color: Theme.muted; accessible-role: none; }
+            address-field := Field {
+                x: 0; y: 21px;
+                width: 340px; height: 40px;
+                inset: 16px; outset: 16px;
+                unseen: root.unseen;
+                label: "Server address";
+                bad: root.wrong != "" && root.field == "address";
+                edited(t) => { root.right-again = true; }
+                accepted => { if (root.new-server) { code-field.select(); } else { name-field.select(); } }
+                next(back) => { if (back) { skip-link.select(); } else if (root.new-server) { code-field.select(); } else { name-field.select(); } }
+            }
+        }
+        Rectangle {
+            visible: root.far && root.new-server;
+            y: 118px;
+            width: 340px;
+            height: 62px;
+            Line { x: 4px; y: 0; text: "Code of the new server"; color: Theme.muted; accessible-role: none; }
+            code-field := Field {
+                x: 0; y: 21px;
+                width: 340px; height: 40px;
+                inset: 16px; outset: 16px;
+                unseen: root.unseen;
+                label: "Code of the new server";
+                bad: root.wrong != "" && root.field == "code";
+                edited(t) => { root.right-again = true; }
+                accepted => { name-field.select(); }
+                next(back) => { if (back) { address-field.select(); } else { name-field.select(); } }
+            }
+        }
+        Rectangle {
+            visible: !root.unlock;
+            y: root.name-at;
             width: 340px;
             height: 62px;
             Line { x: 4px; y: 0; text: root.server ? "Email" : "Name"; color: Theme.muted; accessible-role: none; }
@@ -331,7 +385,7 @@ export component LoginPage {
                 bad: root.wrong != "" && root.field == "name";
                 edited(t) => { root.right-again = true; }
                 accepted => { secret.select(); }
-                next(back) => { if (!back) { secret.select(); } else if (root.way-around) { skip-link.select(); } else { enter.select(); } }
+                next(back) => { if (!back) { secret.select(); } else if (root.far && root.new-server) { code-field.select(); } else if (root.far) { address-field.select(); } else if (root.way-around) { skip-link.select(); } else { enter.select(); } }
             }
         }
         Rectangle {
@@ -363,15 +417,27 @@ export component LoginPage {
                 Icon { source: root.shown ? @image-url("icons/eye-off.svg") : @image-url("icons/eye.svg"); }
             }
         }
-        Line { x: 4px; y: 115px + root.extra; width: 332px; text: root.wrong; color: Theme.danger; }
-        Line { x: 0; y: 134px + root.extra; width: 100%; line: 34px; text: root.server ? (Login.progress == "" ? "Your password stays in this browser. Your server never sees it." : Login.progress) : "The password locks this app " + (Theme.in-browser ? "in this browser" : "on this PC") + ".\nIt doesn't encrypt your notes."; color: Theme.muted; horizontal-alignment: center; }
+        Line { x: 4px; y: 115px + root.extra; width: 332px; line: root.far ? 48px : 16px; wrap: root.far ? word-wrap : no-wrap; vertical-alignment: root.far ? top : center; text: root.wrong; color: Theme.danger; }
+        Line { visible: !root.far || root.wrong == ""; x: 0; y: 134px + root.extra; width: 100%; line: 34px; text: root.server ? (Login.progress == "" ? "Your password stays here. Your server never sees it." : Login.progress) : "The password locks this app " + (Theme.in-browser ? "in this browser" : "on this PC") + ".\nIt doesn't encrypt your notes."; color: Theme.muted; horizontal-alignment: center; }
         enter := LoginButton {
             x: 0; y: 177px + root.extra;
             text: root.unlock || root.server ? "Log in" : "Create account";
             fold: root.fold;
             clicked => { root.go(); }
-            next(back) => { if (back) { eye.select(); } else if (root.unlock) { secret.select(); } else if (root.server) { name-field.select(); } else { skip-link.select(); } }
+            next(back) => { if (back) { eye.select(); } else if (root.unlock) { secret.select(); } else if (root.server && !root.far) { name-field.select(); } else if (log-in-link.visible) { log-in-link.select(); } else { skip-link.select(); } }
         }
+    }
+    // A new PC of somebody who has notes on a server.
+    log-in-link := Press {
+        x: (root.width - self.width) / 2; y: skip-link.y - 34px;
+        width: log-in-words.preferred-width + 32px; height: 32px;
+        opacity: root.words;
+        visible: root.words > 0 && root.fresh && !root.unlock && !root.server;
+        radius: 16px;
+        label: log-in-words.text;
+        clicked => { if (root.phase == 0 && !root.flying && root.open) { root.other(true); } }
+        next(back) => { if (back) { enter.select(); } else { skip-link.select(); } }
+        log-in-words := Line { height: 32px; text: "I have a server: log in"; color: Theme.text; font-size: 13px; font-weight: 600; overflow: clip; }
     }
     skip-link := Press {
         x: (root.width - self.width) / 2; y: root.height - (root.height < 480px ? 36px : 50px);
@@ -381,7 +447,7 @@ export component LoginPage {
         radius: 16px;
         label: look.text;
         clicked => { root.pass(); }
-        next(back) => { if (back) { enter.select(); } else { name-field.select(); } }
-        look := Line { height: 32px; text: "Continue without an account"; color: Theme.muted; font-size: 13px; font-weight: 600; overflow: clip; }
+        next(back) => { if (!back) { if (root.far) { address-field.select(); } else { name-field.select(); } } else if (log-in-link.visible) { log-in-link.select(); } else { enter.select(); } }
+        look := Line { height: 32px; text: root.far ? "Create a new account instead" : "Continue without an account"; color: Theme.muted; font-size: 13px; font-weight: 600; overflow: clip; }
     }
 }
