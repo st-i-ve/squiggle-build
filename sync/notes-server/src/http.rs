@@ -9,7 +9,7 @@ use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::rejection::BytesRejection;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, Method, StatusCode, Uri, header};
 use axum::response::Response;
 use axum::routing::{get, put};
 use http_body_util::BodyExt;
@@ -23,6 +23,7 @@ use tokio::net::TcpListener;
 use tokio_util::io::ReaderStream;
 
 use crate::store::{Bad, Device, Store, not_a_file};
+use crate::web::Site;
 
 type App = Arc<Mutex<Store>>;
 
@@ -41,7 +42,8 @@ pub fn check_address(address: SocketAddr, allow_public: bool) -> Result<(), Stri
     ))
 }
 
-pub fn router(store: Store) -> Router {
+pub fn router(store: Store, site: Site) -> Router {
+    let site = Arc::new(site);
     // Room for the few words around the page.
     let most = usize::try_from(store.limits.page).unwrap_or(usize::MAX).saturating_add(64 * 1024);
     Router::new()
@@ -56,7 +58,9 @@ pub fn router(store: Store) -> Router {
         .route("/v1/history/{kind}/{id}", get(history))
         .route("/v1/files/missing", put(missing))
         .route("/v1/file/{name}", get(get_file).put(put_file))
-        .fallback(|| async { answer::<()>(Err(Bad::Missing)) })
+        .fallback(move |method: Method, uri: Uri, headers: HeaderMap| async move {
+            site.answer(&method, &uri, &headers).unwrap_or_else(|| answer::<()>(Err(Bad::Missing)))
+        })
         .layer(DefaultBodyLimit::max(most))
         .with_state(Arc::new(Mutex::new(store)))
 }
@@ -64,9 +68,10 @@ pub fn router(store: Store) -> Router {
 pub async fn serve(
     listener: TcpListener,
     store: Store,
+    site: Site,
     stop: impl Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
-    axum::serve(listener, router(store)).with_graceful_shutdown(stop).await
+    axum::serve(listener, router(store, site)).with_graceful_shutdown(stop).await
 }
 
 fn answer<T: Serialize>(result: Result<T, Bad>) -> Response {
