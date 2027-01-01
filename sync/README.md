@@ -55,6 +55,7 @@ It refuses to listen on a public address. If a firewall is on, allow port 8484 o
 Every device gets its own token. It is shown once, and the server only keeps a hash of it.
 
 - The app: `runuser -u notes -- notes-server --data /var/lib/notes token add PC`, then paste the address and the token into the app under "Sync".
+- A browser: set a name and a password once, with `runuser -u notes -- notes-server --data /var/lib/notes login set <name>`. It asks for the password and does not show it. Every browser that logs in with them becomes a device of its own in `token list`, such as "Chrome on Windows". A new password does not shut out browsers that are connected: `token revoke` does.
 - The command `notes`: make a token the same way, then on that machine:
   ```
   install -d -m 700 ~/.config/notes

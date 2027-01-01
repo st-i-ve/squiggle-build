@@ -46,6 +46,18 @@ pub fn drawn() {
 
 fn go_on() {
     let Some(start) = WAITS.take() else { return };
+    #[cfg(target_family = "wasm")]
+    if matches!(start, Start::New) {
+        // With a server behind the page, the notes come from there.
+        wasm_bindgen_futures::spawn_local(async {
+            go_on_with(if notes_sync::client::has_login().await { Start::Server } else { Start::New });
+        });
+        return;
+    }
+    go_on_with(start);
+}
+
+fn go_on_with(start: Start) {
     with_app(|app| {
         ask(app, start);
         app.global::<ui::SplashUi>().set_ready(true);
@@ -55,14 +67,15 @@ fn go_on() {
 /// Shows the login page, or goes straight to the notes if the user wants no account.
 pub fn ask(app: &ui::App, start: Start) {
     let mut problem = "";
+    app.set_login_server(matches!(start, Start::Server));
     match start {
-        Start::Skipped => {
+        Start::Skipped | Start::In { .. } => {
             open_notes();
             show_account();
             app.invoke_focus_page();
             return;
         }
-        Start::New => app.set_login_unlock(false),
+        Start::New | Start::Server => app.set_login_unlock(false),
         Start::Locked { name } => {
             app.set_login_unlock(true);
             app.set_login_name(name.into());
@@ -88,7 +101,7 @@ pub fn ask(app: &ui::App, start: Start) {
 pub fn show_account() {
     let start = account_folder().map(|dir| login::start(&dir));
     let name = match start {
-        Some(Start::Locked { name }) => Some(name),
+        Some(Start::Locked { name } | Start::In { name }) => Some(name),
         _ => None,
     };
     with_app(|app| {
@@ -144,6 +157,25 @@ pub fn connect(app: &ui::App) {
         })
         .unwrap_or(true);
         let round = ROUND.get();
+        #[cfg(target_family = "wasm")]
+        if with_app(|app| app.get_login_server()) == Some(true) {
+            wasm_bindgen_futures::spawn_local(async move {
+                let result = crate::sync::log_in(&name, &password).await;
+                with_app(|app| app.global::<ui::Login>().set_progress("".into()));
+                match result {
+                    _ if ROUND.get() != round => {}
+                    Ok(name) => match login::enter(&dir, &name) {
+                        Ok(()) => {
+                            crate::read_again();
+                            let_in(2);
+                        }
+                        Err(error) => fail(&error, false),
+                    },
+                    Err((error, wrong)) => fail(&error, wrong),
+                }
+            });
+            return;
+        }
         let (name, password) = (name.to_string(), password.to_string());
         // The check is slow on purpose. Here it would stop the picture.
         thread::spawn(move || {

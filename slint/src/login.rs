@@ -21,6 +21,10 @@ pub enum Start {
     /// First run: offer an account.
     New,
     Locked { name: String },
+    /// A browser: ask for the name and the password of the server it came from.
+    Server,
+    /// A browser that did so.
+    In { name: String },
     /// The user chose to go on without an account.
     Skipped,
     /// The file is there but makes no sense. The app stays locked, and says so.
@@ -65,6 +69,9 @@ pub fn start(dir: &Path) -> Start {
     if account["skipped"] == true {
         return Start::Skipped;
     }
+    if account["server"] == true {
+        return Start::In { name: account["name"].as_str().unwrap_or_default().to_string() };
+    }
     match (account["name"].as_str(), account["password"].as_str()) {
         (Some(name), Some(hash)) if PasswordHash::new(hash).is_ok() => {
             Start::Locked { name: name.to_string() }
@@ -76,6 +83,12 @@ pub fn start(dir: &Path) -> Start {
 pub fn skip(dir: &Path) -> Result<(), String> {
     refuse_second_account(dir)?;
     write(dir, &json!({ "skipped": true }))
+}
+
+/// The server let this browser in. It has the password, and nothing of it is kept here.
+#[cfg(target_family = "wasm")]
+pub fn enter(dir: &Path, name: &str) -> Result<(), String> {
+    write(dir, &json!({ "name": name, "server": true }))
 }
 
 pub fn create(dir: &Path, name: &str, password: &str) -> Result<(), String> {
@@ -145,8 +158,8 @@ pub fn check(dir: &Path, password: &str) -> Result<bool, String> {
 /// An account that is there is only ever replaced by the user deleting the file.
 fn refuse_second_account(dir: &Path) -> Result<(), String> {
     match start(dir) {
-        Start::New | Start::Skipped => Ok(()),
-        Start::Locked { .. } => Err(crate::os::here("There is already an account on this PC", "There is already an account in this browser").into()),
+        Start::New | Start::Server | Start::Skipped => Ok(()),
+        Start::Locked { .. } | Start::In { .. } => Err(crate::os::here("There is already an account on this PC", "There is already an account in this browser").into()),
         Start::Damaged => Err("account.json is damaged or could not be read".into()),
     }
 }

@@ -11,7 +11,7 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 
 use crate::files;
-use crate::proto::{Changes, Hello, Item, Key, Past, Put, PutReply, Taken, Wanted};
+use crate::proto::{Changes, Hello, Item, Key, LoggedIn, Login, LoginReady, Past, Put, PutReply, Taken, Wanted};
 pub use crate::remote::{Fail, Slow};
 use crate::remote::{bundle, refusal, taken, understand};
 
@@ -28,6 +28,25 @@ export async function ask_server(method, path, token, body) {
 "#)]
 extern "C" {
     fn ask_server(method: &str, path: &str, token: &str, body: Option<Uint8Array>) -> Promise;
+}
+
+async fn ask(method: &str, path: &str, token: &str, body: Option<&[u8]>) -> Result<(u16, Vec<u8>), Fail> {
+    let answer = JsFuture::from(ask_server(method, path, token, body.map(Uint8Array::from))).await;
+    let answer = Array::from(&answer.map_err(|_| Fail::Offline("it did not answer".into()))?);
+    Ok((answer.get(0).as_f64().unwrap_or(0.0) as u16, Uint8Array::new(&answer.get(1)).to_vec()))
+}
+
+/// Whether the page came from a server that knows a name and a password.
+pub async fn has_login() -> bool {
+    let answer = ask("GET", "/v1/login", "", None).await;
+    answer.is_ok_and(|(status, text)| status == 200 && understand::<LoginReady>(&text).is_ok_and(|it| it.ready))
+}
+
+/// `Fail::Denied`: the name or the password is wrong.
+pub async fn log_in(login: &Login) -> Result<LoggedIn, Fail> {
+    let body = serde_json::to_vec(login).map_err(|error| Fail::Other(error.to_string()))?;
+    let (status, text) = ask("POST", "/v1/login", "", Some(&body)).await?;
+    if status == 200 { understand(&text) } else { Err(refusal(status, &text)) }
 }
 
 pub struct Client {
@@ -47,9 +66,7 @@ impl Client {
     }
 
     async fn ask(&self, method: &str, path: &str, body: Option<&[u8]>) -> Result<(u16, Vec<u8>), Fail> {
-        let answer = JsFuture::from(ask_server(method, path, &self.token, body.map(Uint8Array::from))).await;
-        let answer = Array::from(&answer.map_err(|_| Fail::Offline("it did not answer".into()))?);
-        Ok((answer.get(0).as_f64().unwrap_or(0.0) as u16, Uint8Array::new(&answer.get(1)).to_vec()))
+        ask(method, path, &self.token, body).await
     }
 
     async fn json<T: DeserializeOwned>(&self, method: &str, path: &str, body: Option<&[u8]>) -> Result<T, Fail> {
@@ -68,6 +85,11 @@ impl Client {
             self.hello = Some(self.json("GET", "/v1/hello", None).await?);
         }
         self.hello.clone().ok_or(Fail::TooBig)
+    }
+
+    /// The token is good for nothing after this.
+    pub async fn log_out(&self) -> Result<(), Fail> {
+        self.json::<()>("POST", "/v1/logout", None).await
     }
 
     pub async fn history(&self, key: &Key) -> Result<Vec<Past>, Fail> {

@@ -215,6 +215,8 @@ pub struct Engine {
     wanted: BTreeSet<String>,
     /// Those of them that the server does not have either.
     nowhere: BTreeSet<String>,
+    /// Leaves the attachments for later.
+    pub without_files: bool,
     /// How many things of this round are done, and how many there are.
     done: usize,
     of: usize,
@@ -235,6 +237,7 @@ impl Engine {
             sent: HashSet::new(),
             wanted: BTreeSet::new(),
             nowhere: BTreeSet::new(),
+            without_files: false,
             done: 0,
             of: 0,
         }
@@ -299,7 +302,9 @@ impl Engine {
         later += self.work(metas, host, remote, &stamps, &deleted).await?;
 
         let mut problems: Vec<String> = self.stuck.values().map(|(_, why)| why.clone()).collect();
-        self.fetch_files(host, remote, &mut problems).await?;
+        if !self.without_files {
+            self.fetch_files(host, remote, &mut problems).await?;
+        }
         problems.sort();
         problems.dedup();
         Ok(Report { waiting: later + self.stuck.len(), problems })

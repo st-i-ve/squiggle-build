@@ -285,6 +285,17 @@ fn run(args: &Args) -> Result<(), Box<dyn std::error::Error>> {
 
 // ---- login ----
 
+/// The notes came while the login page was open.
+#[cfg(target_family = "wasm")]
+fn read_again() {
+    let found = spaces::open(None);
+    WAITING.with_borrow_mut(|waiting| {
+        if let Some((old, _)) = waiting {
+            *old = found;
+        }
+    });
+}
+
 /// Puts the notes on the screen. Nothing of them is there before. Does nothing the second time.
 fn open_notes() {
     let Some((found, embedded)) = WAITING.take() else { return };
@@ -321,6 +332,10 @@ fn lock_app() {
         return say("This session saves nothing, so it cannot be locked");
     };
     save_and_wait();
+    #[cfg(target_family = "wasm")]
+    if let Start::In { .. } = login::start(&dir) {
+        return sync::log_out();
+    }
     // Without an account yet, the page offers to make one.
     let start = match login::start(&dir) {
         Start::Skipped => Start::New,
@@ -520,6 +535,10 @@ fn connect_shell(app: &ui::App) {
         with_shell(|s| s.ask_delete(id));
     });
     app.on_confirmed(|| {
+        #[cfg(target_family = "wasm")]
+        if with_app(|app| app.get_confirm_action() == sync::LOG_OUT) == Some(true) {
+            return sync::leave_browser();
+        }
         if spaces::confirmed() {
             return;
         }

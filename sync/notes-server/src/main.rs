@@ -1,5 +1,6 @@
 //! `notes-server`: see DESIGN.md and README.md.
 
+use std::io::IsTerminal;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -48,8 +49,23 @@ enum Command {
         #[command(subcommand)]
         command: TokenCommand,
     },
+    /// The name and the password that browsers log in with
+    Login {
+        #[command(subcommand)]
+        command: LoginCommand,
+    },
     /// Copy everything into a new folder, also while the server runs
     Backup { to: PathBuf },
+}
+
+#[derive(Subcommand)]
+enum LoginCommand {
+    /// Set them, or change them. It asks for the password and does not show it
+    Set { name: String },
+    /// Nobody can log in any more. Browsers that are connected stay so: see "token revoke"
+    Off,
+    /// The name
+    Show,
 }
 
 #[derive(Subcommand)]
@@ -100,12 +116,45 @@ fn run(args: Args) -> Result<(), String> {
             let store = open(Limits::default())?;
             token(&store, command)
         }
+        Command::Login { command } => login(&open(Limits::default())?, command),
         Command::Backup { to } => {
             open(Limits::default())?.backup(&to).map_err(|error| error.to_string())?;
             println!("Copied everything to {}", to.display());
             Ok(())
         }
     }
+}
+
+/// From the keyboard, without showing it, or the next line of what another program sends.
+fn password(question: &str) -> Result<String, String> {
+    if std::io::stdin().is_terminal() {
+        return rpassword::prompt_password(question).map_err(|error| error.to_string());
+    }
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line).map_err(|error| error.to_string())?;
+    Ok(line.trim_end_matches(['\r', '\n']).to_string())
+}
+
+fn login(store: &Store, command: LoginCommand) -> Result<(), String> {
+    match command {
+        LoginCommand::Set { name } => {
+            let first = password("Password for the browser: ")?;
+            if first != password("The same again: ")? {
+                return Err("They were not the same, so nothing changed".into());
+            }
+            store.set_login(&name, &first).map_err(|error| error.to_string())?;
+            println!("{} can log in now", name.trim());
+        }
+        LoginCommand::Off => {
+            store.remove_login().map_err(|error| error.to_string())?;
+            println!("Nobody can log in any more");
+        }
+        LoginCommand::Show => match store.login_name().map_err(|error| error.to_string())? {
+            Some(name) => println!("{name}"),
+            None => println!("No login is set"),
+        },
+    }
+    Ok(())
 }
 
 fn token(store: &Store, command: TokenCommand) -> Result<(), String> {
