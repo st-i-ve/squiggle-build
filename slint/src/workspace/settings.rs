@@ -968,7 +968,14 @@ fn account() -> Rows {
     } else {
         rows.push(button("lock", "No account yet", "With one, the app asks for a password when it starts.", "Create an account"));
     }
-    rows.extend((!server).then(|| {
+    let shared = account_folder().is_some_and(|home| login::email(&home).is_some());
+    rows.extend((shared && !server).then(|| {
+        note(
+            "The password locks the app, not the files: anyone who can use your Windows account can open \
+             them. It is the same account in all workspaces.",
+        )
+    }));
+    rows.extend((!shared && !server).then(|| {
         note(crate::os::here(
             "The account is only on this PC. The password locks the app, not the files: anyone who \
              can use your Windows account can open them. It is the same account in all workspaces.",

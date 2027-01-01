@@ -211,6 +211,15 @@ export component SyncDialog inherits Rectangle {
             return EventResult.accept;
         }
     }
+    // Let in: nothing that was typed stays.
+    property <bool> busy: SyncUi.busy;
+    changed busy => {
+        if !root.busy && SyncUi.problem == "" {
+            email.text = "";
+            password.text = "";
+            code.text = "";
+        }
+    }
     changed asks-code => { if root.asks-code { code.enter(); } }
     Grab { now => { if SyncUi.on { keys.focus(); } else { address.enter(); } } }
 
