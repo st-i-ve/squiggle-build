@@ -4,11 +4,14 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use argon2::Argon2;
+use argon2::password_hash::rand_core::OsRng;
+use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use notes_sync::proto::{
-    By, Change, Changes, Found, Hello, Item, Key, Kind, PageMeta, Past, Put, PutReply, Sent, Taken,
-    Wanted,
+    By, Change, Changes, Found, Hello, Item, Key, Kind, LoggedIn, Login, PageMeta, Past, Put, PutReply, Sent,
+    Taken, Wanted,
 };
 use notes_sync::{files, is_uid, new_uid, plain};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
@@ -26,6 +29,13 @@ const MOST_FOUND: usize = 50;
 /// Pages and records in one request, and about how much of them in one answer.
 const MOST_AT_ONCE: usize = 200;
 const MOST_ANSWERED: usize = 4 * 1024 * 1024;
+
+/// The password of the browsers.
+const SHORTEST: usize = 8;
+/// After this many wrong ones in a row there is a wait, and a longer one after each more.
+const FREE_TRIES: u32 = 5;
+const FIRST_WAIT: Duration = Duration::from_secs(30);
+const LONGEST_WAIT: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
@@ -46,6 +56,10 @@ impl Default for Limits {
 #[derive(Debug)]
 pub enum Bad {
     Token,
+    /// The name or the password.
+    Login,
+    /// Too many wrong passwords: wait this many seconds.
+    Wait(u64),
     ReadOnly,
     Missing,
     OtherServer,
@@ -68,7 +82,16 @@ impl From<io::Error> for Bad {
 
 impl std::fmt::Display for Bad {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Bad::Wait(seconds) = self {
+            let time = match seconds.div_ceil(60) {
+                0 | 1 => format!("{} seconds", (*seconds).max(1)),
+                minutes => format!("{minutes} minutes"),
+            };
+            return write!(f, "Too many wrong passwords. Try again in {time}");
+        }
         f.write_str(match self {
+            Bad::Wait(_) => "",
+            Bad::Login => "Wrong name or password",
             Bad::Token => "The token is wrong or was revoked",
             Bad::ReadOnly => "This token may only read",
             Bad::Missing => "There is no such thing on the server",
@@ -92,6 +115,9 @@ pub struct Store {
     dir: PathBuf,
     server: String,
     pub limits: Limits,
+    /// Wrong passwords in a row, and until when nobody may try again.
+    wrong: u32,
+    closed: Option<Instant>,
 }
 
 pub fn now() -> i64 {
@@ -149,7 +175,7 @@ impl Store {
         )?;
         let server =
             db.query_row("SELECT value FROM info WHERE key = 'server'", [], |row| row.get(0))?;
-        Ok(Store { db, dir: dir.into(), server, limits })
+        Ok(Store { db, dir: dir.into(), server, limits, wrong: 0, closed: None })
     }
 
     pub fn check(&self) -> Result<(), Bad> {
@@ -203,6 +229,73 @@ impl Store {
             )?;
         }
         Ok(device)
+    }
+
+    // ---- the login of a browser ----
+
+    /// Whoever knows both may connect a browser. Replaces the ones before. Browsers that are
+    /// connected stay so: see `revoke`.
+    pub fn set_login(&self, name: &str, password: &str) -> Result<(), Bad> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 60 || name.contains(char::is_control) {
+            return Err(Bad::Request("Use a name of up to 60 characters".into()));
+        }
+        if password.chars().count() < SHORTEST {
+            return Err(Bad::Request(format!("Use a password of at least {SHORTEST} characters")));
+        }
+        // Argon2id v19 with 19 MiB, 2 passes and 1 lane: the crate's defaults and OWASP's advice.
+        let hash = Argon2::default()
+            .hash_password(password.as_bytes(), &SaltString::generate(&mut OsRng))
+            .map_err(|error| Bad::Broken(format!("the password could not be protected: {error}")))?;
+        self.db.execute(
+            "INSERT OR REPLACE INTO info (key, value) VALUES ('login', ?1)",
+            [serde_json::json!({ "name": name, "password": hash.to_string() }).to_string()],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_login(&self) -> Result<(), Bad> {
+        self.db.execute("DELETE FROM info WHERE key = 'login'", [])?;
+        Ok(())
+    }
+
+    /// The name and the protected password.
+    fn login(&self) -> Result<Option<(String, String)>, Bad> {
+        let sql = "SELECT json_extract(value, '$.name'), json_extract(value, '$.password')
+                   FROM info WHERE key = 'login'";
+        Ok(self.db.query_row(sql, [], |row| Ok((row.get(0)?, row.get(1)?))).optional()?)
+    }
+
+    pub fn login_name(&self) -> Result<Option<String>, Bad> {
+        Ok(self.login()?.map(|(name, _)| name))
+    }
+
+    /// Makes a device for a browser. Nobody else is held up by wrong passwords: devices that are
+    /// connected go on.
+    pub fn log_in(&mut self, asked: &Login) -> Result<LoggedIn, Bad> {
+        let Some((name, hash)) = self.login()? else { return Err(Bad::Missing) };
+        if let Some(left) = self.closed.and_then(|until| until.checked_duration_since(Instant::now())) {
+            return Err(Bad::Wait(left.as_secs() + 1));
+        }
+        let hash = PasswordHash::new(&hash)
+            .map_err(|error| Bad::Broken(format!("the stored password is damaged: {error}")))?;
+        // Always checked, so that the time tells nothing about the name.
+        let fits = Argon2::default().verify_password(asked.password.as_bytes(), &hash).is_ok();
+        if !fits || asked.name.trim().to_lowercase() != name.to_lowercase() {
+            self.wrong += 1;
+            if let Some(times) = self.wrong.checked_sub(FREE_TRIES) {
+                self.closed = Some(Instant::now() + (FIRST_WAIT * 2u32.pow(times.min(5))).min(LONGEST_WAIT));
+            }
+            return Err(Bad::Login);
+        }
+        (self.wrong, self.closed) = (0, None);
+        let device: String = asked.device.chars().filter(|c| !c.is_control()).take(40).collect();
+        let device = if device.trim().is_empty() { "Browser" } else { device.trim() };
+        let known: HashSet<String> = self.devices()?.into_iter().map(|device| device.name).collect();
+        let numbered = (2..).map(|number| format!("{device} {number}"));
+        let free = std::iter::once(device.to_string()).chain(numbered).find(|name| !known.contains(name));
+        let token = self.add_device(&free.unwrap_or_default(), false)?;
+        Ok(LoggedIn { name, token })
     }
 
     pub fn hello(&self, device: &Device) -> Hello {

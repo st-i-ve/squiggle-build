@@ -1,7 +1,7 @@
 // The files of the app, in the browser's own database. See notes-model/src/os/disk.rs.
 
 const NAME = "squiggle", STORE = "files";
-let base = null, files = [], problem;
+let base = null, files = [], problem, gone = false;
 
 const done = (request) => new Promise((resolve, reject) => {
   request.onsuccess = () => resolve(request.result);
@@ -32,12 +32,19 @@ globalThis.squiggleDisk = {
     return all;
   },
   problem: () => problem,
-  keep(puts, gone, tell) {
+  forget() {
+    const change = base.transaction(STORE, "readwrite", { durability: "strict" });
+    change.objectStore(STORE).clear();
+    gone = true; // The page saves once more when it is left.
+    change.oncomplete = () => location.reload();
+  },
+  keep(puts, old, tell) {
+    if (gone) return;
     try {
       const change = base.transaction(STORE, "readwrite", { durability: "strict" });
       const store = change.objectStore(STORE);
       for (const [name, time, bytes] of puts) store.put({ time, bytes }, name);
-      for (const name of gone) store.delete(name);
+      for (const name of old) store.delete(name);
       change.oncomplete = () => tell(undefined);
       change.onabort = () => tell(String(change.error?.message ?? change.error));
     } catch (error) {

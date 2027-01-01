@@ -47,6 +47,7 @@ good &= bool(report) and not failed and not json.loads(report).get("error")
 # ---- saving, and the size ----
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
 
 FILES = """
 const done = arguments[0];
@@ -192,8 +193,85 @@ check("the first browser gets it", stored("beta from two", 40))
 picture("sync-a-after")
 check("nothing went wrong in both", not any(x.execute_script("return document.documentElement.getAttribute('data-failed')") for x in (a, b)))
 log("sync-a")
+chrome_files = a.execute_async_script(FILES)
 a.quit()
 b.quit()
+
+# ---- a browser that logs in ----
+
+
+def login_set(name, password):
+    subprocess.run([binary, "--data", data, "login", "set", name], input=f"{password}\n{password}\n", check=True, text=True)
+
+
+def connected():
+    """The devices that may connect, by name."""
+    lines = subprocess.run([binary, "--data", data, "token", "list"], check=True, capture_output=True, text=True).stdout.splitlines()
+    return [line.split("\t")[0] for line in lines if "revoked" not in line]
+
+
+def all_files():
+    return chrome.execute_async_script(FILES)
+
+
+def until(what, seconds=40):
+    end = time.time() + seconds
+    while time.time() < end:
+        found = what()
+        if found:
+            return found
+        time.sleep(0.5)
+    return None
+
+
+def titles(files):
+    return sorted(page["title"] for page in json.loads(files.get("/notes-speedtest-slint/library.json", '{"pages": []}'))["pages"])
+
+
+def press_log_in(name, password):
+    keys(name, Keys.TAB, password, Keys.ENTER)
+
+
+login_set("Robin", "a long password")
+before = titles(chrome_files)
+chrome = webdriver.Chrome(options=options)
+chrome.set_script_timeout(30)
+chrome.get(address)
+time.sleep(6)
+picture("login")
+press_log_in("robin", "not the password")
+time.sleep(3)
+picture("login-wrong")
+check("a wrong password stays outside", "/notes-speedtest-slint/account.json" not in all_files() and len(connected()) == 2)
+chrome.refresh()
+time.sleep(6)
+press_log_in("robin", "a long password")
+inside = until(lambda: all_files().get("/notes-speedtest-slint/account.json"))
+check("the right one lets in", inside, inside or "")
+time.sleep(4)
+picture("login-in")
+mine = all_files()
+check("the notes are there", any("alpha from one" in text for name, text in mine.items() if "/pages/" in name))
+check("and nothing else", titles(mine) == before, f"{titles(mine)} and not {before}")
+check("no password is kept", not any("a long password" in text for text in mine.values()))
+check("it is a device of its own", len(connected()) == 3, str(connected()))
+type_here("gamma from three ")
+check("what it types is sent", on_server("gamma from three"))
+chrome.refresh()
+time.sleep(6)
+picture("login-again")
+check("it stays logged in", stored("gamma from three", 2))
+check("nothing was added on the server", titles(all_files()) == before, str(titles(all_files())))
+# The arrow at the foot of the sidebar opens the menu with "Log out".
+canvas = chrome.find_element(By.ID, "canvas")
+w, h = canvas.size["width"], canvas.size["height"]
+ActionChains(chrome).move_to_element_with_offset(canvas, 80 - int(w / 2), int(h / 2) - 20).click().perform()
+time.sleep(1)
+picture("login-menu")
+keys(Keys.ESCAPE)
+check("nothing went wrong after the login", not read("data-failed"), read("data-failed") or "")
+log("login")
+chrome.quit()
 served.terminate()
 print(open(f"{out}/bench.json").read())
 sys.exit(0 if good else 1)

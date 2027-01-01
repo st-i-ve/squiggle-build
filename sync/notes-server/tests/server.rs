@@ -13,7 +13,7 @@ use notes_sync::client::{Client, Fail, Remote};
 use notes_sync::engine::{Engine, Incoming, Outcome, Report};
 use notes_sync::folder::{Folder, Live, OpenPages, meta_value};
 use notes_sync::merge::is_gone;
-use notes_sync::proto::{Put, PutReply};
+use notes_sync::proto::{Login, Put, PutReply};
 use notes_sync::{Key, files, new_uid};
 use serde_json::{Value, json};
 
@@ -92,6 +92,67 @@ fn tokens() {
     let wal = std::fs::read(dir.0.join("notes.db-wal")).unwrap_or_default();
     let has = |bytes: &[u8]| bytes.windows(token.len()).any(|part| part == token.as_bytes());
     assert!(!has(&on_disk) && !has(&wal), "the token itself is stored nowhere");
+}
+
+#[test]
+fn a_login() {
+    let dir = Dir::new();
+    let mut store = Store::open(&dir.0, Limits::default()).unwrap();
+    let ask = |name: &str, password: &str| Login { name: name.into(), password: password.into(), device: "Chrome on Windows".into() };
+    assert!(matches!(store.log_in(&ask("robin", "a long password")), Err(Bad::Missing)));
+    assert!(store.set_login("robin", "short").is_err());
+    store.set_login(" Robin ", "a long password").unwrap();
+    assert_eq!(store.login_name().unwrap().as_deref(), Some("Robin"));
+
+    let first = store.log_in(&ask("robin", "a long password")).unwrap();
+    let second = store.log_in(&ask("ROBIN ", "a long password")).unwrap();
+    assert_eq!(first.name, "Robin");
+    assert_eq!(store.device(&first.token).unwrap().name, "Chrome on Windows");
+    assert_eq!(store.device(&second.token).unwrap().name, "Chrome on Windows 2");
+    store.revoke("Chrome on Windows").unwrap();
+    assert!(matches!(store.device(&first.token), Err(Bad::Token)));
+    assert!(store.device(&second.token).is_ok());
+
+    // A right one in between starts the count again.
+    for _ in 0..4 {
+        assert!(matches!(store.log_in(&ask("robin", "a wrong password")), Err(Bad::Login)));
+    }
+    store.log_in(&ask("robin", "a long password")).unwrap();
+    for _ in 0..5 {
+        assert!(matches!(store.log_in(&ask("sam", "a long password")), Err(Bad::Login)));
+    }
+    assert!(matches!(store.log_in(&ask("robin", "a long password")), Err(Bad::Wait(1..=31))));
+    assert!(store.device(&second.token).is_ok());
+
+    store.remove_login().unwrap();
+    assert!(matches!(store.log_in(&ask("robin", "a long password")), Err(Bad::Missing)));
+}
+
+#[test]
+fn a_login_over_the_wire() {
+    let dir = Dir::new();
+    let store = Store::open(&dir.0, Limits::default()).unwrap();
+    store.set_login("robin", "a long password").unwrap();
+    let address = start(store);
+    let ask = |first: &str, headers: &str, body: &str| {
+        let mut to = TcpStream::connect(&address).unwrap();
+        write!(to, "{first} HTTP/1.1\r\nhost: a\r\nconnection: close\r\n{headers}content-length: {}\r\n\r\n{body}", body.len()).unwrap();
+        let mut answer = String::new();
+        to.read_to_string(&mut answer).unwrap();
+        answer
+    };
+    let json = "content-type: application/json\r\n";
+    let body = r#"{"name":"robin","password":"a long password","device":"Firefox on Linux"}"#;
+    assert!(ask("GET /v1/login", "", "").ends_with(r#"{"ready":true}"#));
+    assert!(ask("POST /v1/login", "content-type: text/plain\r\n", body).starts_with("HTTP/1.1 400"));
+    assert!(ask("POST /v1/login", json, &body.replace("long", "wrong")).starts_with("HTTP/1.1 401"));
+    let answer = ask("POST /v1/login", json, body);
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    let answer: Value = serde_json::from_str(answer.rsplit("\r\n").next().unwrap()).unwrap();
+    let token = format!("authorization: Bearer {}\r\n", answer["token"].as_str().unwrap());
+    assert!(ask("GET /v1/hello", &token, "").contains("Firefox on Linux"));
+    assert!(ask("POST /v1/logout", &token, "").starts_with("HTTP/1.1 200"));
+    assert!(ask("GET /v1/hello", &token, "").starts_with("HTTP/1.1 401"));
 }
 
 #[test]

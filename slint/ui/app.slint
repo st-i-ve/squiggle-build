@@ -212,12 +212,15 @@ export component App inherits Window {
     in property <length> side-drop-y;
     in property <string> confirm-title;
     in property <string> confirm-text;
+    // Goes back to this after each question.
+    in-out property <string> confirm-action: "Delete for good";
 
     in property <string> toast-text;
     in property <string> toast-button;
 
     in property <bool> login-open;
     in property <bool> login-unlock;
+    in property <bool> login-server;
     in property <string> login-name;
 
     // ---- to Rust ----
@@ -1500,14 +1503,16 @@ export component App inherits Window {
         height: parent.height;
         title: root.confirm-title;
         text: root.confirm-text;
-        action: "Delete for good";
+        action: root.confirm-action;
         done => {
             root.confirm-open = false;
             root.confirmed();
+            root.confirm-action = "Delete for good";
             Host.dialog-asked += 1;
         }
         cancelled => {
             root.confirm-open = false;
+            root.confirm-action = "Delete for good";
             if Host.overlay == "" { input.focus(); } else { Host.dialog-asked += 1; }
         }
     }
@@ -1549,6 +1554,7 @@ export component App inherits Window {
     login := LoginPage {
         open: root.login-open;
         unlock: root.login-unlock;
+        server: root.login-server;
         name: root.login-name;
         // The pen shrinks and fades where it is: nothing in the app repeats it.
         travel: false;

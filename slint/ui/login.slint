@@ -17,6 +17,8 @@ export global Login {
     in-out property <int> phase;
     // Nobody can see the window: hidden or minimised.
     in property <bool> unseen;
+    // What is done after the password, if that takes a while.
+    in property <string> progress;
     in property <[Shade]> shades;
     in property <[Place]> places;
     // The window's size, the middle of the logo and its size.
@@ -30,7 +32,7 @@ component LoginButton inherits Press {
     height: 46px;
     radius: 23px;
     scale-to: 0.975;
-    label: phase == 1 ? "Checking the password" : phase == 2 ? "Logged in" : text;
+    label: phase == 1 ? (Login.progress == "" ? "Checking the password" : Login.progress) : phase == 2 ? "Logged in" : text;
     fill: Theme.accent;
     property <color> on: Theme.on-accent;
     in property <float> fold;
@@ -111,6 +113,9 @@ export component LoginPage {
     in property <bool> open;
     // Off: make an account. On: ask for the password of the one there is.
     in property <bool> unlock;
+    // In a browser: the name and the password of the server. There is no way around them.
+    in property <bool> server;
+    property <bool> way-around: !unlock && !server;
     in property <string> name;
     callback submit(name: string, password: string);
     callback skip;
@@ -168,7 +173,7 @@ export component LoginPage {
     property <length> extra: unlock ? 0px : 68px;        // the name
     property <length> tall: 262px + extra;
     property <length> form: 223px + extra;               // down to the button's edge
-    property <length> link: unlock ? 0px : 36px;
+    property <length> link: root.way-around ? 36px : 0px;
     property <length> gap: root.height < 480px ? 10px : 20px;
     out property <length> size: Math.round(max(44px, min(root.height * 0.33, 260px, max(root.height - tall - 136px, root.height - form - gap - link - 24px))) / 1px) * 1px;
     out property <length> up: Math.round(max(8px, (root.height - 60px - size - tall) / 2, min(48px, (root.height - size - gap - form - link) / 2)) / 1px) * 1px;
@@ -236,7 +241,7 @@ export component LoginPage {
         else if (secret.text == "") { fail("password", "Enter a password", false); }
         else { root.submit(unlock ? root.name : name-field.text, secret.text); }
     }
-    function pass() { if (phase == 0 && !flying && open) { root.skip(); } }
+    function pass() { if (phase == 0 && !flying && open && way-around) { root.skip(); } }
     property <bool> snap;
     property <float> shake: 1;
     animate shake { duration: snap ? 0ms : 360ms; }
@@ -310,7 +315,7 @@ export component LoginPage {
         height: root.form;
         opacity: root.words;
         visible: root.words > 0;
-        Line { x: 0; y: 0; width: 100%; text: root.unlock ? "Log in to Squiggle" : "Create your account"; font-size: 21px; font-weight: 600; line: 28px; letter-spacing: -0.2px; horizontal-alignment: center; }
+        Line { x: 0; y: 0; width: 100%; text: root.unlock || root.server ? "Log in to Squiggle" : "Create your account"; font-size: 21px; font-weight: 600; line: 28px; letter-spacing: -0.2px; horizontal-alignment: center; }
         Rectangle {
             visible: !root.unlock;
             y: 50px;
@@ -326,7 +331,7 @@ export component LoginPage {
                 bad: root.wrong != "" && root.field == "name";
                 edited(t) => { root.right-again = true; }
                 accepted => { secret.select(); }
-                next(back) => { if (back) { skip-link.select(); } else { secret.select(); } }
+                next(back) => { if (!back) { secret.select(); } else if (root.way-around) { skip-link.select(); } else { enter.select(); } }
             }
         }
         Rectangle {
@@ -359,20 +364,20 @@ export component LoginPage {
             }
         }
         Line { x: 4px; y: 115px + root.extra; width: 332px; text: root.wrong; color: Theme.danger; }
-        Line { x: 0; y: 134px + root.extra; width: 100%; line: 34px; text: "The password locks this app " + (Theme.in-browser ? "in this browser" : "on this PC") + ".\nIt doesn't encrypt your notes."; color: Theme.muted; horizontal-alignment: center; }
+        Line { x: 0; y: 134px + root.extra; width: 100%; line: 34px; text: root.server ? (Login.progress == "" ? "The name and the password of your own server." : Login.progress) : "The password locks this app " + (Theme.in-browser ? "in this browser" : "on this PC") + ".\nIt doesn't encrypt your notes."; color: Theme.muted; horizontal-alignment: center; }
         enter := LoginButton {
             x: 0; y: 177px + root.extra;
-            text: root.unlock ? "Log in" : "Create account";
+            text: root.unlock || root.server ? "Log in" : "Create account";
             fold: root.fold;
             clicked => { root.go(); }
-            next(back) => { if (back) { eye.select(); } else if (root.unlock) { secret.select(); } else { skip-link.select(); } }
+            next(back) => { if (back) { eye.select(); } else if (root.unlock) { secret.select(); } else if (root.server) { name-field.select(); } else { skip-link.select(); } }
         }
     }
     skip-link := Press {
         x: (root.width - self.width) / 2; y: root.height - (root.height < 480px ? 36px : 50px);
         width: look.preferred-width + 32px; height: 32px;
         opacity: root.words;
-        visible: root.words > 0 && !root.unlock;
+        visible: root.words > 0 && root.way-around;
         radius: 16px;
         label: look.text;
         clicked => { root.pass(); }

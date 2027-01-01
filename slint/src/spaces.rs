@@ -165,6 +165,13 @@ impl Handed {
     }
 }
 
+/// How many workspaces there are beside this one, the removed ones too.
+#[cfg(target_family = "wasm")]
+pub fn others() -> usize {
+    let spaces = load();
+    spaces.shown().chain(spaces.removed()).filter(|space| space.id != here()).count()
+}
+
 /// Opens the notes of the workspace `asked` for, or of the one that was open last.
 pub fn open(asked: Option<&str>) -> store::Found {
     let failed = |message: String| store::Found { message: Some(format!("Not saving: {message}")), ..Default::default() };

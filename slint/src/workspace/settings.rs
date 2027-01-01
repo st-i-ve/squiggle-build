@@ -839,7 +839,9 @@ fn account() -> Rows {
     let Some(home) = account_folder() else {
         return vec![note("This session saves nothing, so it cannot be locked.")];
     };
-    let name = match login::start(&home) {
+    let start = login::start(&home);
+    let server = matches!(start, login::Start::In { .. });
+    let name = match start {
         login::Start::Locked { name } => Some(name),
         _ => None,
     };
@@ -860,7 +862,14 @@ fn account() -> Rows {
         letter,
         ..Default::default()
     }];
-    if name.is_some() {
+    if let login::Start::In { name } = login::start(&home) {
+        rows.push(button(
+            "lock",
+            &format!("Logged in as {name}"),
+            "Your notes are on your server. Logging out removes them from this browser.",
+            "Log out",
+        ));
+    } else if name.is_some() {
         rows.push(title("Password"));
         match PASSWORD.with_borrow(Option::clone) {
             None => rows.push(button("password", "Password", "Squiggle asks for it at the start.", "Change")),
@@ -876,14 +885,14 @@ fn account() -> Rows {
     } else {
         rows.push(button("lock", "No account yet", "With one, the app asks for a password when it starts.", "Create an account"));
     }
-    rows.extend([
+    rows.extend((!server).then(|| {
         note(crate::os::here(
             "The account is only on this PC. The password locks the app, not the files: anyone who \
              can use your Windows account can open them. It is the same account in all workspaces.",
             "The account is only in this browser. The password locks the app, not the notes: anyone who \
              can use this browser can get at them. It is the same account in all workspaces.",
-        )),
-    ]);
+        ))
+    }));
     rows
 }
 

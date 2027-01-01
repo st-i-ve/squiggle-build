@@ -8,9 +8,12 @@ publish.workspace = true
 
 [dependencies]
 notes-sync = { path = "../notes-sync" }
+argon2 = { version = "0.5.3", features = ["std"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "query", "tokio"] }
 clap = { version = "4.6", features = ["derive", "env"] }
 http-body-util = "0.1"
+# Asks for a password without showing it.
+rpassword = "7"
 # SQLite is built in, so the server is one file.
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

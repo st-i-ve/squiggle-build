@@ -41,6 +41,29 @@ impl Key {
     }
 }
 
+/// `POST /v1/login`: a browser gets a token of its own for the name and the password.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Login {
+    pub name: String,
+    pub password: String,
+    /// What it is called in the list of devices, such as "Chrome on Windows".
+    pub device: String,
+}
+
+/// The answer to it.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct LoggedIn {
+    /// As it was set on the server.
+    pub name: String,
+    pub token: String,
+}
+
+/// Answer to `GET /v1/login`: whether a name and a password were set.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LoginReady {
+    pub ready: bool,
+}
+
 /// Answer to `GET /v1/hello`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Hello {

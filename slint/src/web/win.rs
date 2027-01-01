@@ -90,6 +90,21 @@ pub fn own_server() -> String {
     web_sys::window().and_then(|window| window.location().origin().ok()).unwrap_or_default()
 }
 
+/// Such as "Chrome on Windows".
+pub fn browser_name() -> String {
+    let navigator = js_sys::Reflect::get(&js_sys::global(), &JsValue::from("navigator"));
+    let about = navigator.and_then(|it| js_sys::Reflect::get(&it, &JsValue::from("userAgent")));
+    let about = about.ok().and_then(|it| it.as_string()).unwrap_or_default();
+    let find = |all: &[(&str, &'static str)]| all.iter().find(|(part, _)| about.contains(part)).map(|(_, name)| *name);
+    // Each says the names of the ones after it, too.
+    let browser = find(&[("Edg", "Edge"), ("OPR/", "Opera"), ("Firefox/", "Firefox"), ("Chrome/", "Chrome"), ("Safari/", "Safari")]);
+    let system = find(&[("Windows", "Windows"), ("Android", "Android"), ("iPhone", "iPhone"), ("iPad", "iPad"), ("Mac OS", "Mac"), ("Linux", "Linux")]);
+    match (browser.unwrap_or("Browser"), system) {
+        (browser, Some(system)) => format!("{browser} on {system}"),
+        (browser, None) => browser.to_string(),
+    }
+}
+
 /// What the page before this one wrote.
 pub fn handed() -> String {
     take_note("handed").unwrap_or_default()

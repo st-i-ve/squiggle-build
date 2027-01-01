@@ -40,6 +40,9 @@ extern "C" {
     pub fn sound_now() -> Vec<f64>;
     #[wasm_bindgen(js_namespace = squiggleIo)]
     fn get(url: &str, names: Array, values: Array) -> Promise;
+    /// Deletes everything that the app keeps in this browser, and loads the page again.
+    #[wasm_bindgen(js_namespace = squiggleDisk)]
+    pub fn forget();
 }
 
 /// The name and the bytes of each file, into a fresh `/in`. Returns where they are.

@@ -70,6 +70,11 @@ fn read_server(folder: &Path) -> Option<Server> {
     Some(Server { address: text("address")?, token: text("token")? })
 }
 
+/// Whether the notes in this folder are synced.
+pub fn is_joined(folder: &Path) -> bool {
+    read_server(folder).is_some()
+}
+
 fn folder() -> Option<PathBuf> {
     crate::with_shell(|shell| shell.folder()).flatten()
 }
@@ -242,6 +247,160 @@ fn start(server: Server) {
     }
 }
 
+// ---- a browser that logs in ----
+
+/// On the button of the question before it.
+#[cfg(target_family = "wasm")]
+pub const LOG_OUT: &str = "Log out";
+/// How long logging out waits until everything is on the server.
+#[cfg(target_family = "wasm")]
+const LAST_ROUND: Duration = Duration::from_secs(20);
+
+#[cfg(target_family = "wasm")]
+thread_local! {
+    /// When the last round began after which nothing was left to send.
+    static IN_STEP: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// The notes of the server, into a folder that has none yet and that nobody has open.
+#[cfg(target_family = "wasm")]
+struct Bring {
+    list: PathBuf,
+    library: notes_model::library::Library,
+    counted: Instant,
+}
+
+#[cfg(target_family = "wasm")]
+impl Live for Bring {
+    fn put(&mut self, token: &str, batch: &[Incoming]) -> Outcome {
+        for Incoming { key, now, .. } in batch {
+            if key.kind != Kind::Meta || is_gone(now) {
+                continue;
+            }
+            let text = |name: &str| now[name].as_str().map(String::from);
+            let place = now["place"].as_i64().unwrap_or(0);
+            let title = text("title").unwrap_or_default();
+            self.library.put(&key.id, title, text("icon"), text("parent"), now["trashed"] == true, place);
+        }
+        self.library.have_put();
+        self.library.sync = token.into();
+        match files::write(&self.list, &self.library.to_json()) {
+            Ok(()) => Outcome::Saved,
+            Err(_) => Outcome::NotNow,
+        }
+    }
+
+    fn arrived(&mut self, _: &[String]) {}
+
+    fn progress(&mut self, done: usize, of: usize) {
+        if of == 0 || self.counted.elapsed() < COUNT_EVERY {
+            return;
+        }
+        self.counted = Instant::now();
+        // Every page is two things: its text and its place in the list.
+        say_progress(&format!("Bringing your notes: {} of {}", grouped(done / 2), grouped(of / 2)));
+    }
+}
+
+#[cfg(target_family = "wasm")]
+fn say_progress(text: &str) {
+    crate::with_app(|app| app.global::<crate::ui::Login>().set_progress(text.into()));
+}
+
+/// Asks the server for a token of this browser's own and brings the notes. Pictures and files come
+/// later, while the notes are open. Returns the name, or what is wrong and whether it is the
+/// password.
+#[cfg(target_family = "wasm")]
+pub async fn log_in(name: &str, password: &str) -> Result<String, (String, bool)> {
+    use notes_sync::client::log_in;
+    let folder = crate::storage().ok_or(("This browser keeps nothing, so it cannot have your notes".to_string(), false))?;
+    let other = |why: String| (why, false);
+    // From a time when the page was closed halfway.
+    if let Some(old) = read_server(&folder).and_then(|old| Client::new(&old.address, &old.token).ok()) {
+        let _ = old.log_out().await;
+    }
+    let asked = notes_sync::proto::Login { name: name.into(), password: password.into(), device: crate::win::browser_name() };
+    let let_in = log_in(&asked).await.map_err(|fail| (fail.to_string(), matches!(fail, Fail::Denied(_))))?;
+    say_progress("Bringing your notes");
+    let server = try_out(&folder, &crate::win::own_server(), &let_in.token).await.map_err(other)?;
+    let mut client = Client::new(&server.address, &server.token).map_err(other)?;
+    if let Err(why) = bring(&folder, &mut client).await {
+        let _ = client.log_out().await;
+        let _ = crate::os::fs::remove_file(server_file(&folder));
+        return Err(other(format!("Your notes did not come: {why}")));
+    }
+    Ok(let_in.name)
+}
+
+#[cfg(target_family = "wasm")]
+async fn bring(folder: &Path, client: &mut Client) -> Result<(), String> {
+    let list = folder.join("library.json");
+    let known = crate::os::fs::read_to_string(&list).ok();
+    let library = known.and_then(|json| notes_model::library::Library::from_json(&json).ok()).unwrap_or_default();
+    let live = Bring { list, library, counted: Instant::now() };
+    let mut host = Folder::new(folder, OpenPages::default(), live);
+    let mut engine = Engine::open(&folder.join(OWN), "app");
+    engine.without_files = true;
+    for _ in 0..5 {
+        match engine.slow_round(&mut host, client).await {
+            Ok(report) if report.waiting == 0 => return Ok(()),
+            // What does not fit here does not fit later either, and is said there.
+            Ok(report) if !report.problems.is_empty() => return Ok(()),
+            Ok(_) | Err(Fail::OtherServer) => {}
+            Err(fail) => return Err(fail.to_string()),
+        }
+    }
+    Ok(())
+}
+
+/// Sends what is left and asks if that does not work, because nothing stays in this browser.
+#[cfg(target_family = "wasm")]
+pub fn log_out() {
+    let asked = Instant::now();
+    wake(true);
+    crate::say("Logging out");
+    wasm_bindgen_futures::spawn_local(async move {
+        let sent = loop {
+            if IN_STEP.get().is_some_and(|began| began >= asked) {
+                break true;
+            }
+            let on = crate::with_app(|app| app.global::<SyncUi>().get_on()).unwrap_or(false);
+            if !on || asked.elapsed() > LAST_ROUND {
+                break false;
+            }
+            pause(Duration::from_millis(100)).await;
+        };
+        let alone = crate::spaces::others() == 0;
+        if sent && alone {
+            return leave_browser();
+        }
+        let why = if sent {
+            "The other workspaces are only in this browser. They will be deleted."
+        } else {
+            "Not everything is on your server yet. What is only in this browser will be lost."
+        };
+        crate::with_app(|app| {
+            app.set_confirm_title("Log out anyway?".into());
+            app.set_confirm_text(why.into());
+            app.set_confirm_action(LOG_OUT.into());
+            app.invoke_ask_confirm();
+        });
+    });
+}
+
+/// Ends the token, deletes everything here and starts over.
+#[cfg(target_family = "wasm")]
+pub fn leave_browser() {
+    let server = folder().and_then(|folder| read_server(&folder));
+    stop();
+    wasm_bindgen_futures::spawn_local(async move {
+        if let Some(client) = server.and_then(|server| Client::new(&server.address, &server.token).ok()) {
+            let _ = client.log_out().await;
+        }
+        crate::io::forget();
+    });
+}
+
 // ---- the thread ----
 
 #[cfg(not(target_family = "wasm"))]
@@ -365,6 +524,9 @@ async fn work(
     while !stop.load(Ordering::SeqCst) {
         let round_began = Instant::now();
         let result = round!(engine, &mut host, &mut client);
+        if matches!(&result, Ok(report) if report.waiting == 0) {
+            IN_STEP.set(Some(round_began));
+        }
         if let Some(since) = moving.take() {
             rest!(TURNS.saturating_sub(since.elapsed()));
             if stop.load(Ordering::SeqCst) {
