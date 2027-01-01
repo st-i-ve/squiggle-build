@@ -28,7 +28,7 @@ jobs:
       - id: build
         run: set -o pipefail; cd slint && cargo build --release --target wasm32-unknown-unknown 2>&1 | tee ../out/build.log
       - id: server
-        run: set -o pipefail; cd sync && cargo build --release -p notes-server 2>&1 | tee ../out/server.log
+        run: set -o pipefail; cd sync && RUSTFLAGS= cargo build --release -p notes-server 2>&1 | tee ../out/server.log
       - id: pack
         run: |
           set -eo pipefail
