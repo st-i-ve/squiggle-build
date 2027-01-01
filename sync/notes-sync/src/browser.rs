@@ -11,7 +11,8 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 
 use crate::files;
-use crate::proto::{Changes, Hello, Item, Key, LoggedIn, Login, LoginReady, Past, Put, PutReply, Taken, Wanted};
+use crate::handshake::Line;
+use crate::proto::{Changes, Hello, Item, Key, LoginReady, Past, Put, PutReply, Taken, Wanted};
 pub use crate::remote::{Fail, Slow};
 use crate::remote::{bundle, refusal, taken, understand};
 
@@ -36,17 +37,20 @@ async fn ask(method: &str, path: &str, token: &str, body: Option<&[u8]>) -> Resu
     Ok((answer.get(0).as_f64().unwrap_or(0.0) as u16, Uint8Array::new(&answer.get(1)).to_vec()))
 }
 
-/// Whether the page came from a server that knows a name and a password.
+/// Whether the page came from a server that has an account.
 pub async fn has_login() -> bool {
     let answer = ask("GET", "/v1/login", "", None).await;
     answer.is_ok_and(|(status, text)| status == 200 && understand::<LoginReady>(&text).is_ok_and(|it| it.ready))
 }
 
-/// `Fail::Denied`: the name or the password is wrong.
-pub async fn log_in(login: &Login) -> Result<LoggedIn, Fail> {
-    let body = serde_json::to_vec(login).map_err(|error| Fail::Other(error.to_string()))?;
-    let (status, text) = ask("POST", "/v1/login", "", Some(&body)).await?;
-    if status == 200 { understand(&text) } else { Err(refusal(status, &text)) }
+/// To the server that the page came from.
+pub struct Here;
+
+impl Line for Here {
+    async fn post(&self, path: &str, token: &str, body: Vec<u8>) -> Result<Vec<u8>, Fail> {
+        let (status, text) = ask("POST", path, token, Some(&body)).await?;
+        if (200..300).contains(&status) { Ok(text) } else { Err(refusal(status, &text)) }
+    }
 }
 
 pub struct Client {

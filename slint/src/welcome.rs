@@ -68,6 +68,8 @@ fn go_on_with(start: Start) {
 pub fn ask(app: &ui::App, start: Start) {
     let mut problem = "";
     app.set_login_server(matches!(start, Start::Server));
+    app.set_login_new_server(false);
+    app.set_login_fresh(!crate::win::in_browser() && crate::is_fresh());
     match start {
         Start::Skipped | Start::In { .. } => {
             open_notes();
@@ -124,9 +126,14 @@ fn look() {
 }
 
 fn fail(message: &str, shakes: bool) {
+    fail_at("password", message, shakes);
+}
+
+/// `field`: "address", "code", "name" or "password".
+fn fail_at(field: &str, message: &str, shakes: bool) {
     with_app(|app| {
         app.global::<ui::Login>().set_phase(0);
-        app.invoke_login_fail("password".into(), message.into(), shakes);
+        app.invoke_login_fail(field.into(), message.into(), shakes);
     });
 }
 
@@ -157,6 +164,41 @@ pub fn connect(app: &ui::App) {
         })
         .unwrap_or(true);
         let round = ROUND.get();
+        #[cfg(not(target_family = "wasm"))]
+        if with_app(|app| app.get_login_server()) == Some(true) {
+            let Some(folder) = crate::storage() else { return };
+            let text = |f: fn(&ui::App) -> slint::SharedString| with_app(|app| f(app)).unwrap_or_default().to_string();
+            let typed = crate::sync::Typed {
+                address: text(ui::App::get_login_address),
+                code: text(ui::App::get_login_code),
+                email: name.to_string(),
+                password: password.to_string(),
+            };
+            thread::spawn(move || {
+                let result = crate::sync::log_in(&folder, &typed);
+                let result = result.and_then(|(name, email)| {
+                    let made = login::create(&dir, &name, &typed.password).and_then(|()| login::set_email(&dir, &email));
+                    made.map_err(|why| crate::sync::Stop { field: "password", why, denied: false })
+                });
+                let _ = slint::invoke_from_event_loop(move || {
+                    with_app(|app| app.global::<ui::Login>().set_progress("".into()));
+                    match result {
+                        _ if ROUND.get() != round => {}
+                        Ok(()) => {
+                            crate::read_again();
+                            let_in(2);
+                        }
+                        Err(stop) => {
+                            if stop.field == "code" {
+                                with_app(|app| app.set_login_new_server(true));
+                            }
+                            fail_at(stop.field, &stop.why, stop.denied);
+                        }
+                    }
+                });
+            });
+            return;
+        }
         #[cfg(target_family = "wasm")]
         if with_app(|app| app.get_login_server()) == Some(true) {
             wasm_bindgen_futures::spawn_local(async move {
@@ -194,6 +236,12 @@ pub fn connect(app: &ui::App) {
                     Err(error) => fail(&error, false),
                 }
             });
+        });
+    });
+    app.on_login_other(|server| {
+        with_app(|app| {
+            app.set_login_server(server);
+            app.set_login_new_server(false);
         });
     });
     app.on_login_skip(|| {

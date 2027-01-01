@@ -16,6 +16,13 @@ jobs:
       - run: mkdir -p out && cd sync && set -o pipefail && cargo build --release -p notes-server --target ${{ matrix.target }} 2>&1 | tee ../out/build-${{ matrix.target }}.log
       - if: always()
         run: cp sync/target/${{ matrix.target }}/release/notes-server out/notes-server-${{ matrix.target }} || true
+      # The setup, on a machine with a real systemd.
+      - if: always()
+        run: |
+          set -eo pipefail
+          mkdir /tmp/setup && cp sync/install.sh /tmp/setup/ && cp out/notes-server-${{ matrix.target }} /tmp/setup/notes-server
+          { sudo bash /tmp/setup/install.sh 127.0.0.1:8484; curl -fsS http://127.0.0.1:8484/health; echo; systemctl is-active notes-server; sudo stat -c '%U %a %n' /var/lib/notes
+            if sudo bash /tmp/setup/install.sh 127.0.0.1:8484; then echo "WRONG: a second setup went through"; exit 1; fi; echo "setup ok"; } > out/setup-${{ matrix.target }}.log 2>&1 || { cat out/setup-${{ matrix.target }}.log; exit 1; }
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "server-${{ matrix.target }}", path: out }

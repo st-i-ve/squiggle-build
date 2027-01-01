@@ -16,10 +16,11 @@ use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 use ureq::{Agent, Body, Error};
 
 use crate::files;
+use crate::handshake::{self, Inside, Line, May};
 pub use crate::remote::{Fail, Remote};
-use crate::remote::{bundle, in_turn, refusal, taken, understand};
+use crate::remote::{at_once, bundle, in_turn, refusal, taken, understand};
 use crate::proto::{
-    Changes, Found, Hello, Item, Key, PageMeta, Past, Put, PutReply, Taken, Wanted,
+    Changes, Found, Hello, Item, Key, LoginReady, PageMeta, Past, Put, PutReply, Taken, Wanted,
 };
 
 /// No answer of the server is longer than this, attachments aside.
@@ -138,6 +139,41 @@ pub struct Client {
     hello: Option<Hello>,
 }
 
+/// To a server that this device has no token for yet.
+pub struct Door(Client);
+
+impl Line for Door {
+    async fn post(&self, path: &str, token: &str, body: Vec<u8>) -> Result<Vec<u8>, Fail> {
+        let request = self.0.agent.post(self.0.url(path)).header("content-type", "application/json");
+        let request = if token.is_empty() { request } else { request.header("authorization", format!("Bearer {token}")) };
+        let mut response = check(request.send(&body).map_err(offline)?)?;
+        response.body_mut().with_config().limit(MOST_JSON).read_to_vec().map_err(offline)
+    }
+}
+
+impl Door {
+    pub fn new(address: &str) -> Result<Door, String> {
+        Client::with(address, String::new()).map(Door)
+    }
+
+    /// Whether there is an account to log in to.
+    pub fn has_account(&self) -> Result<bool, Fail> {
+        let answer: LoginReady = read(self.0.agent.get(self.0.url("/v1/login")).call().map_err(offline)?)?;
+        if !answer.handshake {
+            return Err(Fail::Other("The program on your server is too old for this. Update it first".into()));
+        }
+        Ok(answer.ready)
+    }
+
+    pub fn log_in(&self, email: &str, password: &str, device: Option<&str>) -> Result<Inside, Fail> {
+        at_once(handshake::log_in(self, email, password, device))
+    }
+
+    pub fn set_account(&self, may: May<'_>, email: &str, password: &str, luggage: &[u8]) -> Result<(), Fail> {
+        at_once(handshake::set_account(self, may, email, password, luggage))
+    }
+}
+
 impl Client {
     pub fn new(address: &str, token: &str) -> Result<Client, String> {
         let token = token.trim();
@@ -145,6 +181,10 @@ impl Client {
         if token.is_empty() || !token.bytes().all(plain) {
             return Err("This is not a token".into());
         }
+        Client::with(address, token.into())
+    }
+
+    fn with(address: &str, token: String) -> Result<Client, String> {
         let config = Agent::config_builder()
             .proxy(None)
             .max_redirects(0)
@@ -160,7 +200,7 @@ impl Client {
         Ok(Client {
             agent: Agent::with_parts(config, DefaultConnector::default(), PrivateOnly),
             address: clean_address(address)?,
-            token: token.into(),
+            token,
             hello: None,
         })
     }
@@ -199,6 +239,12 @@ impl Client {
             self.hello = Some(self.get_json("/v1/hello", &[])?);
         }
         self.hello.clone().ok_or(Fail::TooBig)
+    }
+
+    /// The token is good for nothing after this.
+    pub fn log_out(&self) -> Result<(), Fail> {
+        let request = self.agent.post(self.url("/v1/logout")).header("authorization", self.sign());
+        read(request.send_empty().map_err(offline)?)
     }
 
     pub fn pages(&self) -> Result<Vec<PageMeta>, Fail> {

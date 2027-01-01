@@ -6,11 +6,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use argon2::Argon2;
-use argon2::password_hash::rand_core::OsRng;
-use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use notes_sync::handshake::{self, Visitor, Wrong};
 use notes_sync::proto::{
-    By, Change, Changes, Found, Hello, Item, Key, Kind, LoggedIn, Login, PageMeta, Past, Put, PutReply, Sent,
+    AccountFinish, AccountStart, Answered, By, Challenge, Change, Changes, Found, Hello, Item, Key, Kind, LoggedIn,
+    LoginFinish, LoginStart, PageMeta, Past, Put, PutReply, Sent,
     Taken, Wanted,
 };
 use notes_sync::{files, is_uid, new_uid, plain};
@@ -30,12 +29,19 @@ const MOST_FOUND: usize = 50;
 const MOST_AT_ONCE: usize = 200;
 const MOST_ANSWERED: usize = 4 * 1024 * 1024;
 
-/// The password of the browsers.
-const SHORTEST: usize = 8;
-/// After this many wrong ones in a row there is a wait, and a longer one after each more.
+/// After so many logins that were begun and not finished there is a wait, and a longer one after
+/// each more. Only the one who asks sees that a password is wrong, and then does not go on.
 const FREE_TRIES: u32 = 5;
 const FIRST_WAIT: Duration = Duration::from_secs(30);
 const LONGEST_WAIT: Duration = Duration::from_secs(15 * 60);
+/// So long the one who asks may take for the answer.
+const AT_THE_DOOR: Duration = Duration::from_secs(120);
+/// Leave to change the account is good for this long, and for once.
+const CHANGES: Duration = Duration::from_secs(300);
+/// The code of a new server, in seconds.
+const CODE_FOR: i64 = 24 * 60 * 60;
+/// What fits into the luggage, in hex.
+const MOST_LUGGAGE: usize = 256 * 1024;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
@@ -56,9 +62,9 @@ impl Default for Limits {
 #[derive(Debug)]
 pub enum Bad {
     Token,
-    /// The name or the password.
+    /// The email or the password.
     Login,
-    /// Too many wrong passwords: wait this many seconds.
+    /// Too many tries: wait this many seconds.
     Wait(u64),
     ReadOnly,
     Missing,
@@ -71,6 +77,12 @@ pub enum Bad {
 impl From<rusqlite::Error> for Bad {
     fn from(error: rusqlite::Error) -> Self {
         Bad::Broken(format!("database: {error}"))
+    }
+}
+
+impl From<Wrong> for Bad {
+    fn from(_: Wrong) -> Self {
+        Bad::Request("Not understood".into())
     }
 }
 
@@ -87,11 +99,11 @@ impl std::fmt::Display for Bad {
                 0 | 1 => format!("{} seconds", (*seconds).max(1)),
                 minutes => format!("{minutes} minutes"),
             };
-            return write!(f, "Too many wrong passwords. Try again in {time}");
+            return write!(f, "Too many tries. Try again in {time}");
         }
         f.write_str(match self {
             Bad::Wait(_) => "",
-            Bad::Login => "Wrong name or password",
+            Bad::Login => "Wrong email or password",
             Bad::Token => "The token is wrong or was revoked",
             Bad::ReadOnly => "This token may only read",
             Bad::Missing => "There is no such thing on the server",
@@ -115,9 +127,13 @@ pub struct Store {
     dir: PathBuf,
     server: String,
     pub limits: Limits,
-    /// Wrong passwords in a row, and until when nobody may try again.
-    wrong: u32,
+    /// Logins that were begun since the last one that worked, and until when nobody may try again.
+    tries: u32,
     closed: Option<Instant>,
+    /// Those who still have to prove that they know the password, by a name of their own.
+    door: HashMap<String, (Visitor, String, Instant)>,
+    /// Who may change the account once.
+    changes: HashMap<String, Instant>,
 }
 
 pub fn now() -> i64 {
@@ -175,7 +191,7 @@ impl Store {
         )?;
         let server =
             db.query_row("SELECT value FROM info WHERE key = 'server'", [], |row| row.get(0))?;
-        Ok(Store { db, dir: dir.into(), server, limits, wrong: 0, closed: None })
+        Ok(Store { db, dir: dir.into(), server, limits, tries: 0, closed: None, door: HashMap::new(), changes: HashMap::new() })
     }
 
     pub fn check(&self) -> Result<(), Bad> {
@@ -231,72 +247,163 @@ impl Store {
         Ok(device)
     }
 
-    // ---- the login of a browser ----
+    // ---- the account ----
 
-    /// Whoever knows both may connect a browser. Replaces the ones before. Browsers that are
-    /// connected stay so: see `revoke`.
-    pub fn set_login(&self, name: &str, password: &str) -> Result<(), Bad> {
-        let name = name.trim();
-        if name.is_empty() || name.chars().count() > 60 || name.contains(char::is_control) {
-            return Err(Bad::Request("Use a name of up to 60 characters".into()));
-        }
-        if password.chars().count() < SHORTEST {
-            return Err(Bad::Request(format!("Use a password of at least {SHORTEST} characters")));
-        }
-        // Argon2id v19 with 19 MiB, 2 passes and 1 lane: the crate's defaults and OWASP's advice.
-        let salt = SaltString::generate(&mut OsRng);
-        let hash = Argon2::default()
-            .hash_password(password.as_bytes(), &salt)
-            .map_err(|error| Bad::Broken(format!("the password could not be protected: {error}")))?;
-        self.db.execute(
-            "INSERT OR REPLACE INTO info (key, value) VALUES ('login', ?1)",
-            [serde_json::json!({ "name": name, "password": hash.to_string() }).to_string()],
-        )?;
+    fn info(&self, key: &str) -> Result<Option<String>, Bad> {
+        let sql = "SELECT value FROM info WHERE key = ?1";
+        Ok(self.db.query_row(sql, [key], |row| row.get(0)).optional()?)
+    }
+
+    fn set_info(&self, key: &str, value: &str) -> Result<(), Bad> {
+        self.db.execute("INSERT OR REPLACE INTO info (key, value) VALUES (?1, ?2)", [key, value])?;
         Ok(())
     }
 
-    pub fn remove_login(&self) -> Result<(), Bad> {
-        self.db.execute("DELETE FROM info WHERE key = 'login'", [])?;
+    fn remove_info(&self, key: &str) -> Result<(), Bad> {
+        self.db.execute("DELETE FROM info WHERE key = ?1", [key])?;
         Ok(())
     }
 
-    /// The name and the protected password.
-    fn login(&self) -> Result<Option<(String, String)>, Bad> {
-        let sql = "SELECT json_extract(value, '$.name'), json_extract(value, '$.password')
-                   FROM info WHERE key = 'login'";
-        Ok(self.db.query_row(sql, [], |row| Ok((row.get(0)?, row.get(1)?))).optional()?)
+    /// The server's part of every handshake. Made once.
+    fn keys(&self) -> Result<String, Bad> {
+        if let Some(keys) = self.info("keys")? {
+            return Ok(keys);
+        }
+        // Another process can do the same right now: the first one counts.
+        self.db.execute("INSERT OR IGNORE INTO info (key, value) VALUES ('keys', ?1)", [handshake::new_keys()])?;
+        self.info("keys")?.ok_or_else(|| Bad::Broken("the keys were not kept".into()))
     }
 
-    pub fn login_name(&self) -> Result<Option<String>, Bad> {
-        Ok(self.login()?.map(|(name, _)| name))
+    fn account(&self) -> Result<Option<Value>, Bad> {
+        Ok(self.info("account")?.and_then(|json| serde_json::from_str(&json).ok()))
     }
 
-    /// Makes a device for a browser. Nobody else is held up by wrong passwords: devices that are
-    /// connected go on.
-    pub fn log_in(&mut self, asked: &Login) -> Result<LoggedIn, Bad> {
-        let Some((name, hash)) = self.login()? else { return Err(Bad::Missing) };
+    pub fn account_email(&self) -> Result<Option<String>, Bad> {
+        Ok(self.account()?.and_then(|account| account["email"].as_str().map(String::from)))
+    }
+
+    /// The way back in when the password is forgotten. The notes stay, and so do the devices.
+    pub fn remove_account(&self) -> Result<(), Bad> {
+        self.remove_info("account")
+    }
+
+    /// Whoever knows it may make the account, as long as there is none.
+    pub fn new_code(&self) -> Result<String, Bad> {
+        // Without letters and digits that look alike.
+        const SIGNS: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        let code: String = new_uid().as_bytes().chunks(2).take(12).map(|pair| {
+            let number = pair.iter().fold(0, |sum, c| sum * 16 + (*c as char).to_digit(16).unwrap_or(0));
+            SIGNS[number as usize % 32] as char
+        }).collect();
+        let kept = json!({ "hash": files::hash_text(&code), "until": now() + CODE_FOR });
+        self.set_info("code", &kept.to_string())?;
+        Ok(format!("{}-{}-{}", &code[..4], &code[4..8], &code[8..]))
+    }
+
+    fn is_code(&self, typed: &str) -> Result<bool, Bad> {
+        let Some(kept) = self.info("code")?.and_then(|json| serde_json::from_str::<Value>(&json).ok()) else {
+            return Ok(false);
+        };
+        let code: String = typed.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_uppercase();
+        Ok(kept["until"].as_i64() > Some(now()) && kept["hash"] == files::hash_text(&code).as_str())
+    }
+
+    /// Counts a try before it is known how it ends.
+    fn count_try(&mut self) -> Result<(), Bad> {
         if let Some(left) = self.closed.and_then(|until| until.checked_duration_since(Instant::now())) {
             return Err(Bad::Wait(left.as_secs() + 1));
         }
-        let hash = PasswordHash::new(&hash)
-            .map_err(|error| Bad::Broken(format!("the stored password is damaged: {error}")))?;
-        // Always checked, so that the time tells nothing about the name.
-        let fits = Argon2::default().verify_password(asked.password.as_bytes(), &hash).is_ok();
-        if !fits || asked.name.trim().to_lowercase() != name.to_lowercase() {
-            self.wrong += 1;
-            if let Some(times) = self.wrong.checked_sub(FREE_TRIES) {
-                self.closed = Some(Instant::now() + (FIRST_WAIT * 2u32.pow(times.min(5))).min(LONGEST_WAIT));
-            }
+        self.tries += 1;
+        if let Some(times) = self.tries.checked_sub(FREE_TRIES) {
+            self.closed = Some(Instant::now() + (FIRST_WAIT * 2u32.pow(times.min(5))).min(LONGEST_WAIT));
+        }
+        Ok(())
+    }
+
+    fn worked(&mut self) {
+        (self.tries, self.closed) = (0, None);
+    }
+
+    pub fn start_login(&mut self, asked: &LoginStart) -> Result<Challenge, Bad> {
+        let Some(account) = self.account()? else { return Err(Bad::Missing) };
+        self.count_try()?;
+        let now = Instant::now();
+        self.door.retain(|_, (_, _, until)| *until > now);
+        let email = handshake::clean_email(&asked.email).map_err(Bad::Request)?;
+        let record = account["record"].as_str().filter(|_| account["email"] == email.as_str());
+        let (visitor, response) = handshake::answer_login(&self.keys()?, record, &email, &asked.request)?;
+        let id = new_uid();
+        self.door.insert(id.clone(), (visitor, email, now + AT_THE_DOOR));
+        Ok(Challenge { id, response })
+    }
+
+    pub fn finish_login(&mut self, asked: &LoginFinish) -> Result<LoggedIn, Bad> {
+        let (visitor, email, until) = self.door.remove(&asked.id).ok_or(Bad::Login)?;
+        if until < Instant::now() {
             return Err(Bad::Login);
         }
-        (self.wrong, self.closed) = (0, None);
-        let device: String = asked.device.chars().filter(|c| !c.is_control()).take(40).collect();
-        let device = if device.trim().is_empty() { "Browser" } else { device.trim() };
+        let guest = visitor.check(&email, &asked.proof).map_err(|_| Bad::Login)?;
+        self.worked();
+        let token = match &asked.device {
+            Some(device) => self.add_numbered(device)?,
+            None => {
+                let leave = format!("change_{}{}", new_uid(), new_uid());
+                let now = Instant::now();
+                self.changes.retain(|_, until| *until > now);
+                self.changes.insert(files::hash_text(&leave), now + CHANGES);
+                leave
+            }
+        };
+        let luggage = self.account()?.and_then(|account| account["luggage"].as_str().map(String::from));
+        Ok(LoggedIn { token: guest.seal_token(&token), luggage })
+    }
+
+    /// A device whose name can be there already.
+    fn add_numbered(&self, device: &str) -> Result<String, Bad> {
+        let device: String = device.chars().filter(|c| !c.is_control()).take(40).collect();
+        let device = if device.trim().is_empty() { "Device" } else { device.trim() };
         let known: HashSet<String> = self.devices()?.into_iter().map(|device| device.name).collect();
         let numbered = (2..).map(|number| format!("{device} {number}"));
         let free = std::iter::once(device.to_string()).chain(numbered).find(|name| !known.contains(name));
-        let token = self.add_device(&free.unwrap_or_default(), false)?;
-        Ok(LoggedIn { name, token })
+        self.add_device(&free.unwrap_or_default(), false)
+    }
+
+    /// Whether this one may make the account, or change the one there is.
+    fn may_set(&mut self, token: &str, code: Option<&str>) -> Result<(), Bad> {
+        if self.changes.get(&files::hash_text(token)).is_some_and(|until| *until > Instant::now()) {
+            return Ok(());
+        }
+        if self.account()?.is_some() {
+            return Err(Bad::Request("This server has an account already. Log in to it instead".into()));
+        }
+        let Some(code) = code else {
+            return if self.device(token)?.read_only { Err(Bad::ReadOnly) } else { Ok(()) };
+        };
+        self.count_try()?;
+        if !self.is_code(code)? {
+            return Err(Bad::Request("This code is wrong or too old".into()));
+        }
+        self.worked();
+        Ok(())
+    }
+
+    pub fn start_account(&mut self, token: &str, asked: &AccountStart) -> Result<Answered, Bad> {
+        self.may_set(token, asked.code.as_deref())?;
+        let email = handshake::clean_email(&asked.email).map_err(Bad::Request)?;
+        Ok(Answered { response: handshake::answer_account(&self.keys()?, &email, &asked.request)? })
+    }
+
+    pub fn finish_account(&mut self, token: &str, asked: &AccountFinish) -> Result<(), Bad> {
+        self.may_set(token, asked.code.as_deref())?;
+        if asked.luggage.len() > MOST_LUGGAGE {
+            return Err(Bad::TooBig("This is too much to keep with the account".into()));
+        }
+        let email = handshake::clean_email(&asked.email).map_err(Bad::Request)?;
+        let account = json!({ "email": email, "record": handshake::record(&asked.upload)?, "luggage": asked.luggage });
+        self.set_info("account", &account.to_string())?;
+        self.remove_info("code")?;
+        self.changes.remove(&files::hash_text(token));
+        Ok(())
     }
 
     pub fn hello(&self, device: &Device) -> Hello {

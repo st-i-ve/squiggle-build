@@ -5,6 +5,7 @@ pub mod client;
 pub mod engine;
 pub mod files;
 pub mod folder;
+pub mod handshake;
 mod keyed;
 pub mod merge;
 mod order;

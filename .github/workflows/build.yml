@@ -18,6 +18,8 @@ jobs:
       - uses: actions/cache@v4
         with: { path: "~/.cargo/registry\nslint/target", key: "slint-${{ github.sha }}", restore-keys: "slint-" }
       - run: mkdir -p ../out/slint && set -o pipefail && cargo build --release --keep-going 2>&1 | tee ../out/slint/build.log
+      # For the click test of the login. Not part of what is given out.
+      - run: cargo build --release --manifest-path ../sync/Cargo.toml -p notes-server --target-dir target/server 2>&1 | tee ../out/slint/server.log && cp target/server/release/notes-server.exe ../out/slint/
       - if: always()
         run: cp target/release/*.exe target/release/*.dll Cargo.lock ../out/slint/ 2>/dev/null || true
       - if: always()
@@ -37,10 +39,10 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: part-test, path: out }
-  # The built program, on four machines at once.
+  # The built program, on several machines at once.
   smoke:
     needs: slint
-    strategy: { fail-fast: false, matrix: { part: [base, light, dark, spaces, tasks] } }
+    strategy: { fail-fast: false, matrix: { part: [base, light, dark, spaces, tasks, account] } }
     runs-on: windows-latest
     timeout-minutes: 14
     defaults: { run: { shell: bash, working-directory: slint } }
