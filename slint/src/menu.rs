@@ -69,7 +69,7 @@ const BLOCKS: &[Row] = &[
     ("Code", "With colours for its language", "snippet pre", 13, Kind::Code),
     ("Equation", "LaTeX on a line of its own", "math formula latex tex", 26, Kind::Equation),
     ("Divider", "A line between parts", "rule separator hr", 14, Kind::Divider),
-    ("Image", "A picture from this PC", "photo picture", 15, Kind::Image),
+    ("Image", crate::os::here("A picture from this PC", "A picture from your device"), "photo picture", 15, Kind::Image),
     ("File", "A copy, or the pages of a PDF", "attachment upload pdf audio video music", 16, Kind::File),
     ("Bookmark", "A card with a web address", "link url web youtube github figma loom drive", 17, Kind::Bookmark),
     ("Table", "Rows and columns", "grid cells", 19, Kind::Table),

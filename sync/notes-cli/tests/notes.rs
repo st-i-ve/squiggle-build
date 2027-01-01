@@ -34,7 +34,7 @@ fn start() -> Server {
         runtime.block_on(async {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             tell.send(listener.local_addr().unwrap().to_string()).unwrap();
-            serve(listener, store, std::future::pending()).await.unwrap();
+            serve(listener, store, notes_server::web::Site::default(), std::future::pending()).await.unwrap();
         });
     });
     Server { folder, address: told.recv().unwrap(), token }

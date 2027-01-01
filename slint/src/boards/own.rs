@@ -1,7 +1,7 @@
 //! The dialog with templates: ours, and those the user saved in the folder `board-templates`.
 
 use std::cell::RefCell;
-use std::fs;
+use crate::os::fs;
 use std::path::PathBuf;
 
 use notes_model::canvas::{Canvas, templates};
@@ -104,7 +104,7 @@ fn fill() {
     READY.set(all);
     with_more(|more| more.set_templates(ModelRc::new(VecModel::from(rows))));
     let drawings = drawings.unwrap_or_default();
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         for (row, drawing) in drawings.into_iter().enumerate() {
             let Some((items, area)) = drawing else { continue };
             // Twice the size on the screen, for sharp edges.

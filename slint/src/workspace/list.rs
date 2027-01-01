@@ -93,7 +93,7 @@ pub fn by_uid(uid: &str) -> Option<u32> {
 
 /// Before the tabs, which can show a collection.
 pub fn load() {
-    let file = super::folder().map(|dir| std::fs::read(dir.join(FILE)));
+    let file = super::folder().map(|dir| crate::os::fs::read(dir.join(FILE)));
     let list = match file {
         None => return,
         Some(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => return,

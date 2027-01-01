@@ -4,12 +4,16 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+#[cfg(not(target_family = "wasm"))]
 use std::sync::OnceLock;
+#[cfg(not(target_family = "wasm"))]
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use slint::{ComponentHandle, Model, VecModel};
+#[cfg(not(target_family = "wasm"))]
 use ureq::Agent;
+#[cfg(not(target_family = "wasm"))]
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::media::{self, Pixels};
@@ -47,11 +51,13 @@ thread_local! {
     static BUSY: Cell<bool> = const { Cell::new(false) };
 }
 
+#[cfg(not(target_family = "wasm"))]
 /// The certificates that Windows trusts, checked by Windows.
 pub fn tls() -> TlsConfig {
     TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build()
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn agent() -> &'static Agent {
     static AGENT: OnceLock<Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
@@ -103,7 +109,7 @@ pub fn set_key(typed: &str) {
 }
 
 pub fn register() {
-    std::thread::spawn(|| media::open_address("https://unsplash.com/oauth/applications"));
+    crate::os::thread::spawn(|| media::open_address("https://unsplash.com/oauth/applications"));
 }
 
 /// Without words: the photos Unsplash shows on its first page.
@@ -130,8 +136,8 @@ pub fn more() {
         let words = escape(&words);
         format!("{API}search/photos?query={words}&orientation=landscape&per_page={PAGE}&page={page}")
     };
-    std::thread::spawn(move || {
-        let found = ask(&address, &key).map(|answer| photos(&answer));
+    aside!({
+        let found = answer!(ask(&address, &key)).map(|answer| photos(&answer));
         let _ = slint::invoke_from_event_loop(move || arrived(number, page, found));
     });
 }
@@ -165,9 +171,9 @@ fn arrived(number: u32, page: usize, found: Result<Vec<Photo>, String>) {
     for line in 0..LINES {
         let small: Vec<(usize, String)> =
             small.iter().cloned().enumerate().skip(line).step_by(LINES).collect();
-        std::thread::spawn(move || {
+        aside!({
             for (at, address) in small {
-                let Some(pixels) = fetch_small(&address) else { continue };
+                let Some(pixels) = answer!(fetch_small(&address)) else { continue };
                 let _ = slint::invoke_from_event_loop(move || {
                     if number != SEARCH.get() {
                         return;
@@ -195,10 +201,10 @@ pub fn pick(at: usize) {
     }
     show("");
     let (key, page) = (key(), pagetools::page_now());
-    std::thread::spawn(move || {
-        let kept = keep(&photo, &folder);
+    aside!({
+        let kept = answer!(keep(&photo, &folder));
         if kept.is_ok() && photo.used.starts_with(API) {
-            let _ = ask(&photo.used, &key);
+            let _ = answer!(ask(&photo.used, &key));
         }
         let _ = slint::invoke_from_event_loop(move || {
             BUSY.set(false);
@@ -216,11 +222,10 @@ pub fn pick(at: usize) {
     });
 }
 
-fn keep(photo: &Photo, folder: &std::path::Path) -> Result<(String, Pixels), String> {
-    let mut answer = agent().get(sized(&photo.raw, 2400, 82)).call().map_err(why)?;
-    let mut picture = answer.body_mut().with_config().limit(MOST_PICTURE).reader();
+/// Keeps the bytes of a photo like those of any other picture.
+fn keep_photo(mut bytes: &[u8], folder: &std::path::Path) -> Result<(String, Pixels), String> {
     let failed = |_| "The photo could not be saved".to_string();
-    let kept = media::keep_from("photo.jpg", &mut picture, folder).map_err(failed)?;
+    let kept = media::keep_from("photo.jpg", &mut bytes, folder).map_err(failed)?;
     let path = media::kept_path(folder, &kept.file).ok_or("The photo could not be saved")?;
     match media::read_picture(&path) {
         Some((pixels, _)) => Ok((kept.file, pixels)),
@@ -228,35 +233,82 @@ fn keep(photo: &Photo, folder: &std::path::Path) -> Result<(String, Pixels), Str
     }
 }
 
-fn ask(address: &str, key: &str) -> Result<Value, String> {
-    let mut answer = agent()
-        .get(address)
-        .header("Accept-Version", "v1")
-        .header("Authorization", format!("Client-ID {key}"))
-        .call()
-        .map_err(why)?;
-    let text = answer.body_mut().with_config().limit(MOST_ANSWER).read_to_vec().map_err(why)?;
-    serde_json::from_slice(&text).map_err(|_| "Unsplash answered something unexpected".into())
+fn understand(text: &[u8]) -> Result<Value, String> {
+    serde_json::from_slice(text).map_err(|_| "Unsplash answered something unexpected".into())
 }
 
-fn why(error: ureq::Error) -> String {
-    match error {
-        ureq::Error::StatusCode(401) => "Unsplash does not know this access key".into(),
-        ureq::Error::StatusCode(403 | 429) => {
-            "The key's searches for this hour are used up. Try again later.".into()
-        }
-        ureq::Error::StatusCode(code) => format!("Unsplash answered with error {code}"),
-        _ => "Unsplash cannot be reached".into(),
+fn refusal(status: u16) -> String {
+    match status {
+        401 => "Unsplash does not know this access key".into(),
+        403 | 429 => "The key's searches for this hour are used up. Try again later.".into(),
+        0 => "Unsplash cannot be reached".into(),
+        status => format!("Unsplash answered with error {status}"),
     }
 }
 
-fn fetch_small(address: &str) -> Option<Pixels> {
-    let mut answer = agent().get(address).call().ok()?;
-    let bytes = answer.body_mut().with_config().limit(MOST_ANSWER).read_to_vec().ok()?;
-    let picture = image::load_from_memory(&bytes).ok()?.into_rgba8();
+fn small_picture(bytes: &[u8]) -> Option<Pixels> {
+    let picture = image::load_from_memory(bytes).ok()?.into_rgba8();
     let (w, h) = picture.dimensions();
     Some(Pixels { bytes: picture.into_raw(), w, h })
 }
+
+#[cfg(not(target_family = "wasm"))]
+mod asking {
+    use super::*;
+
+    fn why(error: ureq::Error) -> String {
+        refusal(if let ureq::Error::StatusCode(code) = error { code } else { 0 })
+    }
+
+    pub fn keep(photo: &Photo, folder: &std::path::Path) -> Result<(String, Pixels), String> {
+        let mut answer = agent().get(sized(&photo.raw, 2400, 82)).call().map_err(why)?;
+        let bytes = answer.body_mut().with_config().limit(MOST_PICTURE).read_to_vec().map_err(why)?;
+        keep_photo(&bytes, folder)
+    }
+
+    pub fn ask(address: &str, key: &str) -> Result<Value, String> {
+        let mut answer = agent()
+            .get(address)
+            .header("Accept-Version", "v1")
+            .header("Authorization", format!("Client-ID {key}"))
+            .call()
+            .map_err(why)?;
+        understand(&answer.body_mut().with_config().limit(MOST_ANSWER).read_to_vec().map_err(why)?)
+    }
+
+    pub fn fetch_small(address: &str) -> Option<Pixels> {
+        let mut answer = agent().get(address).call().ok()?;
+        small_picture(&answer.body_mut().with_config().limit(MOST_ANSWER).read_to_vec().ok()?)
+    }
+}
+
+#[cfg(target_family = "wasm")]
+mod asking {
+    use super::*;
+
+    async fn get(address: &str, headers: &[(&str, &str)], most: u64) -> Result<Vec<u8>, String> {
+        match crate::io::fetch(address, headers).await {
+            Some((200..300, bytes)) if bytes.len() as u64 <= most => Ok(bytes),
+            Some((200..300, _)) => Err("This photo is too large".into()),
+            other => Err(refusal(other.map_or(0, |(status, _)| status))),
+        }
+    }
+
+    pub async fn keep(photo: &Photo, folder: &std::path::Path) -> Result<(String, Pixels), String> {
+        keep_photo(&get(&sized(&photo.raw, 2400, 82), &[], MOST_PICTURE).await?, folder)
+    }
+
+    pub async fn ask(address: &str, key: &str) -> Result<Value, String> {
+        let key = format!("Client-ID {key}");
+        understand(&get(address, &[("Accept-Version", "v1"), ("Authorization", &key)], MOST_ANSWER).await?)
+    }
+
+    pub async fn fetch_small(address: &str) -> Option<Pixels> {
+        small_picture(&get(address, &[], MOST_ANSWER).await.ok()?)
+    }
+}
+
+use asking::{ask, fetch_small, keep};
 
 fn sized(raw: &str, width: u32, quality: u32) -> String {
     let and = if raw.contains('?') { '&' } else { '?' };

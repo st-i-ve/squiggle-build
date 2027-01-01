@@ -2,25 +2,17 @@
 //!
 //! Everything here can take a while, so main.rs calls it from threads of its own.
 
-use std::fs;
+use crate::os::OnDisk;
+use crate::os::fs;
 use std::io::{self, Read, Write};
-use std::os::windows::ffi::{OsStrExt, OsStringExt};
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use image::{DynamicImage, ImageDecoder, ImageReader};
 use sha2::{Digest, Sha256};
-use windows::Win32::Foundation::HWND;
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
-use windows::Win32::UI::Controls::Dialogs::{
-    GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR,
-    OFN_PATHMUSTEXIST, OPENFILENAMEW,
-};
-use windows::Win32::UI::Shell::ShellExecuteW;
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SW_SHOWNORMAL};
-use windows::core::{PCWSTR, PWSTR, w};
+
+use crate::dialogs;
+pub use crate::dialogs::{chosen, front_window};
 
 /// Pictures are kept no larger than this in memory: the column at twice its size.
 const MOST_WIDE: u32 = 1640;
@@ -50,49 +42,6 @@ pub struct Kept {
     pub size: u64,
 }
 
-/// The window that a dialog belongs to, as a number, because a handle cannot change threads.
-pub fn front_window() -> usize {
-    // SAFETY: no arguments. The answer can be null, which the dialog accepts.
-    unsafe { GetForegroundWindow() }.0 as usize
-}
-
-/// Windows' own dialog. `None` if it was cancelled.
-pub fn choose(owner: usize, picture: bool) -> Option<PathBuf> {
-    let filter = if picture {
-        w!("Pictures\0*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp\0")
-    } else {
-        w!("All files\0*.*\0")
-    };
-    let mut path = vec![0u16; 32_768];
-    let mut ask = OPENFILENAMEW {
-        lStructSize: size_of::<OPENFILENAMEW>() as u32,
-        hwndOwner: HWND(owner as *mut _),
-        lpstrFilter: filter,
-        lpstrFile: PWSTR(path.as_mut_ptr()),
-        nMaxFile: path.len() as u32,
-        Flags: OFN_EXPLORER
-            | OFN_FILEMUSTEXIST
-            | OFN_PATHMUSTEXIST
-            | OFN_HIDEREADONLY
-            | OFN_NOCHANGEDIR,
-        ..Default::default()
-    };
-    start_com();
-    // SAFETY: every pointer in `ask` stays valid until the call returns, and `w!` adds the
-    // second zero that ends the filter.
-    if !unsafe { GetOpenFileNameW(&mut ask) }.as_bool() {
-        return None;
-    }
-    let end = path.iter().position(|unit| *unit == 0).unwrap_or(path.len());
-    Some(std::ffi::OsString::from_wide(&path[..end]).into())
-}
-
-/// The shell can load extensions that need this. It ends with the thread.
-fn start_com() {
-    // SAFETY: called on a thread of our own that does nothing else.
-    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-}
-
 /// Copies a file into `folder`.
 pub fn keep(from: &Path, folder: &Path) -> io::Result<Kept> {
     let name = from.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -105,7 +54,7 @@ pub fn keep_from(name: &str, source: &mut dyn Read, folder: &Path) -> io::Result
     static COUNT: AtomicU32 = AtomicU32::new(0);
     fs::create_dir_all(folder)?;
     let number = COUNT.fetch_add(1, Ordering::Relaxed);
-    let half = folder.join(format!("new{}-{number}.tmp", std::process::id()));
+    let half = folder.join(format!("new{}-{number}.tmp", crate::os::process_id()));
     let copied = copy_and_hash(source, &half).and_then(|(hash, size)| {
         let ending: String = Path::new(name)
             .extension()
@@ -118,7 +67,7 @@ pub fn keep_from(name: &str, source: &mut dyn Read, folder: &Path) -> io::Result
             .to_lowercase();
         let file = format!("{hash}.{}", if ending.is_empty() { "file" } else { &ending });
         let target = folder.join(&file);
-        if !target.is_file() {
+        if !target.is_a_file() {
             fs::rename(&half, &target)?;
         }
         Ok(Kept { file, name: name.to_string(), size })
@@ -154,9 +103,13 @@ pub fn kept_path(folder: &Path, file: &str) -> Option<PathBuf> {
     plain.then(|| folder.join(file))
 }
 
+pub fn open_picture(path: &Path) -> io::Result<ImageReader<io::BufReader<fs::File>>> {
+    Ok(ImageReader::new(io::BufReader::new(fs::File::open(path)?)))
+}
+
 /// Reads a picture, turned the right way up. Also returns the size it had in its file.
 pub fn read_picture(path: &Path) -> Option<(Pixels, (u32, u32))> {
-    let reader = ImageReader::open(path).ok()?.with_guessed_format().ok()?;
+    let reader = open_picture(path).ok()?.with_guessed_format().ok()?;
     let mut decoder = reader.into_decoder().ok()?;
     let turn = decoder.orientation().ok();
     let mut picture = DynamicImage::from_decoder(decoder).ok()?;
@@ -212,7 +165,7 @@ pub fn to_png(bytes: &[u8]) -> Option<Vec<u8>> {
 /// Opens a web or mail address in the user's own program for it.
 pub fn open_address(url: &str) {
     if let Some(url) = notes_model::address(url) {
-        shell_open(url.encode_utf16().chain([0]).collect());
+        dialogs::open_with_its_program(url.as_ref());
     }
 }
 
@@ -220,26 +173,8 @@ pub fn open_address(url: &str) {
 pub fn open_file(path: &Path) {
     let ending = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
     if OPENS.contains(&ending.as_str()) {
-        shell_open(path.as_os_str().encode_wide().chain([0]).collect());
+        dialogs::open_with_its_program(path.as_os_str());
     } else {
-        let mut place = std::ffi::OsString::from("/select,\"");
-        place.push(path);
-        place.push("\"");
-        let _ = Command::new("explorer.exe").raw_arg(place).spawn();
-    }
-}
-
-fn shell_open(what: Vec<u16>) {
-    start_com();
-    // SAFETY: `what` ends in a zero and outlives the call.
-    unsafe {
-        ShellExecuteW(
-            None,
-            w!("open"),
-            PCWSTR(what.as_ptr()),
-            PCWSTR::null(),
-            PCWSTR::null(),
-            SW_SHOWNORMAL,
-        );
+        dialogs::show_in_folder(path);
     }
 }

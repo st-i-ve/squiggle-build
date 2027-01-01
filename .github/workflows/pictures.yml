@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   take:
-    strategy: { fail-fast: false, matrix: { look: [light, dark, spaces, tasks] } }
+    strategy: { fail-fast: false, matrix: { look: [light, dark, spaces, tasks, account] } }
     runs-on: windows-latest
     timeout-minutes: 14
     defaults: { run: { shell: bash, working-directory: slint } }
@@ -20,6 +20,7 @@ jobs:
           FROM=${GITHUB_REF_NAME#pics/}
           mkdir -p target/release ../out/slint
           git fetch -q --depth 1 origin $FROM && git show FETCH_HEAD:builds/slint/notes-speedtest-slint.exe > target/release/notes-speedtest-slint.exe
+          git show FETCH_HEAD:builds/slint/notes-server.exe > target/release/notes-server.exe
           git log -1 --format=%s FETCH_HEAD > ../out/slint/from-${{ matrix.look }}.txt
           for f in $(git ls-tree --name-only FETCH_HEAD builds/slint/ | grep dll$); do git show FETCH_HEAD:$f > target/release/$(basename $f); done
       - shell: pwsh

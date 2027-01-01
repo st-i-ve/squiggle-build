@@ -1,14 +1,17 @@
 //! Syncing for the notes app: see DESIGN.md. No screen code and nothing of one system only.
 
+#[cfg_attr(target_family = "wasm", path = "browser.rs")]
 pub mod client;
 pub mod engine;
 pub mod files;
 pub mod folder;
+pub mod handshake;
 mod keyed;
 pub mod merge;
 mod order;
 pub mod plain;
 pub mod proto;
+mod remote;
 pub mod text;
 
 pub use notes_model::library::{is_uid, new_uid};

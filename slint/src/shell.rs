@@ -92,7 +92,9 @@ impl Shell {
             place: None,
         };
         // Another workspace starts with one empty page: see the end of this.
-        if shell.library.pages().is_empty() && crate::spaces::here() == notes_model::spaces::HOME {
+        // Nor are they for somebody whose server is empty.
+        let joined = shell.folder().is_some_and(|folder| crate::sync::is_joined(&folder));
+        if shell.library.pages().is_empty() && !joined && crate::spaces::here() == notes_model::spaces::HOME {
             shell.first_pages(found.old_page.unwrap_or(embedded));
         }
         let last = shell.library.current;

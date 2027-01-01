@@ -5,11 +5,14 @@ pub mod draw;
 mod gear;
 mod tiles;
 
+use crate::os::OnDisk;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::os::Instant;
 
 use notes_model::canvas::nodes::{self, Spot};
 use notes_model::canvas::path::text_area;
@@ -130,7 +133,7 @@ pub fn connect(app: &App) {
             None
         });
         if let Some(url) = url.flatten() {
-            std::thread::spawn(move || media::open_address(&url));
+            crate::os::thread::spawn(move || media::open_address(&url));
         }
     });
     ui.on_wheel(|dx, dy, x, y, control, shift| {
@@ -188,8 +191,9 @@ pub fn connect(app: &App) {
         });
     });
     ui.on_add_picture(|| {
-        let owner = media::front_window();
-        add_pictures(move || media::choose(owner, true).map(|path| vec![Source::File(path)]));
+        media::chosen(true, |path| {
+            let _ = slint::invoke_from_event_loop(|| add_pictures(|| Some(vec![Source::File(path)])));
+        });
     });
     ui.on_cut_copy_paste(|name| match name.as_str() {
         "paste" => paste(),
@@ -456,7 +460,7 @@ fn paste() {
             });
         }
         Some(Clip::Files(paths)) => add_pictures(move || {
-            Some(paths.into_iter().filter(|path| path.is_file()).map(Source::File).collect())
+            Some(paths.into_iter().filter(|path| path.is_a_file()).map(Source::File).collect())
         }),
         Some(Clip::Picture(bytes)) => add_pictures(move || Some(vec![Source::Picture(bytes)])),
         Some(Clip::Html(_, text) | Clip::Text(text)) => {
@@ -472,7 +476,7 @@ fn add_pictures(find: impl FnOnce() -> Option<Vec<Source>> + Send + 'static) {
     let Some(folder) = crate::files() else {
         return crate::say("This session saves nothing, so it cannot keep files");
     };
-    std::thread::spawn(move || {
+    crate::os::thread::spawn(move || {
         for source in find().unwrap_or_default() {
             let kept = crate::keep_source(&source, &folder);
             let kept = kept.map(|(kept, read)| {
@@ -499,7 +503,7 @@ fn load_picture(file: String) {
     // The shell is busy when this is asked for.
     Timer::single_shot(Duration::ZERO, move || {
         let path = crate::files().and_then(|folder| media::kept_path(&folder, &file));
-        std::thread::spawn(move || {
+        crate::os::thread::spawn(move || {
             let read = path.and_then(|path| media::read_picture(&path));
             let picture = read.and_then(|(pixels, _)| Picture::new(pixels.bytes, pixels.w, pixels.h));
             let Some(picture) = picture.map(Arc::new) else { return };

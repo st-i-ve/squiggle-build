@@ -27,6 +27,7 @@ mod markdown;
 pub mod meta;
 pub mod notes;
 mod math;
+pub mod os;
 pub mod outline;
 pub mod place;
 pub mod settings;

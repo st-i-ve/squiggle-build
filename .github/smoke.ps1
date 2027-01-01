@@ -264,5 +264,61 @@ if (-not $part -or $part -eq 'spaces') {
   Send '^,'; Start-Sleep 1; Click 160 558; Start-Sleep 1; Shot 'about'
   [void]$p.CloseMainWindow(); if (-not $p.WaitForExit(6000)) { $p.Kill() }
 }
+# One account on a server of its own: made with the code, used by a second PC, and its password changed.
+if (-not $part -or $part -eq 'account') {
+  $server = "$PWD\target\release\notes-server.exe"; $data = "$env:TEMP\notes-data"
+  Remove-Item $data -Recurse -Force -EA SilentlyContinue
+  $code = (& $server --data $data account code 2>$null | Out-String).Trim(); $log += "code: $($code -match '^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$')"
+  $serving = Start-Process $server -ArgumentList '--data', $data, 'serve', '--listen', '127.0.0.1:8484' -PassThru -WindowStyle Hidden; Start-Sleep 2
+  function Fresh { Remove-Item $home_ -Recurse -Force -EA SilentlyContinue; Open }
+  function Open {
+    $script:p = Start-Process $exe -ArgumentList '--renderer', 'skia-software' -PassThru; Start-Sleep 2; $script:p.Refresh()
+    [void][Win]::ShowWindow($script:p.MainWindowHandle, 3); Start-Sleep 4; [void][Win]::SetForegroundWindow($script:p.MainWindowHandle)
+  }
+  function Close { if ($script:p.HasExited) { $script:log += 'account CRASHED' } else { [void]$script:p.CloseMainWindow(); if (-not $script:p.WaitForExit(8000)) { $script:p.Kill(); $script:log += 'account did not close' } } }
+  function Account { Get-Content "$home_\account.json" -Raw -EA SilentlyContinue | ConvertFrom-Json }
+  function Pages { @(Get-ChildItem "$home_\pages" -File -EA SilentlyContinue).Count }
+  # The first PC. The link is found with the Tab key: name, password, eye, button, link.
+  Fresh; Shot 'account-first'
+  Send '{TAB}{TAB}{TAB}{TAB}{ENTER}'; Start-Sleep 1; Shot 'account-log-in'
+  Send '127.0.0.1:8484{ENTER}'; Send 'robin@example.com{ENTER}'; Send 'maple-river-9{ENTER}'; Start-Sleep 2; Shot 'account-code'
+  Send "$code{ENTER}"; Send '{TAB}{ENTER}'; Start-Sleep 8; Shot 'account-in'
+  $log += "first PC: email $((Account).email), name $((Account).name), connected $(Test-Path "$home_\sync\server.json"), pages $(Pages)"
+  Send '^n'; Start-Sleep 1; Send 'Written on the first{ENTER}'; Send 'KEEPTHIS'; Start-Sleep 12
+  Send '^,'; Start-Sleep 1; Click 160 156; Start-Sleep 1; Shot 'account-settings'; Close
+  # The second PC: a wrong password first.
+  Fresh; Send '{TAB}{TAB}{TAB}{TAB}{ENTER}'; Start-Sleep 1
+  Send '127.0.0.1:8484{ENTER}'; Send 'robin@example.com{ENTER}'; Send 'not-this-one{ENTER}'; Start-Sleep 4; Shot 'account-wrong'
+  $log += "a wrong password makes no account: $(-not (Test-Path "$home_\account.json"))"
+  Send '^a'; Send 'maple-river-9{ENTER}'; Start-Sleep 10; Shot 'account-second'
+  $log += "second PC: email $((Account).email), pages $(Pages), has what the first wrote: $([bool](Get-ChildItem "$home_\pages" | Select-String 'KEEPTHIS' -List))"
+  Close; Open; Shot 'account-locked'; Send 'maple-river-9{ENTER}'; Start-Sleep 4; Shot 'account-again'; Close
+  # The Sync dialog of a PC that has notes and an account of its own.
+  Fresh; Send 'Robin{ENTER}'; Send 'maple-river-9{ENTER}'; Start-Sleep 5; Send '^,'; Start-Sleep 1; Click 160 156; Start-Sleep 1; Shot 'account-alone'
+  Click 868 384; Start-Sleep 1; Shot 'account-dialog'; Send '127.0.0.1:8484{ENTER}'; Send 'robin@example.com{ENTER}'; Send 'maple-river-9{ENTER}'; Start-Sleep 6; Shot 'account-joined'
+  $log += "joined in the dialog: email $((Account).email), connected $(Test-Path "$home_\sync\server.json")"; Close
+  # A PC that is connected with a token, as they all were before there were accounts. Another server, without an account.
+  $other = "$env:TEMP\notes-other"; $token = (& $server --data $other token add Laptop 2>$null | Out-String).Trim()
+  $second = Start-Process $server -ArgumentList '--data', $other, 'serve', '--listen', '127.0.0.1:8485' -PassThru -WindowStyle Hidden; Start-Sleep 2
+  Fresh; Send 'Robin{ENTER}'; Send 'maple-river-9{ENTER}'; Start-Sleep 5; Close
+  New-Item -ItemType Directory "$home_\sync" -Force | Out-Null; [IO.File]::WriteAllText("$home_\sync\server.json", "{`"address`":`"127.0.0.1:8485`",`"token`":`"$token`"}")
+  Open; Send 'maple-river-9{ENTER}'; Start-Sleep 6; Send '^,'; Start-Sleep 1; Click 160 156; Start-Sleep 1; Shot 'account-offer'
+  Click 868 384; Start-Sleep 1; Click 770 380; Send 'robin@example.com'; Click 770 424; Send 'not-this-one'; Start-Sleep -Milliseconds 300; Shot 'account-typed'; Click 890 472; Start-Sleep 4; Shot 'account-share-wrong'
+  $log += "a wrong password shares nothing: $((& $server --data $other account show | Out-String).Trim())"
+  Click 770 424; Send '^a'; Send 'maple-river-9'; Start-Sleep -Milliseconds 300; Click 890 472; Start-Sleep 5; Shot 'account-shared'
+  $log += "shared: $((& $server --data $other account show | Out-String).Trim()), here $((Account).email)"
+  # Another password, here and on the server.
+  Click 900 290; Start-Sleep -Milliseconds 700; Click 770 286; Send 'maple-river-9'; Click 770 330; Send 'birch-lake-42'; Click 770 374; Send 'birch-lake-42'; Start-Sleep -Milliseconds 300; Click 890 422; Start-Sleep 5; Shot 'account-changed'; $hash = (Account).password
+  # And not at all while the server is away.
+  Stop-Process $second; Start-Sleep 1; Click 900 290; Start-Sleep -Milliseconds 700; Click 770 286; Send 'birch-lake-42'; Click 770 330; Send 'third-word-7'; Click 770 374; Send 'third-word-7'; Start-Sleep -Milliseconds 300; Click 890 422; Start-Sleep 14; Shot 'account-away'
+  $log += "without the server the password stays: $($hash -eq (Account).password)"; Close
+  $second = Start-Process $server -ArgumentList '--data', $other, 'serve', '--listen', '127.0.0.1:8485' -PassThru -WindowStyle Hidden; Start-Sleep 2
+  foreach ($word in 'maple-river-9', 'birch-lake-42') {
+    Fresh; Send '{TAB}{TAB}{TAB}{TAB}{ENTER}'; Start-Sleep 1; Send '127.0.0.1:8485{ENTER}'; Send 'robin@example.com{ENTER}'; Send "$word{ENTER}"; Start-Sleep 10; Shot "account-with-$word"
+    $log += "a new PC with ${word}: let in $(Test-Path "$home_\account.json"), name $((Account).name), pages $(Pages)"; Close
+  }
+  Stop-Process $second
+  Stop-Process $serving; $log += "devices: $((& $server --data $data token list | Out-String).Trim() -replace '\s*\n', '; ')"
+}
 # Without a line there would be no file.
 $log += 'done'; $log | Set-Content "$out\smoke.log"; $log

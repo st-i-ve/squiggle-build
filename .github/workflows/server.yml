@@ -1,0 +1,42 @@
+# Only the sync server, for Linux on Intel and on ARM. Results go to the branch log/server-<name>.
+name: server
+on:
+  push:
+    branches: ["server/**"]
+permissions:
+  contents: write
+jobs:
+  server:
+    strategy: { fail-fast: false, matrix: { include: [ { os: ubuntu-latest, target: x86_64-unknown-linux-musl }, { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl } ] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -yq musl-tools > /dev/null; rustup update stable --no-self-update && rustup default stable && rustup target add ${{ matrix.target }}
+      - run: mkdir -p out && cd sync && set -o pipefail && cargo build --release -p notes-server -p notes-sync --bin notes-server --example account --target ${{ matrix.target }} 2>&1 | tee ../out/build-${{ matrix.target }}.log
+      - if: always()
+        run: cp sync/target/${{ matrix.target }}/release/notes-server out/notes-server-${{ matrix.target }} && cp sync/target/${{ matrix.target }}/release/examples/account out/account-${{ matrix.target }} || true
+      # The setup, on a machine with a real systemd.
+      - if: always()
+        run: |
+          set -eo pipefail
+          mkdir /tmp/setup && cp sync/install.sh /tmp/setup/ && cp out/notes-server-${{ matrix.target }} /tmp/setup/notes-server
+          { sudo bash /tmp/setup/install.sh 127.0.0.1:8484; curl -fsS http://127.0.0.1:8484/health; echo; systemctl is-active notes-server; sudo stat -c '%U %a %n' /var/lib/notes
+            if sudo bash /tmp/setup/install.sh 127.0.0.1:8484; then echo "WRONG: a second setup went through"; exit 1; fi; echo "setup ok"; } > out/setup-${{ matrix.target }}.log 2>&1 || { cat out/setup-${{ matrix.target }}.log; exit 1; }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "server-${{ matrix.target }}", path: out }
+  publish:
+    needs: server
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: /tmp/out, merge-multiple: true }
+      - run: |
+          git config user.name build; git config user.email build@localhost
+          git checkout -qf --orphan logs; git rm -rfq .
+          cp /tmp/out/* .; sha256sum notes-server-* > STATUS; echo "commit ${{ github.sha }}" >> STATUS
+          git add STATUS $(cd /tmp/out && ls); git commit -qm "Server ${{ github.sha }}"
+          git push -qf origin HEAD:refs/heads/log/server-${GITHUB_REF_NAME#server/}

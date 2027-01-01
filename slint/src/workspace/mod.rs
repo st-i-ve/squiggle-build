@@ -14,9 +14,10 @@ pub mod tabs;
 
 use std::path::PathBuf;
 use std::sync::mpsc::{Sender, channel};
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 
 use crate::ui::App;
+use crate::os::{Line, line};
 use crate::{act, with_app, with_shell};
 
 /// Returns false if the command is not one of ours.
@@ -68,41 +69,35 @@ pub fn settle() {
 }
 
 fn hand_over(job: Job) {
-    static WRITER: OnceLock<Mutex<Sender<Job>>> = OnceLock::new();
+    static WRITER: OnceLock<Line<Job>> = OnceLock::new();
     let writer = WRITER.get_or_init(|| {
-        let (jobs, work) = channel::<Job>();
-        std::thread::spawn(move || {
-            while let Ok(first) = work.recv() {
-                // While a name is typed each letter asks for a new file. Only the last one counts.
-                let mut newest: Vec<(PathBuf, String)> = Vec::new();
-                let mut waiting = Vec::new();
-                for job in std::iter::once(first).chain(work.try_iter()) {
-                    match job {
-                        Job::Write(path, text) => {
-                            newest.retain(|(old, _)| *old != path);
-                            newest.push((path, text));
-                        }
-                        Job::Tell(who) => waiting.push(who),
+        line(|all| {
+            // While a name is typed each letter asks for a new file. Only the last one counts.
+            let mut newest: Vec<(PathBuf, String)> = Vec::new();
+            let mut waiting = Vec::new();
+            for job in all {
+                match job {
+                    Job::Write(path, text) => {
+                        newest.retain(|(old, _)| *old != path);
+                        newest.push((path, text));
                     }
-                }
-                for (path, text) in newest {
-                    if let Err(error) = crate::store::write(&path, &text) {
-                        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                        let _ = slint::invoke_from_event_loop(move || {
-                            say(&format!("{name} could not be saved: {error}"));
-                        });
-                    }
-                }
-                for who in waiting {
-                    let _ = who.send(());
+                    Job::Tell(who) => waiting.push(who),
                 }
             }
-        });
-        Mutex::new(jobs)
+            for (path, text) in newest {
+                if let Err(error) = crate::store::write(&path, &text) {
+                    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        say(&format!("{name} could not be saved: {error}"));
+                    });
+                }
+            }
+            for who in waiting {
+                let _ = who.send(());
+            }
+        })
     });
-    if let Ok(jobs) = writer.lock() {
-        let _ = jobs.send(job);
-    }
+    writer.send(job);
 }
 
 /// A short message at the bottom of the window.

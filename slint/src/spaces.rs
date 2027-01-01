@@ -9,14 +9,15 @@
 //! In the first folder, for all of them: `spaces.json`, `pictures\`, `account.json` and
 //! `settings.json`.
 
+use crate::os::OnDisk;
 use std::cell::{Cell, RefCell};
-use std::fs;
+use crate::os::fs;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::OnceLock;
 use std::sync::mpsc::channel;
-use std::thread;
+use crate::os::thread;
 use std::time::Duration;
 
 use notes_model::library::{Library, new_uid};
@@ -24,7 +25,6 @@ use notes_model::spaces::{HOME, Space, Spaces, is_id, letter};
 use serde_json::{Value, json};
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Image, PhysicalPosition, PhysicalSize, Timer};
-use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 
 use crate::ui::{Account, App, SpaceItem, SpacesUi};
 use crate::{login, media, save_and_wait, say, store, to_image, welcome, with_app, workspace};
@@ -58,9 +58,8 @@ thread_local! {
 
 /// The program's own folder, which is also the first workspace.
 pub fn home() -> io::Result<PathBuf> {
-    let base = std::env::var_os("APPDATA")
-        .ok_or_else(|| io::Error::other("Windows gave no folder for app data"))?;
-    Ok(Path::new(&base).join("notes-speedtest-slint"))
+    let base = crate::os::app_data().map_err(io::Error::other)?;
+    Ok(base.join("notes-speedtest-slint"))
 }
 
 /// `None` for anything that is not the id of a workspace.
@@ -97,7 +96,7 @@ fn load() -> Spaces {
     };
     // A list that was lost must not hide notes that are still there.
     if let Ok(entries) = fs::read_dir(home.join(FOLDERS)) {
-        let folders = entries.flatten().filter(|entry| entry.path().is_dir());
+        let folders = entries.flatten().filter(|entry| entry.path().is_a_folder());
         spaces.adopt(folders.map(|entry| entry.file_name().to_string_lossy().into_owned()).collect());
     }
     spaces
@@ -133,12 +132,10 @@ pub struct Handed {
 
 /// Reads what the other window wrote. It comes through a pipe, which no other program can read.
 pub fn receive() -> Handed {
-    let mut line = String::new();
-    let _ = BufReader::new(io::stdin()).read_line(&mut line);
-    let json: Value = serde_json::from_str(&line).unwrap_or_default();
+    let json: Value = serde_json::from_str(&crate::win::handed()).unwrap_or_default();
     let numbers: Vec<i32> =
         json["place"].as_array().into_iter().flatten().filter_map(|n| n.as_i64().map(|n| n as i32)).collect();
-    AWAITED.set(true);
+    AWAITED.set(!crate::win::in_browser());
     LARGE.set(json["large"] == true);
     Handed {
         unlocked: json["unlocked"].as_str().map(String::from),
@@ -156,6 +153,9 @@ impl Handed {
 
     /// Puts the window where the other one is.
     pub fn place(&self, app: &App) {
+        if crate::win::in_browser() {
+            return;
+        }
         let window = app.window();
         if let Some([x, y, w, h]) = self.place {
             window.set_position(PhysicalPosition::new(x, y));
@@ -165,6 +165,13 @@ impl Handed {
     }
 }
 
+/// How many workspaces there are beside this one, the removed ones too.
+#[cfg(target_family = "wasm")]
+pub fn others() -> usize {
+    let spaces = load();
+    spaces.shown().chain(spaces.removed()).filter(|space| space.id != here()).count()
+}
+
 /// Opens the notes of the workspace `asked` for, or of the one that was open last.
 pub fn open(asked: Option<&str>) -> store::Found {
     let failed = |message: String| store::Found { message: Some(format!("Not saving: {message}")), ..Default::default() };
@@ -172,7 +179,7 @@ pub fn open(asked: Option<&str>) -> store::Found {
     let mut id = asked.unwrap_or(spaces.current()).to_string();
     let mut lost = None;
     // An empty folder in place of one that is gone would look as if the notes were deleted.
-    let there = |id: &str| id == HOME || (spaces.get(id).is_some() && folder(id).is_some_and(|dir| dir.is_dir()));
+    let there = |id: &str| id == HOME || (spaces.get(id).is_some() && folder(id).is_some_and(|dir| dir.is_a_folder()));
     if !there(&id) {
         if asked.is_some() {
             return failed("the folder of this workspace is gone".into());
@@ -181,7 +188,7 @@ pub fn open(asked: Option<&str>) -> store::Found {
         lost = Some(format!("The folder of the workspace \"{name}\" is gone, so this is the first one"));
         id = HOME.into();
     }
-    let Some(dir) = folder(&id) else { return failed("Windows gave no folder for app data".into()) };
+    let Some(dir) = folder(&id) else { return failed(home().map_or_else(|error| error.to_string(), |_| "there is no such workspace".into())) };
     let _ = HERE.set(id);
     let mut found = store::open(dir);
     if found.message.is_none() {
@@ -255,6 +262,9 @@ fn go(id: &str) {
     let Some(handed) = handed else { return };
     OPENING.set(true);
     let (id, name) = (id.to_string(), space.name.clone());
+    if crate::win::in_browser() {
+        return crate::win::open_space(&id, &handed.to_string());
+    }
     thread::spawn(move || {
         let result = start(&id, &handed.to_string());
         let _ = slint::invoke_from_event_loop(move || arrived(&name, result));
@@ -264,7 +274,7 @@ fn go(id: &str) {
 /// The same workspace in a new process, which waits until this one has ended.
 pub fn again(exe: &Path) -> io::Result<Command> {
     let mut command = Command::new(exe);
-    command.args(["--after", &std::process::id().to_string()]);
+    command.args(["--after", &crate::os::process_id().to_string()]);
     if let Some(id) = HERE.get() {
         command.args(["--space", id]);
     }
@@ -283,8 +293,7 @@ fn start(id: &str, handed: &str) -> Result<(), String> {
     }
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut child = command.spawn().map_err(|error| error.to_string())?;
-    // SAFETY: a plain call with a number. If it fails, the new window opens behind this one.
-    let _ = unsafe { AllowSetForegroundWindow(child.id()) };
+    crate::win::let_to_front(child.id());
     let answer = talk(&mut child, handed);
     if answer.is_err() {
         // It has shown nothing yet, or it hangs.
@@ -369,12 +378,13 @@ pub fn ask_delete(id: &str) {
     let spaces = load();
     let Some(space) = spaces.get(id).filter(|space| space.removed && id != here()) else { return };
     let text = format!(
-        "{} and all pictures and files in it will be deleted from this PC. This cannot be undone.",
+        "{} and all pictures and files in it will be deleted from {}. This cannot be undone.",
         match pages(id) {
             Some(1) => "Its page".to_string(),
             Some(count) => format!("Its {count} pages"),
             None => "Everything in it".to_string(),
-        }
+        },
+        crate::os::here("this PC", "this browser"),
     );
     ASKED.set(Some(id.to_string()));
     with_app(|app| {
@@ -410,7 +420,7 @@ fn delete(id: &str) -> Result<(), String> {
     let space = spaces.get(id).filter(|space| space.removed && id != HOME && id != here());
     let space = space.ok_or("it is not among the removed ones")?;
     let dir = folder(id).ok_or("its folder is unknown")?;
-    if dir.is_dir() {
+    if dir.is_a_folder() {
         if store::is_open(&dir) {
             return Err("it is open in another window".into());
         }
@@ -449,9 +459,7 @@ fn drop_picture(file: &str) {
 
 /// Asks for a picture: for the user, or for the workspace of this window.
 pub fn choose_picture(person: bool) {
-    let owner = media::front_window();
-    thread::spawn(move || {
-        let Some(from) = media::choose(owner, true) else { return };
+    media::chosen(true, move |from| {
         let kept = keep_picture(&from);
         let _ = slint::invoke_from_event_loop(move || match kept {
             Ok(file) => set_picture(person, &file),

@@ -8,6 +8,7 @@ use std::time::Duration;
 use clap::{Parser, Subcommand};
 use notes_server::http;
 use notes_server::store::{Limits, Store};
+use notes_server::web::Site;
 
 #[derive(Parser)]
 #[command(name = "notes-server", version, about = "Keeps your notes in step between your own devices")]
@@ -29,6 +30,9 @@ enum Command {
         /// Also listen on an address that is not private
         #[arg(long)]
         allow_public: bool,
+        /// The folder with the app for the browser, if it is to be had here
+        #[arg(long)]
+        web: Option<PathBuf>,
         /// Largest page
         #[arg(long, default_value_t = 8)]
         max_page_mb: u64,
@@ -44,8 +48,23 @@ enum Command {
         #[command(subcommand)]
         command: TokenCommand,
     },
+    /// The email and the password that new devices log in with. The server never has the password
+    Account {
+        #[command(subcommand)]
+        command: AccountCommand,
+    },
     /// Copy everything into a new folder, also while the server runs
     Backup { to: PathBuf },
+}
+
+#[derive(Subcommand)]
+enum AccountCommand {
+    /// Shows a code for making the account in the app
+    Code,
+    /// The email
+    Show,
+    /// For a forgotten password. The notes and the connected devices stay; make the account again
+    Remove,
 }
 
 #[derive(Subcommand)]
@@ -79,25 +98,50 @@ fn run(args: Args) -> Result<(), String> {
     const MB: u64 = 1024 * 1024;
     let open = |limits| Store::open(&args.data, limits).map_err(|error| error.to_string());
     match args.command {
-        Command::Serve { listen, allow_public, max_page_mb, max_file_mb, max_files_gb } => {
+        Command::Serve { listen, allow_public, web, max_page_mb, max_file_mb, max_files_gb } => {
             http::check_address(listen, allow_public)?;
             let limits = Limits {
                 page: max_page_mb.saturating_mul(MB),
                 file: max_file_mb.saturating_mul(MB),
                 files: max_files_gb.saturating_mul(1024 * MB),
             };
-            serve(listen, open(limits)?, open(limits)?)
+            let site = match &web {
+                Some(folder) => Site::read(folder).map_err(|error| format!("{}: {error}", folder.display()))?,
+                None => Site::default(),
+            };
+            serve(listen, open(limits)?, open(limits)?, site)
         }
         Command::Token { command } => {
             let store = open(Limits::default())?;
             token(&store, command)
         }
+        Command::Account { command } => account(&open(Limits::default())?, command),
         Command::Backup { to } => {
             open(Limits::default())?.backup(&to).map_err(|error| error.to_string())?;
             println!("Copied everything to {}", to.display());
             Ok(())
         }
     }
+}
+
+fn account(store: &Store, command: AccountCommand) -> Result<(), String> {
+    let known = store.account_email().map_err(|error| error.to_string())?;
+    match (command, known) {
+        (AccountCommand::Code, Some(email)) => {
+            return Err(format!("There is an account already: {email}. To start over, remove it first"));
+        }
+        (AccountCommand::Code, None) => {
+            println!("{}", store.new_code().map_err(|error| error.to_string())?);
+            eprintln!("Type this into Squiggle to make your account. It is good for one day.");
+        }
+        (AccountCommand::Show, Some(email)) => println!("{email}"),
+        (AccountCommand::Show, None) => println!("There is no account yet"),
+        (AccountCommand::Remove, _) => {
+            store.remove_account().map_err(|error| error.to_string())?;
+            println!("The account is gone. The notes and the connected devices stay");
+        }
+    }
+    Ok(())
 }
 
 fn token(store: &Store, command: TokenCommand) -> Result<(), String> {
@@ -156,7 +200,7 @@ fn write_secret(path: &Path, text: &str) -> std::io::Result<()> {
 
 /// `upkeep` is a second connection to the same data, so that cleaning up holds nobody up.
 #[tokio::main]
-async fn serve(listen: SocketAddr, store: Store, mut upkeep: Store) -> Result<(), String> {
+async fn serve(listen: SocketAddr, store: Store, mut upkeep: Store, site: Site) -> Result<(), String> {
     let listener = tokio::net::TcpListener::bind(listen)
         .await
         .map_err(|error| format!("{listen} cannot be used: {error}"))?;
@@ -176,7 +220,7 @@ async fn serve(listen: SocketAddr, store: Store, mut upkeep: Store) -> Result<()
         }
     });
     println!("Listening on {listen}");
-    http::serve(listener, store, stopped()).await.map_err(|error| error.to_string())
+    http::serve(listener, store, site, stopped()).await.map_err(|error| error.to_string())
 }
 
 async fn stopped() {

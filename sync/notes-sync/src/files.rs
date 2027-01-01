@@ -1,7 +1,8 @@
 //! Attachments. Their name is the SHA-256 of their content and their old ending, so the same file
 //! has the same name everywhere and never changes.
 
-use std::fs::{self, File};
+use notes_model::os::OnDisk;
+use notes_model::os::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::Path;
 
@@ -138,7 +139,7 @@ fn lasting(name: &str, folder: &Path) -> Option<String> {
     let old = folder.join(name);
     let new = name_of(&old).ok()?;
     let to = folder.join(&new);
-    if !to.exists() {
+    if !to.on_disk() {
         let part = to.with_extension("sync-tmp");
         fs::copy(&old, &part).ok()?;
         fs::rename(&part, &to).ok()?;
