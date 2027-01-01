@@ -29,6 +29,7 @@ pub trait Live {
     /// The file of a page that is not open has changed.
     fn written(&mut self, _page: &str) {}
     fn arrived(&mut self, names: &[String]);
+    fn progress(&mut self, _done: usize, _of: usize) {}
 }
 
 pub struct Folder<L> {
@@ -226,5 +227,9 @@ impl<L: Live> Host for Folder<L> {
 
     fn arrived(&mut self, names: &[String]) {
         self.live.arrived(names);
+    }
+
+    fn progress(&mut self, done: usize, of: usize) {
+        self.live.progress(done, of);
     }
 }
