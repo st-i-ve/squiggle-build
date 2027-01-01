@@ -136,7 +136,7 @@ fn write(report: &Value) {
         let text = serde_json::to_string_pretty(report).unwrap_or_default();
         if win::in_browser() {
             win::report(&text);
-        } else if std::fs::write(out, text).is_err() {
+        } else if crate::os::fs::write(out, text).is_err() {
             std::process::exit(1);
         }
     }

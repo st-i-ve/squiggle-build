@@ -21,6 +21,7 @@ mod page;
 mod word;
 pub mod zip;
 
+use crate::os::OnDisk;
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::Path;
@@ -106,7 +107,7 @@ impl Kind {
 /// be read.
 pub fn guess(path: &Path) -> Option<Kind> {
     let low = path.to_string_lossy().to_lowercase();
-    if !path.is_dir() {
+    if !path.is_a_folder() {
         match split_ending(&low).1.as_str() {
             "md" | "markdown" => return Some(Kind::Markdown),
             "html" | "htm" => return Some(Kind::Html),
@@ -116,10 +117,10 @@ pub fn guess(path: &Path) -> Option<Kind> {
             _ => return None,
         }
     }
-    let archive = if path.is_dir() {
+    let archive = if path.is_a_folder() {
         Archive::on_disk(path).ok()?
     } else {
-        Archive::open(Box::new(std::io::BufReader::new(std::fs::File::open(path).ok()?))).ok()?
+        Archive::open(Box::new(std::io::BufReader::new(crate::os::fs::File::open(path).ok()?))).ok()?
     };
     guess_from(archive.entries().iter().map(|entry| entry.path.as_str()))
 }
@@ -701,8 +702,8 @@ impl Export {
     pub fn open_path(kind: Kind, path: &Path) -> Result<Export, String> {
         let low = path.to_string_lossy().to_lowercase();
         let zips = [".zip", ".bear2bk", ".textpack"];
-        let mut archive = if !path.is_dir() && zips.iter().any(|ending| low.ends_with(ending)) {
-            let file = std::fs::File::open(path);
+        let mut archive = if !path.is_a_folder() && zips.iter().any(|ending| low.ends_with(ending)) {
+            let file = crate::os::fs::File::open(path);
             let file = file.map_err(|error| format!("The file cannot be opened: {error}"))?;
             Archive::open(Box::new(std::io::BufReader::new(file)))?
         } else {

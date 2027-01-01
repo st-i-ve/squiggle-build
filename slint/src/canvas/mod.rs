@@ -5,6 +5,7 @@ pub mod draw;
 mod gear;
 mod tiles;
 
+use crate::os::OnDisk;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -458,7 +459,7 @@ fn paste() {
             });
         }
         Some(Clip::Files(paths)) => add_pictures(move || {
-            Some(paths.into_iter().filter(|path| path.is_file()).map(Source::File).collect())
+            Some(paths.into_iter().filter(|path| path.is_a_file()).map(Source::File).collect())
         }),
         Some(Clip::Picture(bytes)) => add_pictures(move || Some(vec![Source::Picture(bytes)])),
         Some(Clip::Html(_, text) | Clip::Text(text)) => {

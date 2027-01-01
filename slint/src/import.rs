@@ -5,7 +5,7 @@
 //! goes wrong before the end, those are removed again.
 
 use std::collections::{HashMap, HashSet};
-use std::fs;
+use crate::os::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -45,7 +45,7 @@ fn utc_offset() -> i64 {
 
 /// Width and height the right way up. `None`: not a picture that this app can show.
 fn picture_size(path: &Path) -> Option<(u32, u32)> {
-    let mut decoder = ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
+    let mut decoder = crate::media::open_picture(path).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
     let (w, h) = decoder.dimensions();
     let turned = decoder.orientation().is_ok_and(|turn| {
         use image::metadata::Orientation::{Rotate90, Rotate90FlipH, Rotate270, Rotate270FlipH};

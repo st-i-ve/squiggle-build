@@ -8,8 +8,12 @@ use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(target_family = "wasm")]
+use std::sync::mpsc::TryRecvError;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
+#[cfg(not(target_family = "wasm"))]
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use crate::os::Instant;
@@ -18,6 +22,7 @@ use notes_sync::client::{Client, Fail};
 use notes_sync::engine::{Engine, Incoming, Outcome, Report};
 use notes_sync::folder::{Folder, Live, OpenPages, meta_value, page_file, page_value};
 use notes_sync::merge::{is_gone, rebase};
+use notes_sync::proto::Hello;
 use notes_sync::{Key, Kind, files};
 use serde_json::{Map, Value, json};
 use slint::{ComponentHandle, ModelRc};
@@ -28,6 +33,25 @@ use crate::ui::{App, Host, PastVersion, SyncState, SyncUi};
 
 /// Inside the notes folder: what the engine remembers, and the address and token.
 const OWN: &str = "sync";
+
+/// Talking to the server takes a while. On Windows that happens on a thread of its own. In a
+/// browser it waits for the answer in between.
+#[cfg(not(target_family = "wasm"))]
+macro_rules! aside {
+    ($work:block) => { drop(crate::os::thread::spawn(move || $work)) };
+}
+#[cfg(target_family = "wasm")]
+macro_rules! aside {
+    ($work:block) => { wasm_bindgen_futures::spawn_local(async move $work) };
+}
+#[cfg(not(target_family = "wasm"))]
+macro_rules! answer {
+    ($asked:expr) => { $asked };
+}
+#[cfg(target_family = "wasm")]
+macro_rules! answer {
+    ($asked:expr) => { $asked.await };
+}
 const PAUSE: u64 = 5;
 /// Fewer things than this are over before anybody could read how many they are.
 const WORTH_COUNTING: usize = 40;
@@ -36,6 +60,7 @@ const COUNT_EVERY: Duration = Duration::from_millis(200);
 const TURNS: Duration = Duration::from_millis(900);
 
 /// Only one thread syncs, also while an old one is still ending.
+#[cfg(not(target_family = "wasm"))]
 static TURN: Mutex<()> = Mutex::new(());
 
 thread_local! {
@@ -59,7 +84,7 @@ fn server_file(folder: &Path) -> PathBuf {
 }
 
 fn read_server(folder: &Path) -> Option<Server> {
-    let json: Value = serde_json::from_slice(&std::fs::read(server_file(folder)).ok()?).ok()?;
+    let json: Value = serde_json::from_slice(&crate::os::fs::read(server_file(folder)).ok()?).ok()?;
     let text = |key: &str| json[key].as_str().map(String::from);
     Some(Server { address: text("address")?, token: text("token")? })
 }
@@ -114,7 +139,7 @@ pub fn run(name: &str, page: u32) {
             return;
         }
         sync.set_problem("".into());
-        sync.set_address(known.map_or(String::new(), |server| server.address).into());
+        sync.set_address(known.map_or_else(crate::win::own_server, |server| server.address).into());
         host.set_overlay("sync".into());
     });
 }
@@ -142,8 +167,8 @@ fn join(address: String, token: String) {
         sync.set_problem("".into());
         sync.set_busy(true);
     });
-    crate::os::thread::spawn(move || {
-        let result = try_out(&folder, &address, &token);
+    aside!({
+        let result = answer!(try_out(&folder, &address, &token));
         let _ = slint::invoke_from_event_loop(move || {
             let server = result.as_ref().ok().cloned();
             crate::with_app(|app| {
@@ -160,9 +185,20 @@ fn join(address: String, token: String) {
     });
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn try_out(folder: &Path, address: &str, token: &str) -> Result<Server, String> {
-    let mut client = Client::new(address, token)?;
-    let hello = client.hello().map_err(|fail| fail.to_string())?;
+    let hello = Client::new(address, token)?.hello();
+    keep_server(folder, address, token, hello)
+}
+
+#[cfg(target_family = "wasm")]
+async fn try_out(folder: &Path, address: &str, token: &str) -> Result<Server, String> {
+    let hello = Client::new(address, token)?.hello().await;
+    keep_server(folder, address, token, hello)
+}
+
+fn keep_server(folder: &Path, address: &str, token: &str, hello: Result<Hello, Fail>) -> Result<Server, String> {
+    let hello = hello.map_err(|fail| fail.to_string())?;
     if hello.read_only {
         return Err("This token may only read. The app needs one that may write, too".into());
     }
@@ -176,7 +212,7 @@ fn leave() {
     stop();
     if let Some(folder) = folder() {
         // What the engine remembers stays: whoever joins again goes on from there.
-        let _ = std::fs::remove_file(server_file(&folder));
+        let _ = crate::os::fs::remove_file(server_file(&folder));
     }
     crate::with_app(|app| {
         let sync = app.global::<SyncUi>();
@@ -209,16 +245,25 @@ fn start(server: Server) {
         sync.set_line("Connecting".into());
     });
     let worker = Worker { wake, stop: stop.clone() };
-    let started = crate::os::thread::Builder::new()
-        .name("sync".into())
-        .spawn(move || work(&server, &folder, open, &stop, &woken));
-    if started.is_ok() {
+    #[cfg(target_family = "wasm")]
+    {
         WORKER.set(Some(worker));
+        wasm_bindgen_futures::spawn_local(async move { work(&server, &folder, open, &stop, &woken).await });
+    }
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let started = crate::os::thread::Builder::new()
+            .name("sync".into())
+            .spawn(move || work(&server, &folder, open, &stop, &woken));
+        if started.is_ok() {
+            WORKER.set(Some(worker));
+        }
     }
 }
 
 // ---- the thread ----
 
+#[cfg(not(target_family = "wasm"))]
 fn work(
     server: &Server,
     folder: &Path,
@@ -226,7 +271,43 @@ fn work(
     stop: &Arc<AtomicBool>,
     woken: &Receiver<bool>,
 ) {
+    macro_rules! round {
+        ($engine:expr, $host:expr, $client:expr) => { $engine.round($host, $client) };
+    }
+    macro_rules! rest {
+        ($time:expr) => { crate::os::thread::sleep($time) };
+    }
+    macro_rules! next {
+        ($woken:expr, $until:expr) => { $woken.recv_timeout($until.saturating_duration_since(Instant::now())) };
+    }
     let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+BODY}
+
+#[cfg(target_family = "wasm")]
+async fn work(
+    server: &Server,
+    folder: &Path,
+    open: OpenPages,
+    stop: &Arc<AtomicBool>,
+    woken: &Receiver<bool>,
+) {
+    macro_rules! round {
+        ($engine:expr, $host:expr, $client:expr) => { $engine.slow_round($host, $client).await };
+    }
+    macro_rules! rest {
+        ($time:expr) => { pause($time).await };
+    }
+    macro_rules! next {
+        ($woken:expr, $until:expr) => { woken_by($woken, $until).await };
+    }
+    // The one before this may still wait for an answer.
+    while BUSY.replace(true) {
+        pause(Duration::from_millis(100)).await;
+        if stop.load(Ordering::SeqCst) {
+            return;
+        }
+    }
+    let _busy = Busy;
     let mut client = match Client::new(&server.address, &server.token) {
         Ok(client) => client,
         Err(why) => return on_window(move |sync| show(sync, SyncState::Problem, &why)),
@@ -239,9 +320,9 @@ fn work(
     let mut said = None;
     while !stop.load(Ordering::SeqCst) {
         let round_began = Instant::now();
-        let result = engine.round(&mut host, &mut client);
+        let result = round!(engine, &mut host, &mut client);
         if let Some(since) = moving.take() {
-            crate::os::thread::sleep(TURNS.saturating_sub(since.elapsed()));
+            rest!(TURNS.saturating_sub(since.elapsed()));
             if stop.load(Ordering::SeqCst) {
                 return;
             }
@@ -273,7 +354,7 @@ fn work(
 
         let until = Instant::now() + Duration::from_secs(pause);
         loop {
-            match woken.recv_timeout(until.saturating_duration_since(Instant::now())) {
+            match next!(woken, until) {
                 // Nobody waits for it, and more will be typed in a moment.
                 Ok(false) if result.is_err() => {}
                 Ok(asked) => {
@@ -281,13 +362,45 @@ fn work(
                     if asked {
                         turn(&moving, stop);
                     }
-                    crate::os::thread::sleep(Duration::from_millis(if asked { 0 } else { 800 }));
+                    rest!(Duration::from_millis(if asked { 0 } else { 800 }));
                     while woken.try_recv().is_ok() {}
                     break;
                 }
                 Err(RecvTimeoutError::Timeout) => break,
                 Err(RecvTimeoutError::Disconnected) => return,
             }
+        }
+    }
+}
+
+#[cfg(target_family = "wasm")]
+thread_local! {
+    static BUSY: Cell<bool> = const { Cell::new(false) };
+}
+
+#[cfg(target_family = "wasm")]
+struct Busy;
+
+#[cfg(target_family = "wasm")]
+impl Drop for Busy {
+    fn drop(&mut self) {
+        BUSY.set(false);
+    }
+}
+
+#[cfg(target_family = "wasm")]
+async fn pause(time: Duration) {
+    gloo_timers::future::TimeoutFuture::new(time.as_millis() as u32).await;
+}
+
+#[cfg(target_family = "wasm")]
+async fn woken_by(woken: &Receiver<bool>, until: Instant) -> Result<bool, RecvTimeoutError> {
+    loop {
+        match woken.try_recv() {
+            Ok(asked) => return Ok(asked),
+            Err(TryRecvError::Disconnected) => return Err(RecvTimeoutError::Disconnected),
+            Err(TryRecvError::Empty) if Instant::now() >= until => return Err(RecvTimeoutError::Timeout),
+            Err(TryRecvError::Empty) => pause(Duration::from_millis(200)).await,
         }
     }
 }
@@ -353,10 +466,18 @@ impl Live for Window {
         }
         let (tell, told) = channel();
         let (token, batch) = (token.to_string(), batch.to_vec());
+        #[cfg(target_family = "wasm")]
+        {
+            // Nothing else runs here now, and saving is done at once.
+            take(&token, &batch, tell);
+            return told.try_recv().unwrap_or(Outcome::Unsaved);
+        }
+        #[cfg(not(target_family = "wasm"))]
         if slint::invoke_from_event_loop(move || take(&token, &batch, tell)).is_err() {
             return Outcome::NotNow;
         }
         // No answer in time: the token in the file will say whether it was saved.
+        #[cfg(not(target_family = "wasm"))]
         told.recv_timeout(Duration::from_secs(30)).unwrap_or(Outcome::Unsaved)
     }
 
@@ -509,9 +630,11 @@ fn load_history() {
         sync.set_preview("".into());
         sync.set_history_note("Asking the server".into());
     });
-    crate::os::thread::spawn(move || {
-        let client = Client::new(&server.address, &server.token);
-        let all = client.and_then(|c| c.history(&Key::page(&uid)).map_err(|fail| fail.to_string()));
+    aside!({
+        let all = match Client::new(&server.address, &server.token) {
+            Ok(client) => answer!(client.history(&Key::page(&uid))).map_err(|fail| fail.to_string()),
+            Err(why) => Err(why),
+        };
         on_window(move |sync| {
             let all = match all {
                 Ok(all) => all,
@@ -538,11 +661,13 @@ fn load_history() {
 /// what was there before is a version, too.
 fn look_at(version: i32, restore: bool) {
     let Some((uid, server)) = page_and_server() else { return };
-    crate::os::thread::spawn(move || {
+    aside!({
         let key = Key::page(&uid);
-        let item = Client::new(&server.address, &server.token)
-            .and_then(|client| client.past(&key, version as u64).map_err(|fail| fail.to_string()))
-            .and_then(|item| item.ok_or("This version is not there any more".into()));
+        let item = match Client::new(&server.address, &server.token) {
+            Ok(client) => answer!(client.past(&key, version as u64)).map_err(|fail| fail.to_string()),
+            Err(why) => Err(why),
+        };
+        let item = item.and_then(|item| item.ok_or("This version is not there any more".into()));
         let _ = slint::invoke_from_event_loop(move || {
             let note = match item {
                 Err(why) => why,

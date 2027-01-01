@@ -8,7 +8,7 @@ use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use notes_model::database::compute;
 use notes_model::find::{Found, How};
@@ -19,7 +19,7 @@ use notes_model::Sel;
 use serde_json::{Value, json};
 use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 
-use crate::os::{Line, line};
+use crate::os::{Line, SystemTime, line};
 use crate::cover;
 use crate::editor::PageName;
 use crate::shell::Shell;
@@ -233,9 +233,9 @@ fn read_entry(folder: &Path, uid: &str) -> Option<Entry> {
         hand_over(uid, &json);
     }
     // Pages of older versions do not say when they were made.
-    let file = std::fs::metadata(folder.join("pages").join(format!("{uid}.json"))).ok();
+    let file = crate::os::fs::metadata(folder.join("pages").join(format!("{uid}.json"))).ok();
     let since = |time: std::io::Result<SystemTime>| {
-        time.ok()?.duration_since(UNIX_EPOCH).ok().map(|time| time.as_millis() as u64)
+        time.ok()?.duration_since(SystemTime::UNIX_EPOCH).ok().map(|time| time.as_millis() as u64)
     };
     if let Some(file) = file {
         if entry.edited == 0 {
@@ -1318,7 +1318,7 @@ fn find_own_pictures() {
     }
     crate::with_app(|app| app.global::<PageTools>().set_own_loading(known.is_empty()));
     crate::os::thread::spawn(move || {
-        let mut files: Vec<(SystemTime, PathBuf)> = std::fs::read_dir(&folder)
+        let mut files: Vec<(SystemTime, PathBuf)> = crate::os::fs::read_dir(&folder)
             .into_iter()
             .flatten()
             .flatten()

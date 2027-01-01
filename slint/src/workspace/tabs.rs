@@ -188,7 +188,7 @@ pub fn restore(shell: &mut Shell) {
     if !super::settings::get(|settings| settings.on("reopen-tabs", true)) {
         return;
     }
-    let file = shell.folder().and_then(|dir| std::fs::read_to_string(dir.join(FILE)).ok());
+    let file = shell.folder().and_then(|dir| crate::os::fs::read_to_string(dir.join(FILE)).ok());
     let Some(value) = file.and_then(|json| serde_json::from_str(&json).ok()) else { return };
     let library = shell.library();
     let page = |uid: &str| library.by_uid(uid).filter(|id| !library.in_trash(*id));

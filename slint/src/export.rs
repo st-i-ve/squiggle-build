@@ -4,7 +4,7 @@
 //! complete: until then it has another name next to it.
 
 use std::collections::HashMap;
-use std::fs::{self, File};
+use crate::os::fs::{self, File};
 use std::io::{self, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};

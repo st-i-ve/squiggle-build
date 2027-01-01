@@ -2,7 +2,8 @@
 //!
 //! Everything here can take a while, so main.rs calls it from threads of its own.
 
-use std::fs;
+use crate::os::OnDisk;
+use crate::os::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -66,7 +67,7 @@ pub fn keep_from(name: &str, source: &mut dyn Read, folder: &Path) -> io::Result
             .to_lowercase();
         let file = format!("{hash}.{}", if ending.is_empty() { "file" } else { &ending });
         let target = folder.join(&file);
-        if !target.is_file() {
+        if !target.is_a_file() {
             fs::rename(&half, &target)?;
         }
         Ok(Kept { file, name: name.to_string(), size })
@@ -102,9 +103,13 @@ pub fn kept_path(folder: &Path, file: &str) -> Option<PathBuf> {
     plain.then(|| folder.join(file))
 }
 
+pub fn open_picture(path: &Path) -> io::Result<ImageReader<io::BufReader<fs::File>>> {
+    Ok(ImageReader::new(io::BufReader::new(fs::File::open(path)?)))
+}
+
 /// Reads a picture, turned the right way up. Also returns the size it had in its file.
 pub fn read_picture(path: &Path) -> Option<(Pixels, (u32, u32))> {
-    let reader = ImageReader::open(path).ok()?.with_guessed_format().ok()?;
+    let reader = open_picture(path).ok()?.with_guessed_format().ok()?;
     let mut decoder = reader.into_decoder().ok()?;
     let turn = decoder.orientation().ok();
     let mut picture = DynamicImage::from_decoder(decoder).ok()?;

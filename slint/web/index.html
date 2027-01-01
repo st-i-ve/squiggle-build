@@ -7,11 +7,18 @@
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #fff; }
   @media (prefers-color-scheme: dark) { html, body { background: #000; } }
-  canvas { display: block; width: 100vw; height: 100vh; outline: none; }
+  canvas { display: block; outline: none; }
+  #note { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px;
+    font: 15px Inter, system-ui, sans-serif; background: Canvas; color: CanvasText; }
+  #note[hidden] { display: none; }
+  #note p { margin: 0; }
+  #note button { font: inherit; padding: 8px 16px; border: 0; border-radius: 8px; background: CanvasText; color: Canvas; cursor: pointer; }
+  :root { color-scheme: light dark; }
 </style>
 </head>
 <body>
 <canvas id="canvas" tabindex="0"></canvas>
+<div id="note" hidden><p></p><button></button></div>
 <script type="module" src="start.js"></script>
 </body>
 </html>

@@ -12,15 +12,16 @@
 //!
 //! Losing this folder loses no notes: both sides are then joined without a common version.
 
+use notes_model::os::OnDisk;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
-use std::fs;
+use notes_model::os::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::client::{Fail, Remote};
+use crate::remote::{Fail, Quick, Remote, Slow, at_once};
 use crate::proto::{self, Key, Kind, Put, PutReply};
 use crate::{files, is_uid, merge, new_uid};
 
@@ -244,7 +245,16 @@ impl Engine {
         host: &mut dyn Host,
         remote: &mut dyn Remote,
     ) -> Result<Report, Fail> {
-        let result = self.run(host, remote);
+        at_once(self.slow_round(host, &mut Quick(remote)))
+    }
+
+    /// The same for a browser. Between two questions the app goes on.
+    pub async fn slow_round(
+        &mut self,
+        host: &mut dyn Host,
+        remote: &mut impl Slow,
+    ) -> Result<Report, Fail> {
+        let result = self.run(host, remote).await;
         let saved = self.save_state();
         if result == Err(Fail::OtherServer) {
             // Seen while sending. The next round finds out more.
@@ -255,8 +265,8 @@ impl Engine {
         Ok(report)
     }
 
-    fn run(&mut self, host: &mut dyn Host, remote: &mut dyn Remote) -> Result<Report, Fail> {
-        self.ask(remote)?;
+    async fn run(&mut self, host: &mut dyn Host, remote: &mut impl Slow) -> Result<Report, Fail> {
+        self.ask(remote).await?;
         // The server drops attachments that no page used for a month, so it is asked again.
         self.sent.clear();
         let stamps: HashMap<Key, u64> = host.keys().map_err(local)?.into_iter().collect();
@@ -282,23 +292,23 @@ impl Engine {
 
         let mut later = 0;
         for some in pages.chunks(PAGES) {
-            later += self.work(some.to_vec(), host, remote, &stamps, &deleted)?;
+            later += self.work(some.to_vec(), host, remote, &stamps, &deleted).await?;
         }
         // All at once, so that a page and the page it is nested in arrive together.
         let metas = parents_first(metas, host).map_err(local)?;
-        later += self.work(metas, host, remote, &stamps, &deleted)?;
+        later += self.work(metas, host, remote, &stamps, &deleted).await?;
 
         let mut problems: Vec<String> = self.stuck.values().map(|(_, why)| why.clone()).collect();
-        self.fetch_files(host, remote, &mut problems)?;
+        self.fetch_files(host, remote, &mut problems).await?;
         problems.sort();
         problems.dedup();
         Ok(Report { waiting: later + self.stuck.len(), problems })
     }
 
     /// Learns which versions the server has.
-    fn ask(&mut self, remote: &mut dyn Remote) -> Result<(), Fail> {
+    async fn ask(&mut self, remote: &mut impl Slow) -> Result<(), Fail> {
         loop {
-            let changes = remote.changes(self.state.after)?;
+            let changes = remote.changes(self.state.after).await?;
             if changes.server != self.state.server {
                 // Another server, or a restored backup. Its version numbers mean something else,
                 // so everything that was in common is forgotten.
@@ -341,11 +351,11 @@ impl Engine {
     }
 
     /// Brings these in step. Returns how many are not.
-    fn work(
+    async fn work(
         &mut self,
         keys: Vec<Key>,
         host: &mut dyn Host,
-        remote: &mut dyn Remote,
+        remote: &mut impl Slow,
         stamps: &HashMap<Key, u64>,
         deleted: &HashSet<String>,
     ) -> Result<usize, Fail> {
@@ -439,7 +449,7 @@ impl Engine {
                 }
                 if fatal.is_none() && !asking.is_empty() {
                     host.progress(self.done.min(self.of), self.of);
-                    self.ask_all(&mut asking, host.files(), remote);
+                    self.ask_all(&mut asking, host.files(), remote).await;
                 }
                 for (going, _) in asking.into_iter().rev() {
                     waiting.push_front(going);
@@ -491,11 +501,11 @@ impl Engine {
     }
 
     /// Asks everything at once. Who gets no answer asks again.
-    fn ask_all(
+    async fn ask_all(
         &mut self,
         asking: &mut [(Going, Option<Ask>)],
         folder: &Path,
-        remote: &mut dyn Remote,
+        remote: &mut impl Slow,
     ) {
         let mut files: BTreeSet<String> = BTreeSet::new();
         let (mut gets, mut puts) = (Vec::new(), Vec::new());
@@ -520,7 +530,7 @@ impl Engine {
 
         let mut stop: Option<Fail> = None;
         if !files.is_empty() {
-            let failed = self.send_files(files.into_iter().collect(), folder, remote);
+            let failed = self.send_files(files.into_iter().collect(), folder, remote).await;
             stop = failed.values().find(|fail| fail.stops_all()).cloned();
             for (going, ask) in asking.iter_mut() {
                 let Some(Ask::Files(names)) = ask.take() else { continue };
@@ -532,7 +542,7 @@ impl Engine {
         if !gets.is_empty() {
             let mut items = match &stop {
                 Some(fail) => vec![Err(fail.clone()); gets.len()],
-                None => remote.get_all(&gets),
+                None => remote.get_all(&gets).await,
             };
             if items.is_empty() {
                 let why = "The server's answer makes no sense. Is this the right address?";
@@ -548,7 +558,7 @@ impl Engine {
         if !puts.is_empty() {
             let replies = match &stop {
                 Some(fail) => vec![Err(fail.clone()); puts.len()],
-                None => remote.put_all(&puts),
+                None => remote.put_all(&puts).await,
             };
             for ((i, (_, put)), reply) in who_puts.into_iter().zip(puts).zip(replies) {
                 asking[i].0.answers += 1;
@@ -877,7 +887,7 @@ impl Engine {
     fn want_files(&mut self, value: &Value, folder: &Path) {
         let mut names = Vec::new();
         files::used(value, &mut names);
-        let missing = names.into_iter().filter(|n| files::is_name(n) && !folder.join(n).exists());
+        let missing = names.into_iter().filter(|n| files::is_name(n) && !folder.join(n).on_disk());
         self.wanted.extend(missing);
     }
 
@@ -890,7 +900,7 @@ impl Engine {
     ) -> Result<(), Stop> {
         let names: Vec<String> = names
             .iter()
-            .filter(|n| files::is_name(n) && !self.sent.contains(*n) && folder.join(n).is_file())
+            .filter(|n| files::is_name(n) && !self.sent.contains(*n) && folder.join(n).is_a_file())
             .cloned()
             .collect();
         if names.is_empty() {
@@ -903,13 +913,13 @@ impl Engine {
     }
 
     /// Returns what went wrong, by name.
-    fn send_files(
+    async fn send_files(
         &mut self,
         names: Vec<String>,
         folder: &Path,
-        remote: &mut dyn Remote,
+        remote: &mut impl Slow,
     ) -> HashMap<String, Fail> {
-        let missing = match remote.missing(&names) {
+        let missing = match remote.missing(&names).await {
             Ok(missing) => missing,
             Err(fail) => return names.into_iter().map(|name| (name, fail.clone())).collect(),
         };
@@ -920,7 +930,7 @@ impl Engine {
                 (name, from)
             })
             .collect();
-        let results = remote.send_files(&jobs);
+        let results = remote.send_files(&jobs).await;
         let mut failed = HashMap::new();
         for ((name, _), result) in jobs.into_iter().zip(results) {
             match result {
@@ -938,14 +948,14 @@ impl Engine {
         failed
     }
 
-    fn fetch_files(
+    async fn fetch_files(
         &mut self,
         host: &mut dyn Host,
-        remote: &mut dyn Remote,
+        remote: &mut impl Slow,
         problems: &mut Vec<String>,
     ) -> Result<(), Fail> {
         let folder = host.files().to_path_buf();
-        self.wanted.retain(|name| !folder.join(name).exists());
+        self.wanted.retain(|name| !folder.join(name).on_disk());
         let names: Vec<String> = self.wanted.difference(&self.nowhere).cloned().collect();
         for (i, some) in names.chunks(FETCH).enumerate() {
             host.progress(i * FETCH, names.len());
@@ -953,7 +963,8 @@ impl Engine {
                 some.iter().map(|name| (name.clone(), folder.join(name))).collect();
             let mut arrived = Vec::new();
             let mut stop = None;
-            for (name, result) in some.iter().zip(remote.fetch_files(&jobs)) {
+            let results = remote.fetch_files(&jobs).await;
+            for (name, result) in some.iter().zip(results) {
                 match result {
                     Ok(true) => {
                         self.wanted.remove(name);
