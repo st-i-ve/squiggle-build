@@ -257,10 +257,10 @@ if (-not $part -or $part -eq 'spaces') {
   $p = App; if ($p) { [void]$p.CloseMainWindow(); if (-not $p.WaitForExit(6000)) { $p.Kill() } } else { $log += 'spaces CRASHED' }
   # The sign for syncing: on its way, done, and without a server.
   New-Item -ItemType Directory "$home_\sync" -Force | Out-Null; [IO.File]::WriteAllText("$home_\sync\server.json", '{"address":"127.0.0.1:8484","token":"notes_x"}')
-  $fake = Start-Process python "$PWD\..\.github\fake-sync.py" -PassThru -WindowStyle Hidden; Start-Sleep 2
+  $fake = Start-Process python "$PWD\..\.github\fake-sync.py", "$out\fake-sync.log" -PassThru -WindowStyle Hidden; Start-Sleep 2
   $p = Start-Process $exe -ArgumentList '--renderer', 'skia-software' -PassThru; Start-Sleep 2; $p.Refresh(); [void][Win]::ShowWindow($p.MainWindowHandle, 3); Start-Sleep 3; Front
   Send 'second-word{ENTER}'; foreach ($n in 1..6) { Start-Sleep -Milliseconds 900; Shot "sync-sign-$n" }
-  Start-Sleep 12; Shot 'sync-sign-done'; Stop-Process $fake; Start-Sleep 9; Shot 'sync-sign-offline'
+  Start-Sleep 25; foreach ($n in 1..6) { Shot "sync-sign-done-$n"; Start-Sleep -Milliseconds 1100 }; $log += "signs done at $(Get-Date -Format HH:mm:ss)"; Stop-Process $fake; Start-Sleep 9; Shot 'sync-sign-offline'
   Send '^,'; Start-Sleep 1; Click 160 558; Start-Sleep 1; Shot 'about'
   [void]$p.CloseMainWindow(); if (-not $p.WaitForExit(6000)) { $p.Kill() }
 }
