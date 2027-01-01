@@ -127,7 +127,7 @@ impl Editor {
         for (_, style) in block.text.runs() {
             (marks.numbers.get(&(style & NOTE)), marks.shade(style)).hash(&mut hasher);
         }
-        hasher.finish() as usize | 1 << 40
+        hasher.finish() as usize | 1 << (usize::BITS - 1)
     }
 
     /// The cover for a page that is only looked at: how far it moves the title down, its art, its
