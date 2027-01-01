@@ -534,7 +534,7 @@ export component CoverPicker inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: 120px;
         strong: true;
-        label: "Choose a picture from this PC";
+        label: Theme.in-browser ? "Choose a picture from your device" : "Choose a picture from this PC";
         clicked => { PageTools.act("cover-choose", 0, 0, ""); }
     }
     if root.tab == 3: Text {

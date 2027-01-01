@@ -27,6 +27,8 @@ export global Entrance {
 export global Theme {
     // Set from Rust: src/shell/look.rs. Rust's own copy of the colours is `palette()` in layout.rs.
     in property <bool> dark: true;
+    // In a browser, not a program of its own. Set from src/web/win.rs.
+    in property <bool> in-browser;
     // The text of pages. Everything else is in `font`.
     in property <string> page-font: "Inter";
     // The title of a page and the headings in it. `head-track`: the space between their letters, as a part of

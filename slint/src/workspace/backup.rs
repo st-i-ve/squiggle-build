@@ -114,7 +114,7 @@ fn work(failed: &'static str, job: impl FnOnce() -> Outcome<()> + Send + 'static
     });
     if started.is_err() {
         RUNNING.store(false, Ordering::SeqCst);
-        tell(failed, "Windows did not let it start.");
+        tell(failed, "It could not start.");
     }
 }
 

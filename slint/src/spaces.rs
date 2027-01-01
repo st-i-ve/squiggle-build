@@ -371,12 +371,13 @@ pub fn ask_delete(id: &str) {
     let spaces = load();
     let Some(space) = spaces.get(id).filter(|space| space.removed && id != here()) else { return };
     let text = format!(
-        "{} and all pictures and files in it will be deleted from this PC. This cannot be undone.",
+        "{} and all pictures and files in it will be deleted from {}. This cannot be undone.",
         match pages(id) {
             Some(1) => "Its page".to_string(),
             Some(count) => format!("Its {count} pages"),
             None => "Everything in it".to_string(),
-        }
+        },
+        crate::os::here("this PC", "this browser"),
     );
     ASKED.set(Some(id.to_string()));
     with_app(|app| {

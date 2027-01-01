@@ -45,7 +45,7 @@ fn sections() -> impl Iterator<Item = &'static Section> {
 }
 
 const THEMES: [(&str, &str); 3] =
-    [("system", "Same as Windows"), ("light", "Light"), ("dark", "Dark")];
+    [("system", crate::os::here("Same as Windows", "Same as the device")), ("light", "Light"), ("dark", "Dark")];
 const WIDTHS: [(&str, &str); 3] = [("normal", "Normal"), ("wide", "Wide"), ("full", "Full")];
 const SIZES: [(f64, &str); 5] =
     [(13.0, "Small"), (TEXT_SIZE, "Normal"), (17.0, "Large"), (19.0, "Larger"), (22.0, "Largest")];
@@ -665,7 +665,10 @@ fn general() -> Rows {
     ));
     if !removed.is_empty() {
         rows.push(title("Removed"));
-        rows.push(note("Not in the menu any more. Their notes are still on this PC."));
+        rows.push(note(crate::os::here(
+            "Not in the menu any more. Their notes are still on this PC.",
+            "Not in the menu any more. Their notes are still in this browser.",
+        )));
         rows.extend(removed.into_iter().map(|item| row(item, "Put back", "Delete for good")));
     }
     rows
@@ -739,7 +742,10 @@ fn editor() -> Rows {
     vec![toggle(
         "spelling",
         "Check spelling",
-        "With the checker of Windows, on this PC. Right-click a word for better ones.",
+        crate::os::here(
+            "With the checker of Windows, on this PC. Right-click a word for better ones.",
+            "With a list of English words, in this browser. Right-click a word for better ones.",
+        ),
         true,
     ), toggle(
         "reopen-tabs",
@@ -814,12 +820,15 @@ fn storage() -> Rows {
     let Some(dir) = super::folder() else {
         return vec![note("This session saves nothing: the notes are open in another window.")];
     };
-    vec![button(
-        "show-folder",
-        "Your notes are on this PC",
-        &dir.to_string_lossy(),
-        "Show folder",
-    ),
+    let place = if crate::win::in_browser() {
+        note(
+            "Your notes are in this browser. Clearing its data deletes them here, so connect to your \
+             server under Sync, or make a backup.",
+        )
+    } else {
+        button("show-folder", "Your notes are on this PC", &dir.to_string_lossy(), "Show folder")
+    };
+    vec![place,
     title("Backup"),
     button("backup", "Put this workspace into one .zip file", "All its pages, pictures and files.", "Back up"),
     button("restore", "Get pages back from a backup", "You choose which. Nothing here is replaced.", "Restore"),
@@ -868,10 +877,12 @@ fn account() -> Rows {
         rows.push(button("lock", "No account yet", "With one, the app asks for a password when it starts.", "Create an account"));
     }
     rows.extend([
-        note(
+        note(crate::os::here(
             "The account is only on this PC. The password locks the app, not the files: anyone who \
              can use your Windows account can open them. It is the same account in all workspaces.",
-        ),
+            "The account is only in this browser. The password locks the app, not the notes: anyone who \
+             can use this browser can get at them. It is the same account in all workspaces.",
+        )),
     ]);
     rows
 }

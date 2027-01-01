@@ -146,7 +146,7 @@ pub fn check(dir: &Path, password: &str) -> Result<bool, String> {
 fn refuse_second_account(dir: &Path) -> Result<(), String> {
     match start(dir) {
         Start::New | Start::Skipped => Ok(()),
-        Start::Locked { .. } => Err("There is already an account on this PC".into()),
+        Start::Locked { .. } => Err(crate::os::here("There is already an account on this PC", "There is already an account in this browser").into()),
         Start::Damaged => Err("account.json is damaged or could not be read".into()),
     }
 }

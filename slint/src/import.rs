@@ -146,7 +146,7 @@ fn work(job: impl FnOnce() + Send + 'static) {
     });
     if started.is_err() {
         RUNNING.store(false, Ordering::SeqCst);
-        fail("Windows did not let the import start");
+        fail("The import could not start");
     }
 }
 

@@ -389,7 +389,7 @@ export component App inherits Window {
         root.menu-page = id;
         Host.menu-for(id);
         root.menu-favourite = root.is-favourite(id);
-        root.pop-x = max(4px, min(x, root.width - 224px));
+        root.pop-x = max(4px, min(x, root.width - 304px));
         root.pop-y = max(4px, min(y, root.height - 158px - Host.page-commands.length * 28px));
         root.page-menu-open = true;
     }
@@ -1148,7 +1148,7 @@ export component App inherits Window {
         from-y: 0px;
         x: root.pop-x;
         y: root.pop-y;
-        width: 220px;
+        width: 300px;
         height: (5 + Host.page-commands.length) * 28px + 8px;
         MenuRow {
             enabled: root.page-menu-open;
@@ -1228,7 +1228,7 @@ export component App inherits Window {
         from-y: self.height;
         x: 50px;
         y: parent.height - self.height - 40px;
-        width: 262px;
+        width: 312px;
         height: (1 + Host.app-commands.length) * 28px + 8px;
         for command[i] in Host.app-commands: MenuRow {
             enabled: root.app-menu-open;
